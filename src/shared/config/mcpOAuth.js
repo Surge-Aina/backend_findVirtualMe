@@ -36,6 +36,11 @@ function mcpOAuthIssuerUrl() {
   return new URL(base);
 }
 
+/** Canonical issuer string for OAuth discovery (no trailing slash). */
+function mcpOAuthIssuer() {
+  return publicApiBaseUrl();
+}
+
 function mcpResourceUrl() {
   return new URL("/api/mcp", mcpOAuthIssuerUrl());
 }
@@ -58,6 +63,7 @@ module.exports = {
   isMcpOAuthEnabled,
   publicApiBaseUrl,
   mcpOAuthIssuerUrl,
+  mcpOAuthIssuer,
   mcpResourceUrl,
   mcpAccessTtlMs,
   mcpRefreshTtlMs,
