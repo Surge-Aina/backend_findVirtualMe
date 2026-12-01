@@ -2,6 +2,7 @@ jest.mock("../DomainRouter.model");
 jest.mock("../DomainRouter.service");
 jest.mock("../utils/domainHelpers");
 jest.mock("../../domain.service");
+jest.mock("../../../../shared/models/User");
 jest.mock("../../../portfolios/models/Portfolio", () => ({
   findOne: jest.fn(),
 }));
@@ -21,6 +22,7 @@ const Portfolio = require("../../../portfolios/models/Portfolio");
 const { createDomainMapping } = require("../DomainRouter.service");
 const { normalizeDomain } = require("../utils/domainHelpers");
 const { addDomainToUser } = require("../../domain.service");
+const User = require("../../../../shared/models/User");
 
 const app = express();
 app.use(express.json());
@@ -60,11 +62,27 @@ describe("GET /api/domains/router", () => {
         lean: jest.fn().mockResolvedValue([{ domain: "example.com" }]),
       }),
     });
+    User.findById.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          domains: [
+            {
+              domain: "example.com",
+              hostingProvider: "cloudflare",
+              dnsRecords: [{ type: "CNAME", host: "www.example.com", value: "customers.findvirtual.me" }],
+              dnsInstructions: { dns: "Configure the DNS records listed in records[]" },
+            },
+          ],
+        }),
+      }),
+    });
 
     const res = await request(app).get("/api/domains/router");
 
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
+    expect(res.body[0].provider).toBe("cloudflare");
+    expect(res.body[0].records).toHaveLength(1);
   });
 });
 

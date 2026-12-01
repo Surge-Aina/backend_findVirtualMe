@@ -5,6 +5,7 @@ const { serializeUser } = require("../../shared/utils/userSerialize");
 const { getHostingDomainProvider } = require("./domainProvider");
 const { isCloudflareDomainProvider } = require("../../shared/config/domainProvider");
 const { validateCustomDomainHostname } = require("./customDomainHostname");
+const { presentationForStoredDomain } = require("./domainPresentation");
 const { createDomainMapping } = require("./DomainRouter/DomainRouter.service");
 const DomainRoute = require("./DomainRouter/DomainRouter.model");
 
@@ -143,6 +144,10 @@ const addDomainToUser = async (userId, domain, portfolioId, options = {}) => {
     registeredAt: options.registeredAt || new Date(),
     expiresAt: options.expiresAt,
     autoRenew: options.autoRenew ?? true,
+    hostingProvider: options.hostingProvider,
+    dnsRecords: options.dnsRecords,
+    dnsInstructions: options.dnsInstructions,
+    apexGuidance: options.apexGuidance,
   };
 
   Object.keys(domainEntry).forEach((key) => {
@@ -358,12 +363,25 @@ const domainService = {
             // Add domain to user's domains array
             const isVerified = vercelResult?.verified === true;
 
+            const regRecords = vercelResult
+              ? formatDnsRecords(domain, vercelResult)
+              : [];
+            const regInstructions = {
+              dns: `Add CNAME record: ${domain} -> ${getMainDomain()}`,
+              verification: `Visit ${domain} once DNS propagates`,
+            };
+            const regProvider = getHostingDomainProvider();
+            const regUsingCloudflare = regProvider?.name === "cloudflare";
             await addDomainToUser(userId, domain, portfolioId, {
               type: "platform",
               dnsConfigured: isVerified,
               status: isVerified ? "active" : "pending_verification",
               expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000), // 1 year from now
               autoRenew: true,
+              hostingProvider: regUsingCloudflare ? "cloudflare" : "vercel",
+              dnsRecords: regRecords.length ? regRecords : undefined,
+              dnsInstructions: regInstructions,
+              apexGuidance: regUsingCloudflare ? vercelResult?.apexGuidance : undefined,
             });
 
             console.log(
@@ -482,13 +500,28 @@ const domainService = {
       // could change to bring in the type.
       const isVerified = vercelResult?.verified === true;
 
+      const records = formatDnsRecords(domain, vercelResult);
+
+      const instructions = {
+        dns: `Add CNAME record: ${domain} -> ${getMainDomain()}`,
+        verification: `Visit ${domain} once DNS propagates`,
+      };
+      if (usingCloudflare && records.length) {
+        instructions.dns = "Configure the DNS records listed in records[]";
+      }
+
+      const hostingProvider = usingCloudflare ? "cloudflare" : "vercel";
+      const apexGuidance = usingCloudflare ? vercelResult?.apexGuidance || null : undefined;
+
       await addDomainToUser(userId, domain, portfolioId, {
         type: "byod",
         dnsConfigured: isVerified,
         status: isVerified ? "active" : "pending_verification",
+        hostingProvider,
+        dnsRecords: records.length ? records : undefined,
+        dnsInstructions: instructions,
+        apexGuidance: apexGuidance || undefined,
       });
-
-      const records = formatDnsRecords(domain, vercelResult);
 
       const payload = {
         message: "Custom domain configured - please verify DNS settings",
@@ -497,17 +530,11 @@ const domainService = {
         status: isVerified ? "active" : "pending_verification",
         records,
         verification: vercelResult?.verification,
-        instructions: {
-          dns: `Add CNAME record: ${domain} -> ${getMainDomain()}`,
-          verification: `Visit ${domain} once DNS propagates`,
-        },
+        instructions,
       };
       if (usingCloudflare) {
         payload.provider = provider.name;
-        payload.apexGuidance = vercelResult?.apexGuidance || null;
-        if (records.length) {
-          payload.instructions.dns = "Configure the DNS records listed in records[]";
-        }
+        payload.apexGuidance = apexGuidance;
       }
 
       res.status(200).json(payload);
@@ -526,13 +553,15 @@ const domainService = {
         return res.status(404).json({ error: "User not found" });
       }
 
+      const domains = (user.domains || []).map((entry) => presentationForStoredDomain(entry));
+
       res.status(200).json({
         user: {
           id: user._id,
           email: user.email,
           username: user.username,
         },
-        domains: user.domains || [],
+        domains,
         portfolios: user.portfolios || [],
         message: "User domains retrieved successfully",
       });

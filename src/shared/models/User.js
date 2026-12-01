@@ -139,6 +139,10 @@ const userSchema = new mongoose.Schema({
       failureReason: { type: String },
       paymentIntentId: { type: String }, // Stripe Payment Intent ID for tracking
       verificationRecords: { type: Array, default: [] }, // DNS verification records from Vercel
+      hostingProvider: { type: String, enum: ["vercel", "cloudflare"] },
+      dnsRecords: { type: Array, default: undefined },
+      dnsInstructions: { type: Object, default: undefined },
+      apexGuidance: { type: Object, default: undefined },
       registeredAt: { type: Date, default: Date.now },
       expiresAt: { type: Date },
       dnsConfigured: { type: Boolean, default: false },
