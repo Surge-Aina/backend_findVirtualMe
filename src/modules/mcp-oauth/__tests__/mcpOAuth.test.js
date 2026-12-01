@@ -150,11 +150,14 @@ describe("MCP OAuth 2.1", () => {
     const app = buildApp();
     const as = await request(app).get("/.well-known/oauth-authorization-server");
     expect(as.status).toBe(200);
+    expect(as.body.issuer).toBe(ISSUER);
+    expect(as.body.issuer).not.toMatch(/\/$/);
     expect(as.body.code_challenge_methods_supported).toEqual(["S256"]);
     expect(as.body.client_id_metadata_document_supported).toBe(true);
     const prm = await request(app).get("/.well-known/oauth-protected-resource");
     expect(prm.status).toBe(200);
     expect(prm.body.resource).toBe(`${ISSUER}/api/mcp`);
+    expect(prm.body.authorization_servers).toEqual([ISSUER]);
   });
 
   it("registers, authorizes with PKCE S256, exchanges, refreshes, and revokes", async () => {

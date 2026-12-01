@@ -160,9 +160,9 @@ router.post(["/stripe", "/webhook"], express.raw({ type: "application/json" }), 
         // Determine subscription type from price ID
         const primaryPriceId = subscription.items?.data?.[0]?.price?.id;
         let subscriptionType = "unknown";
-        if (primaryPriceId === "price_1S32zY4RRTaBgmEqhHSUxiMT") {
+        if (primaryPriceId === PRICE_MAP.basic) {
           subscriptionType = "basic";
-        } else if (primaryPriceId === "price_1S32yN4RRTaBgmEqVX7uegSs") {
+        } else if (primaryPriceId === PRICE_MAP.pro) {
           subscriptionType = "pro";
         }
 
