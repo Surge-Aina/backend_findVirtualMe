@@ -273,6 +273,7 @@ async function getDomainConfig(domain) {
 }
 
 module.exports = {
+  name: "vercel",
   addDomain,
   verifyDomain,
   removeDomain,

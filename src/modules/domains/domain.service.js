@@ -2,7 +2,9 @@ const xml2js = require("xml2js");
 const parser = new xml2js.Parser();
 const User = require("../../shared/models/User");
 const { serializeUser } = require("../../shared/utils/userSerialize");
-const vercelService = require("./vercel.service");
+const { getHostingDomainProvider } = require("./domainProvider");
+const { isCloudflareDomainProvider } = require("../../shared/config/domainProvider");
+const { validateCustomDomainHostname } = require("./customDomainHostname");
 const { createDomainMapping } = require("./DomainRouter/DomainRouter.service");
 const DomainRoute = require("./DomainRouter/DomainRouter.model");
 
@@ -81,14 +83,17 @@ const parseVercelErrorResponse = (error) => {
 
 const { getMainDomain } = require("../../shared/config/mainDomain");
 
-function formatDnsRecords(domain, vercelResult) {
+function formatDnsRecords(domain, providerResult) {
+  if (Array.isArray(providerResult?.records) && providerResult.records.length > 0) {
+    return providerResult.records;
+  }
   const records = [];
-  const verification = Array.isArray(vercelResult?.verification) ? vercelResult.verification : [];
+  const verification = Array.isArray(providerResult?.verification) ? providerResult.verification : [];
   for (const entry of verification) {
     if (!entry || typeof entry !== "object") continue;
     records.push({
       type: entry.type || "TXT",
-      host: entry.domain || entry.name || domain,
+      host: entry.domain || entry.name || entry.host || domain,
       value: entry.value,
     });
   }
@@ -100,6 +105,23 @@ function formatDnsRecords(domain, vercelResult) {
     });
   }
   return records;
+}
+
+function parseProviderError(error) {
+  if (!error) return {};
+  if (error.name === "CloudflareAPIError") {
+    return {
+      message: error.message,
+      code: error.code,
+      body: error.body,
+      verification: error.body?.result?.ssl?.validation_records,
+    };
+  }
+  return parseVercelErrorResponse(error);
+}
+
+function providerLabel(provider) {
+  return provider?.name === "cloudflare" ? "Cloudflare" : "Vercel";
 }
 
 const addDomainToUser = async (userId, domain, portfolioId, options = {}) => {
@@ -243,17 +265,13 @@ const domainService = {
       let { domain, portfolioId, plan } = req.body;
       const userId = req.user?.id;
 
-      // Ensure domain is a string
-      // if the domain is an array, join the array into a string
-      // if the domain is not a string, convert it to a string
-      // if the domain is not a string, convert it to a string
-      domain = Array.isArray(domain) ? domain.join("") : String(domain || "");
-      domain = domain.replace(/^https?:\/\//, "").replace(/\/$/, "");
       portfolioId = Array.isArray(portfolioId) ? portfolioId[0] : portfolioId;
 
-      if (!domain) {
-        return res.status(400).json({ error: "Domain is required" });
+      const domainCheck = validateCustomDomainHostname(domain);
+      if (!domainCheck.ok) {
+        return res.status(domainCheck.status).json({ error: domainCheck.error });
       }
+      domain = domainCheck.hostname;
       if (
         !process.env.USER_FIRST_NAME ||
         !process.env.USER_LAST_NAME ||
@@ -329,10 +347,11 @@ const domainService = {
 
             // Add domain to Vercel project
             try {
-              vercelResult = await vercelService.addDomain(domain);
-              console.log(`Domain ${domain} added to Vercel project`);
+              const provider = getHostingDomainProvider();
+              vercelResult = await provider.addDomain(domain);
+              console.log(`Domain ${domain} added to ${providerLabel(provider)} project`);
             } catch (vercelErr) {
-              console.error("Vercel add domain error:", vercelErr.message);
+              console.error("Hosting provider add domain error:", vercelErr.message);
               // Continue even if Vercel fails
             }
 
@@ -396,20 +415,16 @@ const domainService = {
       let { domain, portfolioId } = req.body;
       const userId = req.user?.id;
 
-      // Ensure domain is a string
-      // example before : ["example.com"]
-      // example after : "example.com"
-      const domainString = Array.isArray(domain) ? domain.join("") : String(domain || "");
-      domain = domainString.trim().toLowerCase();
-      // if the portfolioId is an array, get the first element
-      // probably not needed since we are using the portfolioId from the request body
       if (Array.isArray(portfolioId)) {
         portfolioId = portfolioId[0];
       }
 
-      if (!domain) {
-        return res.status(400).json({ error: "Domain is required" });
+      const domainCheck = validateCustomDomainHostname(domain);
+      if (!domainCheck.ok) {
+        return res.status(domainCheck.status).json({ error: domainCheck.error });
       }
+      domain = domainCheck.hostname;
+      const usingCloudflare = isCloudflareDomainProvider();
 
       //check database to see if the domain is already registered by any user
       try {
@@ -428,31 +443,30 @@ const domainService = {
       }
 
       // Add domain to Vercel project
+      const provider = getHostingDomainProvider();
       let vercelResult;
       try {
-        // add the domain to the vercel project
-        vercelResult = await vercelService.addDomain(domain);
-        console.log(`Custom domain ${domain} added to Vercel project`);
+        vercelResult = await provider.addDomain(domain);
+        console.log(`Custom domain ${domain} added to ${providerLabel(provider)} project`);
       } catch (vercelErr) {
-        // if the domain is not added to the vercel project, return an error
-        const vercelError = parseVercelErrorResponse(vercelErr);
-        console.error("Vercel add domain error:", vercelErr.message);
-        // if the domain is not added to the vercel project, return an error
+        const vercelError = parseProviderError(vercelErr);
+        console.error("Hosting provider add domain error:", vercelErr.message);
         const statusCode = vercelErr.statusCode || 500;
         const detailMessage =
           typeof vercelError.message === "string"
             ? vercelError.message
-            : "Failed to add domain to Vercel";
+            : `Failed to add domain to ${providerLabel(provider)}`;
 
-        //delete domainMapping if vercel fails to add the domain
         try {
           await DomainRoute.deleteOne({ domain, userId });
-          console.log(`Domain mapping for ${domain} and user ${userId} deleted due to Vercel failure`);
+          console.log(
+            `Domain mapping for ${domain} and user ${userId} deleted due to hosting provider failure`
+          );
         } catch (deleteErr) {
-          console.error("Error deleting domain mapping after Vercel failure:", deleteErr.message);
+          console.error("Error deleting domain mapping after hosting provider failure:", deleteErr.message);
         }
         return res.status(statusCode).json({
-          error: "Failed to add domain to Vercel",
+          error: `Failed to add domain to ${providerLabel(provider)}`,
           message: detailMessage,
           code: vercelError.code,
           verification: vercelError.verification || null,
@@ -476,7 +490,7 @@ const domainService = {
 
       const records = formatDnsRecords(domain, vercelResult);
 
-      res.status(200).json({
+      const payload = {
         message: "Custom domain configured - please verify DNS settings",
         domain: domain,
         portfolioId: portfolioId || null,
@@ -487,7 +501,16 @@ const domainService = {
           dns: `Add CNAME record: ${domain} -> ${getMainDomain()}`,
           verification: `Visit ${domain} once DNS propagates`,
         },
-      });
+      };
+      if (usingCloudflare) {
+        payload.provider = provider.name;
+        payload.apexGuidance = vercelResult?.apexGuidance || null;
+        if (records.length) {
+          payload.instructions.dns = "Configure the DNS records listed in records[]";
+        }
+      }
+
+      res.status(200).json(payload);
     } catch (err) {
       console.error(err);
       res.status(500).json({ error: err.message });
@@ -612,11 +635,10 @@ const domainService = {
         return res.status(200).json({ message: "Domain is already active" });
       }
 
-      // Verify domain with Vercel
-      const dnsVerified = await vercelService.verifyDomain(domainName);
+      const provider = getHostingDomainProvider();
+      const dnsVerified = await provider.verifyDomain(domainName);
 
       if (dnsVerified.verified) {
-        // Update domain status inside the embedded domains array
         await User.updateOne(
           { _id: user._id, "domains.domain": domainName },
           {
@@ -631,12 +653,30 @@ const domainService = {
           message: "Domain verified and activated",
           domain: domainName,
         });
-      } else {
+      }
+
+      if (!isCloudflareDomainProvider()) {
         return res.status(400).json({
           message: "DNS verification failed",
           details: dnsVerified.verification || null,
         });
       }
+
+      const lifecycleStatus = dnsVerified.status || "pending";
+      const message =
+        lifecycleStatus === "failed"
+          ? "DNS verification failed"
+          : "DNS verification pending";
+
+      return res.status(lifecycleStatus === "failed" ? 400 : 202).json({
+        message,
+        domain: domainName,
+        status: lifecycleStatus,
+        reason: dnsVerified.reason || null,
+        provider: provider.name,
+        verification: dnsVerified.verification || null,
+        records: dnsVerified.records || null,
+      });
     } catch (error) {
       console.error("DNS Failed:", error.message);
       res.status(500).json({ error: "Internal server error" });
@@ -656,6 +696,28 @@ const domainService = {
         return res.status(400).json({ error: "Domain ID is required for deletion." });
       }
 
+      const existingUser = await User.findById(userId).select("domains");
+      if (!existingUser) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      const domainEntry = (existingUser.domains || []).find(
+        (entry) => String(entry._id) === String(domainId)
+      );
+
+      let providerCleanupPending = false;
+      if (domainEntry?.domain && isCloudflareDomainProvider()) {
+        const provider = getHostingDomainProvider();
+        try {
+          await provider.removeDomain(domainEntry.domain);
+        } catch (removeErr) {
+          providerCleanupPending = true;
+          console.warn(
+            `[domains] cloudflare remove failed userId=${String(userId)} domainId=${String(domainId)}`
+          );
+        }
+      }
+
       const updatedUser = await User.findByIdAndUpdate(
         userId,
         {
@@ -666,17 +728,21 @@ const domainService = {
           },
         },
         {
-          new: true, // Return the updated document
+          new: true,
         }
       );
       if (!updatedUser) {
         return res.status(404).json({ error: "Error deleting domain." });
       }
 
-      return res.status(200).json({
+      const body = {
         message: "Domain successfully deleted.",
         user: serializeUser(updatedUser, { includeEmail: true }),
-      });
+      };
+      if (providerCleanupPending) {
+        body.providerCleanupPending = true;
+      }
+      return res.status(200).json(body);
     } catch (error) {
       console.error("deleteDomain Failed in domainService.js:", error.message);
       res.status(500).json({ error: "Internal server error" });

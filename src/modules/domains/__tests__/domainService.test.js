@@ -6,11 +6,15 @@
 
 // Mock dependencies FIRST
 jest.mock('../vercel.service', () => ({
+  name: 'vercel',
   addDomain: jest.fn(),
   verifyDomain: jest.fn(),
   removeDomain: jest.fn(),
   getDomainStatus: jest.fn(),
   getDomainConfig: jest.fn(),
+}));
+jest.mock('../domainProvider', () => ({
+  getHostingDomainProvider: jest.fn(() => require('../vercel.service')),
 }));
 jest.mock('../DomainRouter/DomainRouter.service', () => ({
   createDomainMapping: jest.fn().mockResolvedValue({ domain: 'example.com' }),
@@ -30,6 +34,7 @@ jest.mock('xml2js', () => ({
 
 const domainService = require('../domain.service');
 const vercelService = require('../vercel.service');
+const { getHostingDomainProvider } = require('../domainProvider');
 const User = require('../../../shared/models/User');
 const fs = require('fs');
 const path = require('path');
@@ -42,6 +47,7 @@ describe('domainService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    getHostingDomainProvider.mockReturnValue(vercelService);
     mockParseString.mockReset();
     
     // Setup mock request, response, next
@@ -273,11 +279,11 @@ describe('verifyDNS', () => {
       expect(mockRes.status).toHaveBeenCalledWith(400);
       expect(mockRes.json).toHaveBeenCalledWith({
         message: 'DNS verification failed',
-        details: expect.objectContaining({
+        details: {
           type: 'TXT',
           name: '_vercel',
           value: 'abc123',
-        }),
+        },
       });
     });
 
