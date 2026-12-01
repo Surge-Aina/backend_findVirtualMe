@@ -244,14 +244,10 @@ describe('verifyDNS', () => {
         })
       );
       expect(mockRes.status).toHaveBeenCalledWith(200);
-      expect(mockRes.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Domain verified and activated',
-          domain: 'example.com',
-          status: 'active',
-          provider: 'vercel',
-        })
-      );
+      expect(mockRes.json).toHaveBeenCalledWith({
+        message: 'Domain verified and activated',
+        domain: 'example.com',
+      });
     });
 
     it('should handle verification failure (not verified)', async () => {
@@ -268,15 +264,11 @@ describe('verifyDNS', () => {
       User.findOne.mockResolvedValue(mockUser);
       vercelService.verifyDomain.mockResolvedValue({
         verified: false,
-        status: 'pending',
-        reason: 'awaiting_dns',
-        verification: [
-          {
-            type: 'TXT',
-            host: '_vercel',
-            value: 'abc123',
-          },
-        ],
+        verification: {
+          type: 'TXT',
+          name: '_vercel',
+          value: 'abc123',
+        },
       });
 
       mockReq.params.domain = 'example.com';
@@ -284,15 +276,15 @@ describe('verifyDNS', () => {
       await domainService.verifyDNS(mockReq, mockRes);
 
       expect(User.updateOne).not.toHaveBeenCalled();
-      expect(mockRes.status).toHaveBeenCalledWith(202);
-      expect(mockRes.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'DNS verification pending',
-          domain: 'example.com',
-          status: 'pending',
-          provider: 'vercel',
-        })
-      );
+      expect(mockRes.status).toHaveBeenCalledWith(400);
+      expect(mockRes.json).toHaveBeenCalledWith({
+        message: 'DNS verification failed',
+        details: {
+          type: 'TXT',
+          name: '_vercel',
+          value: 'abc123',
+        },
+      });
     });
 
     it('should return 404 when domain not found for user', async () => {

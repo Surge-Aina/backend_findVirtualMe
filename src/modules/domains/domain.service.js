@@ -3,6 +3,8 @@ const parser = new xml2js.Parser();
 const User = require("../../shared/models/User");
 const { serializeUser } = require("../../shared/utils/userSerialize");
 const { getHostingDomainProvider } = require("./domainProvider");
+const { isCloudflareDomainProvider } = require("../../shared/config/domainProvider");
+const { validateCustomDomainHostname } = require("./customDomainHostname");
 const { createDomainMapping } = require("./DomainRouter/DomainRouter.service");
 const DomainRoute = require("./DomainRouter/DomainRouter.model");
 
@@ -263,17 +265,13 @@ const domainService = {
       let { domain, portfolioId, plan } = req.body;
       const userId = req.user?.id;
 
-      // Ensure domain is a string
-      // if the domain is an array, join the array into a string
-      // if the domain is not a string, convert it to a string
-      // if the domain is not a string, convert it to a string
-      domain = Array.isArray(domain) ? domain.join("") : String(domain || "");
-      domain = domain.replace(/^https?:\/\//, "").replace(/\/$/, "");
       portfolioId = Array.isArray(portfolioId) ? portfolioId[0] : portfolioId;
 
-      if (!domain) {
-        return res.status(400).json({ error: "Domain is required" });
+      const domainCheck = validateCustomDomainHostname(domain);
+      if (!domainCheck.ok) {
+        return res.status(domainCheck.status).json({ error: domainCheck.error });
       }
+      domain = domainCheck.hostname;
       if (
         !process.env.USER_FIRST_NAME ||
         !process.env.USER_LAST_NAME ||
@@ -417,20 +415,16 @@ const domainService = {
       let { domain, portfolioId } = req.body;
       const userId = req.user?.id;
 
-      // Ensure domain is a string
-      // example before : ["example.com"]
-      // example after : "example.com"
-      const domainString = Array.isArray(domain) ? domain.join("") : String(domain || "");
-      domain = domainString.trim().toLowerCase();
-      // if the portfolioId is an array, get the first element
-      // probably not needed since we are using the portfolioId from the request body
       if (Array.isArray(portfolioId)) {
         portfolioId = portfolioId[0];
       }
 
-      if (!domain) {
-        return res.status(400).json({ error: "Domain is required" });
+      const domainCheck = validateCustomDomainHostname(domain);
+      if (!domainCheck.ok) {
+        return res.status(domainCheck.status).json({ error: domainCheck.error });
       }
+      domain = domainCheck.hostname;
+      const usingCloudflare = isCloudflareDomainProvider();
 
       //check database to see if the domain is already registered by any user
       try {
@@ -496,22 +490,27 @@ const domainService = {
 
       const records = formatDnsRecords(domain, vercelResult);
 
-      res.status(200).json({
+      const payload = {
         message: "Custom domain configured - please verify DNS settings",
         domain: domain,
         portfolioId: portfolioId || null,
         status: isVerified ? "active" : "pending_verification",
-        provider: provider.name,
         records,
         verification: vercelResult?.verification,
-        apexGuidance: vercelResult?.apexGuidance || null,
         instructions: {
-          dns: records.length
-            ? `Configure the DNS records listed in records[]`
-            : `Add CNAME record: ${domain} -> ${getMainDomain()}`,
+          dns: `Add CNAME record: ${domain} -> ${getMainDomain()}`,
           verification: `Visit ${domain} once DNS propagates`,
         },
-      });
+      };
+      if (usingCloudflare) {
+        payload.provider = provider.name;
+        payload.apexGuidance = vercelResult?.apexGuidance || null;
+        if (records.length) {
+          payload.instructions.dns = "Configure the DNS records listed in records[]";
+        }
+      }
+
+      res.status(200).json(payload);
     } catch (err) {
       console.error(err);
       res.status(500).json({ error: err.message });
@@ -638,9 +637,8 @@ const domainService = {
 
       const provider = getHostingDomainProvider();
       const dnsVerified = await provider.verifyDomain(domainName);
-      const lifecycleStatus = dnsVerified.status || (dnsVerified.verified ? "active" : "pending");
 
-      if (dnsVerified.verified || lifecycleStatus === "active") {
+      if (dnsVerified.verified) {
         await User.updateOne(
           { _id: user._id, "domains.domain": domainName },
           {
@@ -654,11 +652,17 @@ const domainService = {
         return res.status(200).json({
           message: "Domain verified and activated",
           domain: domainName,
-          status: "active",
-          provider: provider.name,
         });
       }
 
+      if (!isCloudflareDomainProvider()) {
+        return res.status(400).json({
+          message: "DNS verification failed",
+          details: dnsVerified.verification || null,
+        });
+      }
+
+      const lifecycleStatus = dnsVerified.status || "pending";
       const message =
         lifecycleStatus === "failed"
           ? "DNS verification failed"
@@ -701,12 +705,16 @@ const domainService = {
         (entry) => String(entry._id) === String(domainId)
       );
 
-      if (domainEntry?.domain) {
+      let providerCleanupPending = false;
+      if (domainEntry?.domain && isCloudflareDomainProvider()) {
         const provider = getHostingDomainProvider();
         try {
           await provider.removeDomain(domainEntry.domain);
         } catch (removeErr) {
-          console.error("Hosting provider remove domain error:", removeErr.message);
+          providerCleanupPending = true;
+          console.warn(
+            `[domains] cloudflare remove failed userId=${String(userId)} domainId=${String(domainId)}`
+          );
         }
       }
 
@@ -727,10 +735,14 @@ const domainService = {
         return res.status(404).json({ error: "Error deleting domain." });
       }
 
-      return res.status(200).json({
+      const body = {
         message: "Domain successfully deleted.",
         user: serializeUser(updatedUser, { includeEmail: true }),
-      });
+      };
+      if (providerCleanupPending) {
+        body.providerCleanupPending = true;
+      }
+      return res.status(200).json(body);
     } catch (error) {
       console.error("deleteDomain Failed in domainService.js:", error.message);
       res.status(500).json({ error: "Internal server error" });
