@@ -4,6 +4,7 @@ const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const agentPortfolioGenerator = require("./agentPortfolioGenerator.service");
 const subscriptionAccess = require("../payments/subscription-access.service");
 const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
+const { isAgentGeneratePlanGateEnabled } = require("../../shared/config/agentGenerate");
 const accountsService = require("../account-teams/accounts.service");
 const { isSuperAdminUser } = require("../account-teams/superAdmin.service");
 const { logCrossAccountSuperAdminEdit } = require("../account-teams/accountAccess.service");
@@ -161,6 +162,23 @@ exports.createAgent = async (req, res) => {
 
 exports.generateAgentFromPrompt = async (req, res) => {
   try {
+    if (isAgentGeneratePlanGateEnabled()) {
+      const access = await subscriptionAccess.getAiEditingAccess(req.user || {});
+      if (!access.hasAccess) {
+        return res.status(403).json({
+          error: "AI portfolio editing requires an active paid subscription",
+          code: "PREMIUM_REQUIRED",
+        });
+      }
+      if (access.usage?.remaining <= 0) {
+        return res.status(429).json({
+          error: "You have reached your monthly AI edit limit",
+          code: "AI_EDIT_LIMIT_REACHED",
+          usage: access.usage,
+        });
+      }
+    }
+
     const ownerId = req.user._id || req.user.id;
     const result = await agentPortfolioGenerator.generateAgentPortfolioFromPrompt(
       ownerId,

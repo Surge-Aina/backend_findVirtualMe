@@ -20,6 +20,7 @@ const { McpOAuthClientsStore } = require("./clientsStore");
 const User = require("../../shared/models/User");
 const {
   mcpOAuthIssuerUrl,
+  mcpOAuthIssuer,
   mcpResourceUrl,
   MCP_OAUTH_CONSENT_SCOPES,
   publicApiBaseUrl,
@@ -88,6 +89,7 @@ function mountMcpOAuth(app) {
     scopesSupported: [...MCP_OAUTH_CONSENT_SCOPES],
     serviceDocumentationUrl: new URL("/api/public/docs", issuerUrl),
   });
+  oauthMetadata.issuer = mcpOAuthIssuer();
   oauthMetadata.client_id_metadata_document_supported = true;
 
   const authRouter = express.Router();
