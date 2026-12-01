@@ -2,7 +2,7 @@ const xml2js = require("xml2js");
 const parser = new xml2js.Parser();
 const User = require("../../shared/models/User");
 const { serializeUser } = require("../../shared/utils/userSerialize");
-const vercelService = require("./vercel.service");
+const { getHostingDomainProvider } = require("./domainProvider");
 const { createDomainMapping } = require("./DomainRouter/DomainRouter.service");
 const DomainRoute = require("./DomainRouter/DomainRouter.model");
 
@@ -81,14 +81,17 @@ const parseVercelErrorResponse = (error) => {
 
 const { getMainDomain } = require("../../shared/config/mainDomain");
 
-function formatDnsRecords(domain, vercelResult) {
+function formatDnsRecords(domain, providerResult) {
+  if (Array.isArray(providerResult?.records) && providerResult.records.length > 0) {
+    return providerResult.records;
+  }
   const records = [];
-  const verification = Array.isArray(vercelResult?.verification) ? vercelResult.verification : [];
+  const verification = Array.isArray(providerResult?.verification) ? providerResult.verification : [];
   for (const entry of verification) {
     if (!entry || typeof entry !== "object") continue;
     records.push({
       type: entry.type || "TXT",
-      host: entry.domain || entry.name || domain,
+      host: entry.domain || entry.name || entry.host || domain,
       value: entry.value,
     });
   }
@@ -100,6 +103,23 @@ function formatDnsRecords(domain, vercelResult) {
     });
   }
   return records;
+}
+
+function parseProviderError(error) {
+  if (!error) return {};
+  if (error.name === "CloudflareAPIError") {
+    return {
+      message: error.message,
+      code: error.code,
+      body: error.body,
+      verification: error.body?.result?.ssl?.validation_records,
+    };
+  }
+  return parseVercelErrorResponse(error);
+}
+
+function providerLabel(provider) {
+  return provider?.name === "cloudflare" ? "Cloudflare" : "Vercel";
 }
 
 const addDomainToUser = async (userId, domain, portfolioId, options = {}) => {
@@ -329,10 +349,11 @@ const domainService = {
 
             // Add domain to Vercel project
             try {
-              vercelResult = await vercelService.addDomain(domain);
-              console.log(`Domain ${domain} added to Vercel project`);
+              const provider = getHostingDomainProvider();
+              vercelResult = await provider.addDomain(domain);
+              console.log(`Domain ${domain} added to ${providerLabel(provider)} project`);
             } catch (vercelErr) {
-              console.error("Vercel add domain error:", vercelErr.message);
+              console.error("Hosting provider add domain error:", vercelErr.message);
               // Continue even if Vercel fails
             }
 
@@ -428,31 +449,30 @@ const domainService = {
       }
 
       // Add domain to Vercel project
+      const provider = getHostingDomainProvider();
       let vercelResult;
       try {
-        // add the domain to the vercel project
-        vercelResult = await vercelService.addDomain(domain);
-        console.log(`Custom domain ${domain} added to Vercel project`);
+        vercelResult = await provider.addDomain(domain);
+        console.log(`Custom domain ${domain} added to ${providerLabel(provider)} project`);
       } catch (vercelErr) {
-        // if the domain is not added to the vercel project, return an error
-        const vercelError = parseVercelErrorResponse(vercelErr);
-        console.error("Vercel add domain error:", vercelErr.message);
-        // if the domain is not added to the vercel project, return an error
+        const vercelError = parseProviderError(vercelErr);
+        console.error("Hosting provider add domain error:", vercelErr.message);
         const statusCode = vercelErr.statusCode || 500;
         const detailMessage =
           typeof vercelError.message === "string"
             ? vercelError.message
-            : "Failed to add domain to Vercel";
+            : `Failed to add domain to ${providerLabel(provider)}`;
 
-        //delete domainMapping if vercel fails to add the domain
         try {
           await DomainRoute.deleteOne({ domain, userId });
-          console.log(`Domain mapping for ${domain} and user ${userId} deleted due to Vercel failure`);
+          console.log(
+            `Domain mapping for ${domain} and user ${userId} deleted due to hosting provider failure`
+          );
         } catch (deleteErr) {
-          console.error("Error deleting domain mapping after Vercel failure:", deleteErr.message);
+          console.error("Error deleting domain mapping after hosting provider failure:", deleteErr.message);
         }
         return res.status(statusCode).json({
-          error: "Failed to add domain to Vercel",
+          error: `Failed to add domain to ${providerLabel(provider)}`,
           message: detailMessage,
           code: vercelError.code,
           verification: vercelError.verification || null,
@@ -481,10 +501,14 @@ const domainService = {
         domain: domain,
         portfolioId: portfolioId || null,
         status: isVerified ? "active" : "pending_verification",
+        provider: provider.name,
         records,
         verification: vercelResult?.verification,
+        apexGuidance: vercelResult?.apexGuidance || null,
         instructions: {
-          dns: `Add CNAME record: ${domain} -> ${getMainDomain()}`,
+          dns: records.length
+            ? `Configure the DNS records listed in records[]`
+            : `Add CNAME record: ${domain} -> ${getMainDomain()}`,
           verification: `Visit ${domain} once DNS propagates`,
         },
       });
@@ -612,11 +636,11 @@ const domainService = {
         return res.status(200).json({ message: "Domain is already active" });
       }
 
-      // Verify domain with Vercel
-      const dnsVerified = await vercelService.verifyDomain(domainName);
+      const provider = getHostingDomainProvider();
+      const dnsVerified = await provider.verifyDomain(domainName);
+      const lifecycleStatus = dnsVerified.status || (dnsVerified.verified ? "active" : "pending");
 
-      if (dnsVerified.verified) {
-        // Update domain status inside the embedded domains array
+      if (dnsVerified.verified || lifecycleStatus === "active") {
         await User.updateOne(
           { _id: user._id, "domains.domain": domainName },
           {
@@ -630,13 +654,25 @@ const domainService = {
         return res.status(200).json({
           message: "Domain verified and activated",
           domain: domainName,
-        });
-      } else {
-        return res.status(400).json({
-          message: "DNS verification failed",
-          details: dnsVerified.verification || null,
+          status: "active",
+          provider: provider.name,
         });
       }
+
+      const message =
+        lifecycleStatus === "failed"
+          ? "DNS verification failed"
+          : "DNS verification pending";
+
+      return res.status(lifecycleStatus === "failed" ? 400 : 202).json({
+        message,
+        domain: domainName,
+        status: lifecycleStatus,
+        reason: dnsVerified.reason || null,
+        provider: provider.name,
+        verification: dnsVerified.verification || null,
+        records: dnsVerified.records || null,
+      });
     } catch (error) {
       console.error("DNS Failed:", error.message);
       res.status(500).json({ error: "Internal server error" });
@@ -656,6 +692,24 @@ const domainService = {
         return res.status(400).json({ error: "Domain ID is required for deletion." });
       }
 
+      const existingUser = await User.findById(userId).select("domains");
+      if (!existingUser) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      const domainEntry = (existingUser.domains || []).find(
+        (entry) => String(entry._id) === String(domainId)
+      );
+
+      if (domainEntry?.domain) {
+        const provider = getHostingDomainProvider();
+        try {
+          await provider.removeDomain(domainEntry.domain);
+        } catch (removeErr) {
+          console.error("Hosting provider remove domain error:", removeErr.message);
+        }
+      }
+
       const updatedUser = await User.findByIdAndUpdate(
         userId,
         {
@@ -666,7 +720,7 @@ const domainService = {
           },
         },
         {
-          new: true, // Return the updated document
+          new: true,
         }
       );
       if (!updatedUser) {
