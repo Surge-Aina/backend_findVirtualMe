@@ -593,7 +593,12 @@ describe('verifyDNS', () => {
           user: expect.objectContaining({
             email: 'test@example.com',
           }),
-          domains: expect.any(Array),
+          domains: [
+            expect.objectContaining({
+              domain: 'example.com',
+              provider: 'vercel',
+            }),
+          ],
         })
       );
     });

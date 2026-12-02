@@ -2,6 +2,10 @@ jest.mock("../DomainRouter.model");
 jest.mock("../DomainRouter.service");
 jest.mock("../utils/domainHelpers");
 jest.mock("../../domain.service");
+jest.mock("../../vercel.service", () => ({
+  verifyDomain: jest.fn().mockResolvedValue({ verified: true }),
+}));
+jest.mock("../../../../shared/models/User");
 jest.mock("../../../portfolios/models/Portfolio", () => ({
   findOne: jest.fn(),
 }));
@@ -21,6 +25,7 @@ const Portfolio = require("../../../portfolios/models/Portfolio");
 const { createDomainMapping } = require("../DomainRouter.service");
 const { normalizeDomain } = require("../utils/domainHelpers");
 const { addDomainToUser } = require("../../domain.service");
+const User = require("../../../../shared/models/User");
 
 const app = express();
 app.use(express.json());
@@ -60,11 +65,27 @@ describe("GET /api/domains/router", () => {
         lean: jest.fn().mockResolvedValue([{ domain: "example.com" }]),
       }),
     });
+    User.findById.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          domains: [
+            {
+              domain: "example.com",
+              hostingProvider: "cloudflare",
+              dnsRecords: [{ type: "CNAME", host: "www.example.com", value: "customers.findvirtual.me" }],
+              dnsInstructions: { dns: "Configure the DNS records listed in records[]" },
+            },
+          ],
+        }),
+      }),
+    });
 
     const res = await request(app).get("/api/domains/router");
 
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
+    expect(res.body[0].provider).toBe("cloudflare");
+    expect(res.body[0].records).toHaveLength(1);
   });
 });
 
@@ -94,6 +115,60 @@ describe("DELETE /api/domains/router/:id", () => {
     const res = await request(app).delete("/api/domains/router/abc123");
     expect(res.status).toBe(200);
     expect(res.body.message).toBe("Mapping deleted");
+  });
+});
+
+describe("PATCH /api/domains/router/:id", () => {
+  test("preserves stored DNS metadata when updating portfolio mapping", async () => {
+    const routeId = new mongoose.Types.ObjectId();
+    const portfolioId = "port1";
+    const savedRoute = {
+      _id: routeId,
+      domain: "example.com",
+      portfolioId: null,
+      userId: { equals: jest.fn().mockReturnValue(true) },
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    DomainRoute.findById.mockResolvedValue(savedRoute);
+    User.findById.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          domains: [
+            {
+              domain: "example.com",
+              hostingProvider: "cloudflare",
+              dnsRecords: [{ type: "CNAME", host: "www.example.com", value: "customers.findvirtual.me" }],
+              dnsInstructions: { dns: "keep-me" },
+              apexGuidance: { redirectWwwTo: "www.example.com" },
+              status: "pending_verification",
+              dnsConfigured: false,
+              type: "platform",
+              registeredAt: new Date("2026-01-02T00:00:00.000Z"),
+            },
+          ],
+        }),
+      }),
+    });
+
+    const res = await request(app)
+      .patch(`/api/domains/router/${routeId}`)
+      .send({ portfolioId });
+
+    expect(res.status).toBe(200);
+    expect(addDomainToUser).toHaveBeenCalledWith(
+      "user123",
+      "example.com",
+      portfolioId,
+      expect.objectContaining({
+        hostingProvider: "cloudflare",
+        dnsRecords: expect.arrayContaining([
+          expect.objectContaining({ type: "CNAME", host: "www.example.com" }),
+        ]),
+        dnsInstructions: { dns: "keep-me" },
+        apexGuidance: { redirectWwwTo: "www.example.com" },
+      })
+    );
   });
 });
 
