@@ -48,10 +48,19 @@ async function main() {
     }
 
     const accountId = account._id;
-    const existingMembership = await AccountMembership.findOne({
-      account: accountId,
-      user: ownerId,
-    }).lean();
+    const accountObjectId =
+      accountId instanceof mongoose.Types.ObjectId
+        ? accountId
+        : mongoose.Types.ObjectId.isValid(String(accountId))
+          ? new mongoose.Types.ObjectId(String(accountId))
+          : null;
+
+    const existingMembership = accountObjectId
+      ? await AccountMembership.findOne({
+          account: accountObjectId,
+          user: ownerId,
+        }).lean()
+      : null;
     if (!existingMembership) {
       if (WRITE) {
         await AccountMembership.create({
@@ -67,10 +76,10 @@ async function main() {
 
     const unlinked = await Portfolio.countDocuments({ owner: ownerId, account: null });
     if (unlinked > 0) {
-      if (WRITE && accountId) {
+      if (WRITE && accountObjectId) {
         const res = await Portfolio.updateMany(
           { owner: ownerId, account: null },
-          { $set: { account: accountId } }
+          { $set: { account: accountObjectId } }
         );
         portfoliosLinked += res.modifiedCount;
       } else {
