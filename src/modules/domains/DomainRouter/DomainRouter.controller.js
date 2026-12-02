@@ -3,6 +3,8 @@ const axios = require("axios");
 const { createDomainMapping } = require("./DomainRouter.service");
 const { normalizeDomain, getPortfolioMeta } = require("./utils/domainHelpers");
 const { addDomainToUser } = require("../domain.service");
+const { presentationForStoredDomain } = require("../domainPresentation");
+const { getDomainProviderName } = require("../../../shared/config/domainProvider");
 const Portfolio = require("../../portfolios/models/Portfolio");
 const User = require("../../../shared/models/User");
 const vercelService = require("../vercel.service");
@@ -41,11 +43,30 @@ exports.getMyDomainRoutes = async (req, res) => {
   try {
     const userId = req.user._id;
 
-    const routes = await DomainRoute.find({ userId })
-      .sort({ createdAt: -1 })
-      .lean();
+    const [routes, user] = await Promise.all([
+      DomainRoute.find({ userId }).sort({ createdAt: -1 }).lean(),
+      User.findById(userId).select("domains").lean(),
+    ]);
 
-    res.json(routes);
+    const metaByDomain = new Map();
+    for (const entry of user?.domains || []) {
+      const presented = presentationForStoredDomain(entry);
+      if (presented?.domain) metaByDomain.set(presented.domain, presented);
+    }
+
+    const defaultProvider = getDomainProviderName();
+    const enriched = routes.map((route) => {
+      const meta = metaByDomain.get(route.domain);
+      const provider = meta?.provider || defaultProvider;
+      const row = { ...route, provider };
+      if (meta?.records?.length) row.records = meta.records;
+      if (meta?.instructions) row.instructions = meta.instructions;
+      if (meta?.apexGuidance) row.apexGuidance = meta.apexGuidance;
+      if (meta?.status) row.status = meta.status;
+      return row;
+    });
+
+    res.json(enriched);
   } catch (err) {
     console.error("Get domain routes error:", err);
     res.status(500).json({ message: "Server error" });
@@ -144,6 +165,10 @@ exports.updateDomainRoute = async (req, res) => {
         status,
         dnsConfigured,
         registeredAt: existing?.registeredAt || route.createdAt,
+        hostingProvider: existing?.hostingProvider,
+        dnsRecords: existing?.dnsRecords,
+        dnsInstructions: existing?.dnsInstructions,
+        apexGuidance: existing?.apexGuidance,
       };
 
       await addDomainToUser(userId, route.domain, route.portfolioId, options);
