@@ -9,8 +9,8 @@ describe("presentationForStoredDomain", () => {
     jest.resetModules();
   });
 
-  it("defaults provider to vercel when unset", () => {
-    delete process.env.DOMAIN_PROVIDER;
+  it("defaults legacy domains to vercel even when DOMAIN_PROVIDER is cloudflare", () => {
+    process.env.DOMAIN_PROVIDER = "cloudflare";
     jest.resetModules();
     const { presentationForStoredDomain: present } = require("../domainPresentation");
     const out = present({ domain: "example.com", status: "pending" });

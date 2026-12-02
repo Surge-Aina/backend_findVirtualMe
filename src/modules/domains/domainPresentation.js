@@ -1,5 +1,3 @@
-const { getDomainProviderName } = require("../../shared/config/domainProvider");
-
 function presentationForStoredDomain(entry) {
   if (!entry || typeof entry !== "object") return entry;
 
@@ -8,7 +6,7 @@ function presentationForStoredDomain(entry) {
       ? entry.toObject({ virtuals: false })
       : { ...entry };
 
-  const provider = plain.hostingProvider || getDomainProviderName();
+  const provider = plain.hostingProvider || "vercel";
   const out = { ...plain };
   delete out.hostingProvider;
   delete out.dnsRecords;

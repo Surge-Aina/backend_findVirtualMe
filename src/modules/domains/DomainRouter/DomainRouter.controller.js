@@ -165,6 +165,10 @@ exports.updateDomainRoute = async (req, res) => {
         status,
         dnsConfigured,
         registeredAt: existing?.registeredAt || route.createdAt,
+        hostingProvider: existing?.hostingProvider,
+        dnsRecords: existing?.dnsRecords,
+        dnsInstructions: existing?.dnsInstructions,
+        apexGuidance: existing?.apexGuidance,
       };
 
       await addDomainToUser(userId, route.domain, route.portfolioId, options);
