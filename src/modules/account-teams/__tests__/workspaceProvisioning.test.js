@@ -88,13 +88,14 @@ describe("workspaceProvisioning", () => {
     expect(String(updated.account)).toBe(String(membership.account));
   });
 
-  it("reuses existing account_admin workspace instead of creating another", async () => {
-    const existing = await Account.create({
-      name: "Existing team",
-      createdBy: OWNER_ID,
+  it("does not link portfolios to another team where the user is only account_admin", async () => {
+    const otherOwner = new mongoose.Types.ObjectId();
+    const foreignTeam = await Account.create({
+      name: "Foreign team",
+      createdBy: otherOwner,
     });
     await AccountMembership.create({
-      account: existing._id,
+      account: foreignTeam._id,
       user: OWNER_ID,
       email: `owner.${nonce()}@example.test`,
       role: "account_admin",
@@ -104,15 +105,34 @@ describe("workspaceProvisioning", () => {
     const portfolio = await Portfolio.create({
       owner: OWNER_ID,
       template: "agent",
-      title: "Link me",
+      title: "Personal site",
       slug: `link-${nonce()}`,
       sections: [],
     });
     const linkedAccount = await attachPortfolioToOwnerWorkspace(portfolio._id, OWNER_ID);
-    expect(String(linkedAccount)).toBe(String(existing._id));
+    const personal = await Account.findOne({ createdFromOwner: OWNER_ID }).lean();
+    expect(personal).toBeTruthy();
+    expect(String(linkedAccount)).toBe(String(personal._id));
+    expect(String(linkedAccount)).not.toBe(String(foreignTeam._id));
+  });
 
-    const workspaceCount = await Account.countDocuments({ createdFromOwner: OWNER_ID });
-    expect(workspaceCount).toBe(0);
+  it("reuses an existing createdFromOwner workspace", async () => {
+    const personal = await Account.create({
+      name: "Workspace",
+      createdFromOwner: OWNER_ID,
+      createdBy: OWNER_ID,
+    });
+    const portfolio = await Portfolio.create({
+      owner: OWNER_ID,
+      template: "agent",
+      title: "Second site",
+      slug: `second-${nonce()}`,
+      sections: [],
+    });
+    const linkedAccount = await attachPortfolioToOwnerWorkspace(portfolio._id, OWNER_ID);
+    expect(String(linkedAccount)).toBe(String(personal._id));
+    const count = await Account.countDocuments({ createdFromOwner: OWNER_ID });
+    expect(count).toBe(1);
   });
 
   it("does nothing when ACCOUNT_TEAMS_ENABLED is false", async () => {

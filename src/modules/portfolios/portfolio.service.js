@@ -3,7 +3,10 @@ const Portfolio = require("./models/Portfolio");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const planLimits = require("./planLimits.service");
 const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
-const { attachPortfolioToOwnerWorkspace } = require("../account-teams/workspaceProvisioning.service");
+const {
+  attachPortfolioToOwnerWorkspace,
+  logProvisionFailure,
+} = require("../account-teams/workspaceProvisioning.service");
 
 function accountAccessService() {
   return require("../account-teams/accountAccess.service");
@@ -378,9 +381,14 @@ async function createPortfolio(ownerId, template, overrides = {}) {
 
   const saved = await doc.save();
   await planLimits.assertPortfolioCountWithinLimit(ownerId, saved._id);
-  await attachPortfolioToOwnerWorkspace(saved._id, ownerId);
-  const linked = await Portfolio.findById(saved._id);
-  return linked || saved;
+  try {
+    await attachPortfolioToOwnerWorkspace(saved._id, ownerId);
+    const linked = await Portfolio.findById(saved._id);
+    return linked || saved;
+  } catch (provisionErr) {
+    logProvisionFailure(ownerId, saved._id, provisionErr);
+    return saved;
+  }
 }
 
 async function createAgentPortfolio(ownerId, payload = {}) {

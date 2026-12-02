@@ -250,6 +250,36 @@ describe("Account teams", () => {
     expect(res.body.code).toBe("INVALID_ACCOUNT_ID");
   });
 
+  it("still creates a portfolio when workspace provisioning throws", async () => {
+    const provisioning = require("../workspaceProvisioning.service");
+    const spy = jest
+      .spyOn(provisioning, "attachPortfolioToOwnerWorkspace")
+      .mockRejectedValueOnce(new Error("provision failed"));
+    const res = await request(app)
+      .post("/api/portfolios")
+      .send({ template: "agent", title: "Resilient create" });
+    expect(res.status).toBe(201);
+    expect(res.body.portfolio?._id || res.body.portfolio?.id).toBeTruthy();
+    spy.mockRestore();
+  });
+
+  it("still signs up when workspace provisioning throws", async () => {
+    const provisioning = require("../workspaceProvisioning.service");
+    const spy = jest
+      .spyOn(provisioning, "ensureOwnerWorkspaceAccount")
+      .mockRejectedValueOnce(new Error("provision failed"));
+    const email = `resilient.${nonce()}@example.test`;
+    const res = await request(app).post("/api/auth/signup").send({
+      name: "Resilient Signup",
+      username: `res_${nonce()}`,
+      email,
+      password: "synthetic-password",
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.token).toBeTruthy();
+    spy.mockRestore();
+  });
+
   it("links a new portfolio to the owner workspace on dashboard create", async () => {
     const res = await request(app)
       .post("/api/portfolios")

@@ -6,56 +6,69 @@ const Portfolio = require("../portfolios/models/Portfolio");
 const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
 const { normalizeEmail } = require("./accounts.service");
 
-async function findOwnerAdminAccountId(ownerId) {
-  const ownerObjectId = new mongoose.Types.ObjectId(String(ownerId));
-  const adminMembership = await AccountMembership.findOne({
-    user: ownerObjectId,
-    role: "account_admin",
-    status: "active",
-  })
-    .sort({ updatedAt: -1 })
-    .lean();
-  if (adminMembership?.account) return adminMembership.account;
+function logProvisionFailure(ownerId, portfolioId, err) {
+  console.error(
+    JSON.stringify({
+      event: "workspace_provision_failed",
+      ownerId: ownerId != null ? String(ownerId) : undefined,
+      portfolioId: portfolioId != null ? String(portfolioId) : undefined,
+      error: err?.name || "Error",
+    })
+  );
+}
 
+async function findOwnerPersonalWorkspaceAccountId(ownerId) {
+  const ownerObjectId = new mongoose.Types.ObjectId(String(ownerId));
   const migrated = await Account.findOne({ createdFromOwner: ownerObjectId }).lean();
   return migrated?._id || null;
 }
 
 /**
- * Idempotent: returns an account the owner can administer (creates Workspace + membership if needed).
+ * Returns the owner's personal workspace account (createdFromOwner only — never another team's admin account).
+ */
+async function findOwnerAdminAccountId(ownerId) {
+  return findOwnerPersonalWorkspaceAccountId(ownerId);
+}
+
+/**
+ * Idempotent: ensures one Workspace account per owner via createdFromOwner upsert.
  */
 async function ensureOwnerWorkspaceAccount(ownerId) {
   if (!isAccountTeamsEnabled()) return null;
 
   const ownerObjectId = new mongoose.Types.ObjectId(String(ownerId));
-  const existingId = await findOwnerAdminAccountId(ownerObjectId);
+  const existingId = await findOwnerPersonalWorkspaceAccountId(ownerObjectId);
   if (existingId) return existingId;
 
   const user = await User.findById(ownerObjectId).select("email").lean();
   if (!user?.email) return null;
 
-  let accountId;
+  let account;
   try {
-    const account = await Account.create({
-      name: "Workspace",
-      createdFromOwner: ownerObjectId,
-      createdBy: ownerObjectId,
-    });
-    accountId = account._id;
+    account = await Account.findOneAndUpdate(
+      { createdFromOwner: ownerObjectId },
+      {
+        $setOnInsert: {
+          name: "Workspace",
+          createdFromOwner: ownerObjectId,
+          createdBy: ownerObjectId,
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
+    );
   } catch (err) {
     if (err?.code === 11000) {
-      const again = await Account.findOne({ createdFromOwner: ownerObjectId }).lean();
-      accountId = again?._id;
+      account = await Account.findOne({ createdFromOwner: ownerObjectId }).lean();
     } else {
       throw err;
     }
   }
-  if (!accountId) return null;
+  if (!account?._id) return null;
 
   const email = normalizeEmail(user.email);
   try {
     await AccountMembership.findOneAndUpdate(
-      { account: accountId, email },
+      { account: account._id, email },
       {
         $set: {
           user: ownerObjectId,
@@ -69,27 +82,34 @@ async function ensureOwnerWorkspaceAccount(ownerId) {
     if (err?.code !== 11000) throw err;
   }
 
-  return accountId;
+  return account._id;
 }
 
 async function attachPortfolioToOwnerWorkspace(portfolioId, ownerId) {
   if (!isAccountTeamsEnabled()) return null;
-  const accountId = await ensureOwnerWorkspaceAccount(ownerId);
-  if (!accountId) return null;
+  try {
+    const accountId = await ensureOwnerWorkspaceAccount(ownerId);
+    if (!accountId) return null;
 
-  await Portfolio.updateOne(
-    {
-      _id: portfolioId,
-      owner: ownerId,
-      $or: [{ account: null }, { account: { $exists: false } }],
-    },
-    { $set: { account: accountId } }
-  );
-  return accountId;
+    await Portfolio.updateOne(
+      {
+        _id: portfolioId,
+        owner: ownerId,
+        $or: [{ account: null }, { account: { $exists: false } }],
+      },
+      { $set: { account: accountId } }
+    );
+    return accountId;
+  } catch (err) {
+    logProvisionFailure(ownerId, portfolioId, err);
+    return null;
+  }
 }
 
 module.exports = {
   ensureOwnerWorkspaceAccount,
   attachPortfolioToOwnerWorkspace,
   findOwnerAdminAccountId,
+  findOwnerPersonalWorkspaceAccountId,
+  logProvisionFailure,
 };
