@@ -241,6 +241,43 @@ describe("Account teams", () => {
     expect(res.body.code).toBe("INVALID_ACCOUNT_ID");
   });
 
+  it("links a new portfolio to the owner workspace on dashboard create", async () => {
+    const res = await request(app)
+      .post("/api/portfolios")
+      .send({ template: "agent", title: "Dashboard site" });
+    expect(res.status).toBe(201);
+    const portfolioId = res.body.portfolio?._id || res.body.portfolio?.id;
+    const row = await Portfolio.findById(portfolioId).lean();
+    expect(row.account).toBeTruthy();
+    const account = await Account.findById(row.account).lean();
+    expect(account?.name).toBe("Workspace");
+  });
+
+  it("creates a workspace on signup without duplicating on repeat attempts", async () => {
+    const email = `workspace.${nonce()}@example.test`;
+    const username = `ws_${nonce()}`;
+    const signup = await request(app).post("/api/auth/signup").send({
+      name: "Workspace Signup",
+      username,
+      email,
+      password: "synthetic-password",
+    });
+    expect(signup.status).toBe(201);
+    const user = await User.findOne({ email }).lean();
+    const account = await Account.findOne({ createdFromOwner: user._id }).lean();
+    expect(account?.name).toBe("Workspace");
+
+    const duplicate = await request(app).post("/api/auth/signup").send({
+      name: "Workspace Signup",
+      username: `ws2_${nonce()}`,
+      email,
+      password: "synthetic-password",
+    });
+    expect(duplicate.status).toBe(400);
+    const accountCount = await Account.countDocuments({ createdFromOwner: user._id });
+    expect(accountCount).toBe(1);
+  });
+
   it("activates invited membership when the user signs up", async () => {
     const { account } = await seedWorkspace();
     const inviteEmail = `invite.${nonce()}@example.test`;

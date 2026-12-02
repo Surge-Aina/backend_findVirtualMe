@@ -377,7 +377,10 @@ async function createPortfolio(ownerId, template, overrides = {}) {
 
   const saved = await doc.save();
   await planLimits.assertPortfolioCountWithinLimit(ownerId, saved._id);
-  return saved;
+  const workspaceProvisioning = require("../account-teams/workspaceProvisioning.service");
+  await workspaceProvisioning.attachPortfolioToOwnerWorkspace(saved._id, ownerId);
+  const linked = await Portfolio.findById(saved._id);
+  return linked || saved;
 }
 
 async function createAgentPortfolio(ownerId, payload = {}) {
