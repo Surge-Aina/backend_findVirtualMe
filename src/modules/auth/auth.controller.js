@@ -5,6 +5,10 @@ const { buildLoginSuccessPayload } = require("./auth.service");
 const {
   activateInvitedMembershipsForUser,
 } = require("../account-teams/membershipActivation.service");
+const {
+  ensureOwnerWorkspaceAccount,
+  logProvisionFailure,
+} = require("../account-teams/workspaceProvisioning.service");
 const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
 
 exports.signupUser = async (req, res) => {
@@ -45,6 +49,11 @@ exports.signupUser = async (req, res) => {
 
     if (isAccountTeamsEnabled()) {
       await activateInvitedMembershipsForUser(newUser);
+      try {
+        await ensureOwnerWorkspaceAccount(newUser._id);
+      } catch (provisionErr) {
+        logProvisionFailure(newUser._id, null, provisionErr);
+      }
     }
 
     const token = jwt.sign({ id: newUser._id }, process.env.JWT_SECRET, {
