@@ -162,10 +162,6 @@ const addDomainToUser = async (userId, domain, portfolioId, options = {}) => {
     $push: { domains: domainEntry },
   };
 
-  if (portfolioId) {
-    updateOps.$addToSet = { portfolios: portfolioId };
-  }
-
   console.log(`Associating domain ${domain} with user ${userId} and portfolio ${portfolioId}`);
 
   return User.findByIdAndUpdate(userId, updateOps, { new: true });
@@ -431,7 +427,7 @@ const domainService = {
   configureCustomDomain: async (req, res) => {
     try {
       let { domain, portfolioId } = req.body;
-      const userId = req.user?.id;
+      const userId = req.user?._id || req.user?.id;
 
       if (Array.isArray(portfolioId)) {
         portfolioId = portfolioId[0];
@@ -448,7 +444,7 @@ const domainService = {
       try {
         await createDomainMapping({
           domain,
-          user: { _id: userId },
+          user: req.user,
           portfolioId: portfolioId || null,
           notes: "BYOD registration",
         });
