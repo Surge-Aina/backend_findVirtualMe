@@ -91,6 +91,15 @@ describe("Account teams", () => {
     await upsertUser(EDITOR_ID, "editor@example.test");
     await upsertUser(VIEWER_ID, "viewer@example.test");
     await upsertUser(STRANGER_ID, "stranger@example.test");
+    await Portfolio.deleteMany({
+      owner: { $in: [OWNER_ID, EDITOR_ID, VIEWER_ID, STRANGER_ID] },
+    });
+    await AccountMembership.deleteMany({
+      user: { $in: [OWNER_ID, EDITOR_ID, VIEWER_ID, STRANGER_ID] },
+    });
+    await Account.deleteMany({
+      createdFromOwner: { $in: [OWNER_ID, EDITOR_ID, VIEWER_ID, STRANGER_ID] },
+    });
   });
 
   afterAll(() => {
@@ -239,6 +248,73 @@ describe("Account teams", () => {
       .set("X-Account-Id", "not-valid");
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("INVALID_ACCOUNT_ID");
+  });
+
+  it("still creates a portfolio when workspace provisioning throws", async () => {
+    const provisioning = require("../workspaceProvisioning.service");
+    const spy = jest
+      .spyOn(provisioning, "attachPortfolioToOwnerWorkspace")
+      .mockRejectedValueOnce(new Error("provision failed"));
+    const res = await request(app)
+      .post("/api/portfolios")
+      .send({ template: "agent", title: "Resilient create" });
+    expect(res.status).toBe(201);
+    expect(res.body.portfolio?._id || res.body.portfolio?.id).toBeTruthy();
+    spy.mockRestore();
+  });
+
+  it("still signs up when workspace provisioning throws", async () => {
+    const provisioning = require("../workspaceProvisioning.service");
+    const spy = jest
+      .spyOn(provisioning, "ensureOwnerWorkspaceAccount")
+      .mockRejectedValueOnce(new Error("provision failed"));
+    const email = `resilient.${nonce()}@example.test`;
+    const res = await request(app).post("/api/auth/signup").send({
+      name: "Resilient Signup",
+      username: `res_${nonce()}`,
+      email,
+      password: "synthetic-password",
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.token).toBeTruthy();
+    spy.mockRestore();
+  });
+
+  it("links a new portfolio to the owner workspace on dashboard create", async () => {
+    const res = await request(app)
+      .post("/api/portfolios")
+      .send({ template: "agent", title: "Dashboard site" });
+    expect(res.status).toBe(201);
+    const portfolioId = res.body.portfolio?._id || res.body.portfolio?.id;
+    const row = await Portfolio.findById(portfolioId).lean();
+    expect(row.account).toBeTruthy();
+    const account = await Account.findById(row.account).lean();
+    expect(account?.name).toBe("Workspace");
+  });
+
+  it("creates a workspace on signup without duplicating on repeat attempts", async () => {
+    const email = `workspace.${nonce()}@example.test`;
+    const username = `ws_${nonce()}`;
+    const signup = await request(app).post("/api/auth/signup").send({
+      name: "Workspace Signup",
+      username,
+      email,
+      password: "synthetic-password",
+    });
+    expect(signup.status).toBe(201);
+    const user = await User.findOne({ email }).lean();
+    const account = await Account.findOne({ createdFromOwner: user._id }).lean();
+    expect(account?.name).toBe("Workspace");
+
+    const duplicate = await request(app).post("/api/auth/signup").send({
+      name: "Workspace Signup",
+      username: `ws2_${nonce()}`,
+      email,
+      password: "synthetic-password",
+    });
+    expect(duplicate.status).toBe(400);
+    const accountCount = await Account.countDocuments({ createdFromOwner: user._id });
+    expect(accountCount).toBe(1);
   });
 
   it("activates invited membership when the user signs up", async () => {

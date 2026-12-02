@@ -7,10 +7,14 @@ const connectDB = require("./shared/utils/db");
 const app = require("./index");
 const { startOrphanImageGcCron } = require("./modules/media/gcOrphanImages");
 const { startWebhookSweeper } = require("./modules/public-api/webhookDelivery");
+const {
+  ensureAccountsCreatedFromOwnerIndex,
+} = require("./modules/account-teams/ensureAccountsCreatedFromOwnerIndex");
 
 const PORT = process.env.PORT;
 connectDB()
   .then(() => {
+    void ensureAccountsCreatedFromOwnerIndex();
     startOrphanImageGcCron();
     startWebhookSweeper();
     app.listen(PORT, () => {

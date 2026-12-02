@@ -7,7 +7,6 @@ const accountSchema = new mongoose.Schema(
     createdFromOwner: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      sparse: true,
     },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
