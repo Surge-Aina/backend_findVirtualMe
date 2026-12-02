@@ -91,6 +91,15 @@ describe("Account teams", () => {
     await upsertUser(EDITOR_ID, "editor@example.test");
     await upsertUser(VIEWER_ID, "viewer@example.test");
     await upsertUser(STRANGER_ID, "stranger@example.test");
+    await Portfolio.deleteMany({
+      owner: { $in: [OWNER_ID, EDITOR_ID, VIEWER_ID, STRANGER_ID] },
+    });
+    await AccountMembership.deleteMany({
+      user: { $in: [OWNER_ID, EDITOR_ID, VIEWER_ID, STRANGER_ID] },
+    });
+    await Account.deleteMany({
+      createdFromOwner: { $in: [OWNER_ID, EDITOR_ID, VIEWER_ID, STRANGER_ID] },
+    });
   });
 
   afterAll(() => {
