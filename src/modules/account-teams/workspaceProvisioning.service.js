@@ -40,7 +40,7 @@ async function ensureOwnerWorkspaceAccount(ownerId) {
   const existingId = await findOwnerPersonalWorkspaceAccountId(ownerObjectId);
   if (existingId) return existingId;
 
-  const user = await User.findById(ownerObjectId).select("email").lean();
+  const user = await User.findById(ownerObjectId).select("email businessName displayName").lean();
   if (!user?.email) return null;
 
   let account;
@@ -49,7 +49,7 @@ async function ensureOwnerWorkspaceAccount(ownerId) {
       { createdFromOwner: ownerObjectId },
       {
         $setOnInsert: {
-          name: "Workspace",
+          name: String(user?.businessName || "").trim() || "Workspace",
           createdFromOwner: ownerObjectId,
           createdBy: ownerObjectId,
         },
