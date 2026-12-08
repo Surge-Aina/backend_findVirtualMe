@@ -173,6 +173,53 @@ describe("Portfolio drafts and version history", () => {
       expect(await PortfolioDraft.countDocuments({ portfolioId: portfolio._id })).toBe(0);
     });
 
+    it("applies visibility toggle to the live site so anonymous callers can read after publish", async () => {
+      const portfolio = await Portfolio.create({
+        owner: TEST_USER_ID,
+        template: "agent",
+        title: "V1 Live",
+        visibility: "private",
+        slug: `vis-toggle-${Date.now()}`,
+        sections: [{ type: "summary", order: 0, data: { name: "Public When Ready" } }],
+      });
+
+      await request(app)
+        .patch(`/api/portfolios/${portfolio._id}`)
+        .send({ title: "V1 Live" });
+      const publish = await request(app).post(`/api/portfolios/${portfolio._id}/publish`);
+      expect(publish.status).toBe(200);
+
+      expect((await request(app).get(`/api/portfolios/${portfolio._id}`)).status).toBe(404);
+
+      const toggle = await request(app).patch(
+        `/api/portfolios/${portfolio._id}/visibility`
+      );
+      expect(toggle.status).toBe(200);
+      expect(toggle.body.visibility).toBe("public");
+
+      const live = await Portfolio.findById(portfolio._id).lean();
+      expect(live.visibility).toBe("public");
+
+      const anon = await request(app).get(`/api/portfolios/${portfolio._id}`);
+      expect(anon.status).toBe(200);
+      expect(anon.body.title).toBe("V1 Live");
+      expect(anon.body.draftMode).toBeUndefined();
+
+      await request(app)
+        .patch(`/api/portfolios/${portfolio._id}`)
+        .send({ title: "Unpublished Draft Title" });
+      const anonAfterDraftEdit = await request(app).get(
+        `/api/portfolios/${portfolio._id}`
+      );
+      expect(anonAfterDraftEdit.status).toBe(200);
+      expect(anonAfterDraftEdit.body.title).toBe("V1 Live");
+
+      await request(app).patch(`/api/portfolios/${portfolio._id}/visibility`);
+      expect((await request(app).get(`/api/portfolios/${portfolio._id}`)).status).toBe(
+        404
+      );
+    });
+
     it("keeps the public site unchanged until publish", async () => {
       const portfolio = await createPublicPortfolio({ title: "Published Title" });
 
