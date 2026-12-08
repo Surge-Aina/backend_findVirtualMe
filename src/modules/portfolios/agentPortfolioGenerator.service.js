@@ -460,13 +460,14 @@ function buildSummaryTagline(userContext = {}, prompt = "") {
   const specialtyTagline = buildSpecialtyTaglineFromPrompt(prompt, userContext);
   if (specialtyTagline) return specialtyTagline;
   const industryLabel = humanizeIndustry(userContext.industry);
-  const biz = resolvePublicBusinessName(userContext);
-  if (biz && industryLabel) {
-    return `${biz} — ${industryLabel}`;
+  const profileBiz = resolvePublicBusinessName(userContext);
+  const promptBiz = extractBusinessHintFromPrompt(prompt);
+  if (promptBiz && industryLabel && !profileBiz) {
+    return `${promptBiz} — ${industryLabel}`;
   }
-  if (industryLabel) return industryLabel;
-  const fromPrompt = extractBusinessHintFromPrompt(prompt);
-  if (fromPrompt) return fromPrompt;
+  if (industryLabel && isLocalBusinessPrompt(prompt)) return industryLabel;
+  if (industryLabel && !profileBiz) return industryLabel;
+  if (promptBiz) return promptBiz;
   return "";
 }
 
@@ -548,7 +549,17 @@ function isUnusableExtractedBusinessName(name) {
   if (/\bwebsite\b/i.test(v)) return true;
   const wordCount = v.split(/\s+/).filter(Boolean).length;
   if (wordCount > 6) return true;
-  if (v.split(/[.!?]/).filter(Boolean).length > 1) return true;
+  if (/^(?:Dr|Mr|Mrs|Ms|St)\.\s+[A-Za-z][\w'.-]*$/i.test(v)) return false;
+  const sentenceLikeSplits = v
+    .split(/[.!?]+/)
+    .map((part) => cleanString(part))
+    .filter(Boolean);
+  if (sentenceLikeSplits.length > 1) {
+    const abbreviationOnly = sentenceLikeSplits.every((part) =>
+      /^(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Co)$/i.test(part)
+    );
+    if (!abbreviationOnly) return true;
+  }
   return false;
 }
 
@@ -566,9 +577,13 @@ function extractBusinessHintFromPrompt(prompt) {
     const normalized = normalizeExtractedBusinessName(fromPipelineName);
     if (normalized) return normalized;
   }
-  const named = text.match(/\b(?:called|named)\s+["«]?([^"».]+?)["»]?(?:\.|,|$)/i);
-  if (named?.[1]) {
-    const fromNamed = normalizeExtractedBusinessName(named[1]);
+  const namedTail = text.match(/\b(?:called|named)\s+(.+)$/i);
+  if (namedTail?.[1]) {
+    const boundary = namedTail[1].search(
+      /\s+(?:offering|with|serving|that\s+offers?|specializing\s+in)\b|\s+for\s+(?=[^,]+(?:,|\s+and\s+))|,|\s+[—–]\s+|\s+-\s+/i
+    );
+    const rawName = boundary >= 0 ? namedTail[1].slice(0, boundary) : namedTail[1];
+    const fromNamed = normalizeExtractedBusinessName(rawName);
     if (fromNamed) return fromNamed;
   }
   const typedEnding = text.match(
@@ -695,8 +710,12 @@ function promptDerivedSiteLabel(prompt = "", userContext = {}) {
 }
 
 function resolveSiteDisplayName(prompt = "", userContext = {}) {
-  const fromProfile = resolvePublicBusinessName(userContext);
-  if (fromProfile) return fromProfile;
+  const fromUserBusiness = cleanString(userContext.businessName);
+  if (fromUserBusiness) return fromUserBusiness;
+  const fromPromptBiz = extractBusinessHintFromPrompt(prompt);
+  if (fromPromptBiz) return fromPromptBiz;
+  const personalName = cleanString(userContext.name);
+  if (personalName && !isPlaceholderOwnerName(personalName)) return personalName;
   return promptDerivedSiteLabel(prompt, userContext);
 }
 
@@ -1175,9 +1194,12 @@ function applyBusinessBrandingToSections(sections = [], prompt = "", userContext
     }
     if (type === "hero" && siteName) {
       data.title = siteName;
-      if (tagline) {
-        data.subtitle = tagline;
-        data.tagline = tagline;
+      const heroTagline =
+        buildSpecialtyTaglineFromPrompt(prompt, userContext) ||
+        (tagline && !isPromptLeakText(tagline, prompt) ? tagline : "");
+      if (heroTagline) {
+        data.subtitle = heroTagline;
+        data.tagline = heroTagline;
       }
       if (!cleanString(data.description) || isPromptLeakText(data.description)) {
         data.description = buildLocalBusinessHeroDescription(prompt, userContext);
@@ -1209,7 +1231,7 @@ function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
 
 function isLocalBusinessPrompt(prompt) {
   const lower = cleanString(prompt).toLowerCase();
-  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|café|coffee shop|restaurant|bistro|diner|eatery|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|car detail|detailing|ceramic coating|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|event catering|catering for|florist|bouquet|wedding flowers|plant delivery|tutor|tutoring|personal trainer|\bfitness\b|physio|physiotherapy|wedding photograph|photographer)/.test(
+  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|café|coffee shop|restaurant|bistro|diner|eatery|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|car detail|detailing|ceramic coating|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|event catering|catering for|florist|bouquet|wedding flowers|plant delivery|tutor|tutoring|personal trainer|\bfitness\b|physio|physiotherapy|wedding photograph|photographer|dentist|dental|teeth whitening)/.test(
     lower
   );
 }
@@ -1342,12 +1364,13 @@ function createHeroSection(prompt, userContext) {
   const tagline = buildSummaryTagline(userContext, prompt);
   const industryLabel = humanizeIndustry(userContext.industry);
   const skillBadge = cleanString(userContext.skills[0]);
+  const specialtyTagline = buildSpecialtyTaglineFromPrompt(prompt, userContext) || tagline;
   return {
     type: "hero",
     data: {
       title: siteName,
-      subtitle: tagline,
-      tagline,
+      subtitle: specialtyTagline,
+      tagline: specialtyTagline,
       description: buildSummaryBlurb(userContext, prompt),
       ctaText: "Get in touch",
       secondaryButtonText: localBusiness ? "View services" : "Explore work",

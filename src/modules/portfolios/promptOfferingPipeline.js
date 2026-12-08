@@ -1,6 +1,18 @@
 const SERVICE_TITLE_META_RE =
   /\b(website|web\s*site|portfolio|homepage|home\s*page|landing\s*page|online|create|build|make)\b/gi;
 
+const OFFERING_LIST_FOR_RE = /\s+for\s+(?=[^,]+(?:,|\s+and\s+))/i;
+
+const BUSINESS_NAME_LIST_BOUNDARY_RE =
+  new RegExp(
+    `\\s+(?:offering|with|serving|that\\s+offers?|specializing\\s+in)\\b|${OFFERING_LIST_FOR_RE.source}|,|\\s+[—–]\\s+|\\s+-\\s+`,
+    "i"
+  );
+
+function stripLeadingForFromOfferingText(text) {
+  return cleanString(text).replace(/^\s*for\s+/i, "");
+}
+
 const BUSINESS_INDUSTRY_TAIL =
   "(?:salon|company|studio|shop|business|agency|clinic|practice|detailing|bakery|bistro|florist|trainer|photographer)";
 
@@ -22,7 +34,8 @@ const OFFERING_PHRASE_ALIASES = [
   [/^dine[- ]in$/, "Dine-in"],
   [/^takeout$/, "Takeout"],
   [/^weekend\s+brunch$/, "Weekend brunch"],
-  [/^sourdough(\s+bread)?$/, "Sourdough bread"],
+  [/^sourdough$/, "Sourdough"],
+  [/^sourdough\s+bread$/, "Sourdough bread"],
   [/custom\s+birthday\s+cakes?/, "Custom birthday cakes"],
   [/event\s+catering/, "Event catering"],
   [/^catering(\s+for\s+events)?$/, "Event catering"],
@@ -42,11 +55,17 @@ const OFFERING_PHRASE_ALIASES = [
   [/^plant\s+delivery$/, "Plant delivery"],
   [/^math(\s+tutoring)?$/, "Math tutoring"],
   [/^science(\s+tutoring)?$/, "Science tutoring"],
+  [/^croissants?$/, "Croissants"],
+  [/^sourdough$/, "Sourdough"],
+  [/^custom\s+cakes?$/, "Custom cakes"],
   [/^1:1\s+sessions?$/, "1:1 sessions"],
   [/^group\s+classes?$/, "Group classes"],
   [/^nutrition\s+plans?$/, "Nutrition plans"],
   [/^espresso$/, "Espresso"],
   [/^pastries?$/, "Pastries"],
+  [/^weddings?$/, "Weddings"],
+  [/^birthdays?$/, "Birthdays"],
+  [/^teeth\s+whitening$/, "Teeth whitening"],
   [/^sports\s+injuries$/, "Sports injuries"],
   [/^back\s+pain$/, "Back pain"],
 ];
@@ -90,20 +109,40 @@ function dedupeServiceTitles(titles = []) {
   return out.slice(0, 4);
 }
 
+function trimBusinessNameCandidate(raw) {
+  const text = cleanString(raw).replace(/^["«]|["»]$/g, "");
+  if (!text) return "";
+  const boundary = text.search(BUSINESS_NAME_LIST_BOUNDARY_RE);
+  const name = boundary >= 0 ? text.slice(0, boundary) : text;
+  return cleanString(name.replace(/[.!?]+$/, ""));
+}
+
 function extractPromptBusinessName(prompt) {
   const text = cleanString(prompt);
-  const named = text.match(
-    /\b(?:called|named)\s+["«]?([^"».,]+?)["»]?(?=\s*[.,]|\s+[—–]\s+|$)/i
-  );
-  if (named?.[1]) return toTitleCase(named[1].trim());
-  return "";
+  const named = text.match(/\b(?:called|named)\s+(.+)$/i);
+  if (!named?.[1]) return "";
+  const candidate = trimBusinessNameCandidate(named[1]);
+  if (!candidate) return "";
+  return toTitleCase(candidate);
 }
 
 function stripCalledOrNamedClauses(text) {
-  return cleanString(text)
-    .replace(/\s*,?\s*\b(?:called|named)\s+[^,]+?(?=\s+[—–]\s+|,|$)/gi, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  let result = cleanString(text);
+  const businessName = extractPromptBusinessName(result);
+  if (businessName) {
+    const escaped = businessName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    result = result.replace(
+      new RegExp(`\\b(?:called|named)\\s+${escaped}\\s*`, "i"),
+      " "
+    );
+  } else {
+    result = result.replace(/\s*,?\s*\b(?:called|named)\s+[^,]+?(?=\s+[—–]\s+|,|$)/gi, "");
+  }
+  result = result.replace(/\s*,?\s*\boffering\s+/gi, " ");
+  result = result.replace(/\s*,?\s*\bspecializing\s+in\s+/gi, " ");
+  result = result.replace(/^\s*[A-Za-z][\w\s&'-]{0,24}?\s+(?:bakery|bistro|cafe|café|shop|salon)\s+/i, "");
+  result = result.replace(/^\s*(?:offering|specializing\s+in)\s+/i, "");
+  return result.replace(/\s+/g, " ").trim();
 }
 
 function stripScheduleTailsFromPrompt(prompt) {
@@ -179,6 +218,9 @@ function stripBusinessDescriptionLead(prompt) {
       ? ""
       : match
   );
+  text = text.replace(/^.+?\bspecializing\s+in\s+/i, (match) =>
+    /(bakery|bistro|cafe|café|shop|salon|studio)/i.test(match) ? "" : match
+  );
   text = text.replace(
     /^[A-Za-z][\w\s]{0,50}?\s+trainer\s+(?:offering\s+)?/i,
     ""
@@ -189,6 +231,14 @@ function stripBusinessDescriptionLead(prompt) {
   text = text.replace(/\s+(?:portfolio\s+)?website\.?\s*$/i, "");
 
   text = stripEmDashBusinessLead(text);
+  text = text.replace(
+    /^(?:local\s+)?(?:family\s+)?(?:photography\s+studio|yoga\s+studio|dog\s+grooming\s+studio|physiotherapy\s+clinic|landscaping\s+company|dental\s+practice|hair\s+salon|coffee\s+shop)\s+/i,
+    ""
+  );
+  text = text.replace(
+    /^(?:family\s+)?(?:dentist|florist|bakery|bistro|cafe|café|plumber)\s+/i,
+    ""
+  );
 
   if (/^(?:local\s+)?(?:business|professional)?\s*$/i.test(text)) return "";
   if (/^local\s+business\.?$/i.test(text)) return "";
@@ -208,7 +258,12 @@ function stripBusinessDescriptionLead(prompt) {
     return "";
   }
 
-  return text.replace(/^[\s,.-]+/, "").replace(/,\s*and\s*$/i, "").trim();
+  return stripLeadingForFromOfferingText(
+    text
+      .replace(/^[\s,.—–-]+/, "")
+      .replace(/,\s*and\s*$/i, "")
+      .trim()
+  );
 }
 
 function isIndustryRoleOnlyPhrase(text) {
@@ -266,7 +321,13 @@ function isIndustryBusinessDescriptorPhrase(text) {
 }
 
 function normalizeOfferingPhrase(phrase) {
-  const raw = stripListConnectorPrefix(cleanString(phrase).replace(/[.!?]+$/, ""));
+  const raw = stripListConnectorPrefix(
+    stripLeadingForFromOfferingText(
+      cleanString(phrase)
+        .replace(/[.!?]+$/, "")
+        .replace(/^[\s—–-]+/, "")
+    )
+  );
   if (!raw || raw.length > 56) return "";
   if (isScheduleOrLocationFragment(raw)) return "";
   const lower = raw.toLowerCase();

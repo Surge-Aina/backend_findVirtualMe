@@ -24,6 +24,7 @@ function heroCopy(draft) {
   const hero = draft.sections.find((entry) => entry.type === "hero");
   const summary = draft.sections.find((entry) => entry.type === "summary");
   return [
+    hero?.data?.name,
     hero?.data?.title,
     hero?.data?.description,
     hero?.data?.subtitle,
@@ -152,6 +153,10 @@ const FIXTURES = [
     industry: "other",
     expectedServices: ["Full grooming", "Add-on services"],
     useDefaults: true,
+    expectedHero: {
+      title: /Grooming Studio|Dog Grooming/i,
+      subtitleMustNotMatch: /^Welcome$/i,
+    },
   },
   {
     name: "generic local business website",
@@ -193,7 +198,7 @@ const FIXTURES = [
     prompt:
       "Bakery website with sourdough, custom birthday cakes, and catering for events.",
     industry: "food-bakery",
-    expectedServices: ["Sourdough bread", "Custom birthday cakes", "Event catering"],
+    expectedServices: ["Sourdough", "Custom birthday cakes", "Event catering"],
   },
   {
     name: "salon called business name only",
@@ -202,6 +207,11 @@ const FIXTURES = [
     expectedServices: ["Cuts & styling", "Color & treatments"],
     useDefaults: true,
     businessName: "Glow Hair Lounge",
+    expectedSiteName: "Glow Hair Lounge",
+    expectedHero: {
+      title: "Glow Hair Lounge",
+      subtitle: /Beauty|Salon|Cuts|styling/i,
+    },
     descriptorPhrase: "hair salon",
   },
   {
@@ -253,6 +263,10 @@ const FIXTURES = [
     expectedServices: ["Espresso", "Pastries"],
     businessName: "Bean There",
     expectedSiteName: "Bean There",
+    expectedHero: {
+      title: "Bean There",
+      subtitle: "Espresso and Pastries",
+    },
     descriptorPhrase: "coffee shop",
     hours: { weekdaysLabel: "Daily", weekdays: "7am – 5pm" },
   },
@@ -271,6 +285,72 @@ const FIXTURES = [
     industry: "health-fitness",
     expectedServices: ["Sports injuries", "Back pain"],
     descriptorPhrase: "physiotherapy clinic",
+  },
+  {
+    name: "bakery called sweet crumbs offering list",
+    prompt: "Bakery called Sweet Crumbs offering croissants, sourdough and custom cakes",
+    industry: "food-bakery",
+    userContext: { firstName: "", lastName: "", businessName: "" },
+    expectedServices: ["Croissants", "Sourdough", "Custom cakes"],
+    expectedSiteName: "Sweet Crumbs",
+    businessName: "Sweet Crumbs",
+    expectedHero: {
+      title: "Sweet Crumbs",
+      subtitle: "Croissants, Sourdough, and Custom cakes",
+    },
+  },
+  {
+    name: "bakery named with list boundary",
+    prompt: "Bakery named Rose Mill with croissants, sourdough and custom cakes",
+    industry: "food-bakery",
+    userContext: { firstName: "", lastName: "", businessName: "" },
+    expectedServices: ["Croissants", "Sourdough", "Custom cakes"],
+    expectedSiteName: "Rose Mill",
+    businessName: "Rose Mill",
+    expectedHero: {
+      title: "Rose Mill",
+      subtitle: "Croissants, Sourdough, and Custom cakes",
+    },
+  },
+  {
+    name: "bakery called comma specializing list",
+    prompt: "Bakery called Golden Loaf, specializing in croissants, sourdough and custom cakes",
+    industry: "food-bakery",
+    userContext: { firstName: "", lastName: "", businessName: "" },
+    expectedServices: ["Croissants", "Sourdough", "Custom cakes"],
+    expectedSiteName: "Golden Loaf",
+    businessName: "Golden Loaf",
+    expectedHero: {
+      title: "Golden Loaf",
+      subtitle: "Croissants, Sourdough, and Custom cakes",
+    },
+  },
+  {
+    name: "bakery crumb and co for weddings and birthdays",
+    prompt: "Website for a bakery called Crumb & Co for weddings and birthdays",
+    industry: "food-bakery",
+    userContext: { firstName: "", lastName: "", businessName: "" },
+    expectedServices: ["Weddings", "Birthdays"],
+    expectedSiteName: "Crumb & Co",
+    businessName: "Crumb & Co",
+    expectedHero: {
+      title: "Crumb & Co",
+      subtitle: "Weddings and Birthdays",
+    },
+    descriptionMustNotMatch: /\bspecialize in for\b/i,
+  },
+  {
+    name: "dentist named dr smith with whitening",
+    prompt: "Website for a dentist named Dr. Smith with teeth whitening",
+    industry: "health-fitness",
+    userContext: { firstName: "", lastName: "", businessName: "" },
+    expectedServices: ["Teeth whitening"],
+    expectedSiteName: "Dr. Smith",
+    businessName: "Dr. Smith",
+    expectedHero: {
+      title: "Dr. Smith",
+      subtitle: "Teeth whitening",
+    },
   },
 ];
 
@@ -294,6 +374,39 @@ describe("prompt offering extraction fixtures", () => {
       }
       if (fixture.expectedSiteName) {
         expect(String(draft.title)).toBe(fixture.expectedSiteName);
+      }
+
+      if (fixture.expectedHero) {
+        const hero = draft.sections.find((entry) => entry.type === "hero");
+        if (fixture.expectedHero.title) {
+          const title = fixture.expectedHero.title;
+          if (title instanceof RegExp) {
+            expect(String(hero?.data?.title || "")).toMatch(title);
+          } else {
+            expect(hero?.data?.title).toBe(title);
+          }
+        }
+        if (fixture.expectedHero.subtitle) {
+          const subtitle = fixture.expectedHero.subtitle;
+          if (subtitle instanceof RegExp) {
+            expect(String(hero?.data?.subtitle || "")).toMatch(subtitle);
+          } else {
+            expect(hero?.data?.subtitle).toBe(subtitle);
+          }
+        }
+        if (fixture.expectedHero.subtitleMustNotMatch) {
+          expect(String(hero?.data?.subtitle || "")).not.toMatch(
+            fixture.expectedHero.subtitleMustNotMatch
+          );
+        }
+        expect(String(hero?.data?.title || "")).not.toMatch(/^Welcome$/i);
+      }
+
+      if (fixture.descriptionMustNotMatch) {
+        const hero = draft.sections.find((entry) => entry.type === "hero");
+        expect(String(hero?.data?.description || "")).not.toMatch(
+          fixture.descriptionMustNotMatch
+        );
       }
 
       const publicCopy = heroCopy(draft);
