@@ -173,6 +173,27 @@ describe("Portfolio drafts and version history", () => {
       expect(await PortfolioDraft.countDocuments({ portfolioId: portfolio._id })).toBe(0);
     });
 
+    it("keeps an owner-explicit private site private on first publish", async () => {
+      const portfolio = await Portfolio.create({
+        owner: TEST_USER_ID,
+        template: "agent",
+        title: "Stay Private",
+        visibility: "private",
+        visibilitySetByOwner: true,
+        slug: `explicit-private-${Date.now()}`,
+        sections: [{ type: "summary", order: 0, data: { name: "Private" } }],
+      });
+
+      await request(app)
+        .patch(`/api/portfolios/${portfolio._id}`)
+        .send({ title: "Stay Private" });
+      await request(app).post(`/api/portfolios/${portfolio._id}/publish`);
+
+      const live = await Portfolio.findById(portfolio._id).lean();
+      expect(live.visibility).toBe("private");
+      expect((await request(app).get(`/api/portfolios/${portfolio._id}`)).status).toBe(404);
+    });
+
     it("sets visibility public on first publish so anonymous callers can read the live site", async () => {
       const portfolio = await Portfolio.create({
         owner: TEST_USER_ID,

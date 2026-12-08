@@ -430,7 +430,10 @@ describe("BookingRequest feature component", () => {
     });
 
     it("rejects private sites and unpublished sites", async () => {
-      const site = await createOwnerPortfolio({ visibility: "private" });
+      const site = await createOwnerPortfolio({
+        visibility: "private",
+        visibilitySetByOwner: true,
+      });
       const sectionId = await addPublishedBookingSection(site);
       const closed = await request(publicApp).post("/api/booking-requests").send({
         name: "Pat Visitor",

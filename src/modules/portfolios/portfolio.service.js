@@ -814,6 +814,7 @@ async function toggleVisibility(id) {
 
     const before = doc.toObject();
     doc.visibility = result.visibility;
+    doc.visibilitySetByOwner = true;
     const saved = await doc.save();
     if (shouldNotifySitePublished(before, saved) && saved.owner) {
       notifySitePublished({ ownerId: saved.owner, siteId: saved._id, publishedAt: new Date() });
@@ -826,6 +827,7 @@ async function toggleVisibility(id) {
 
   const before = doc.toObject();
   doc.visibility = doc.visibility === "public" ? "private" : "public";
+  doc.visibilitySetByOwner = true;
   const saved = await doc.save();
   if (shouldNotifySitePublished(before, saved) && saved.owner) {
     notifySitePublished({ ownerId: saved.owner, siteId: saved._id, publishedAt: new Date() });
