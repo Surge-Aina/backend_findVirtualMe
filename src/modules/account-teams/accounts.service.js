@@ -38,17 +38,18 @@ async function requireActiveAccountMember(accountId, userId) {
   throw err;
 }
 
+const DEFAULT_MEMBER_DISPLAY_NAME = "Default Display Name";
+
 function memberDisplayName(user) {
   if (!user) return null;
   const parts = [user.firstName, user.lastName].filter(Boolean);
   const composed = parts.join(" ").trim();
-  return (
-    user.name ||
-    user.displayName ||
-    composed ||
-    user.username ||
-    null
-  );
+  if (composed) return composed;
+  const displayName = String(user.displayName || "").trim();
+  if (displayName && displayName !== DEFAULT_MEMBER_DISPLAY_NAME) return displayName;
+  const name = String(user.name || "").trim();
+  if (name && name !== DEFAULT_MEMBER_DISPLAY_NAME) return name;
+  return user.username || null;
 }
 
 async function listAccountsForUser(user) {
@@ -136,7 +137,10 @@ async function listMembers(accountId, actor, options = {}) {
 
   return filtered.map((row) => {
     const linkedUser = row.user ? userById.get(String(row.user)) : null;
-    const name = memberDisplayName(linkedUser) || (row.status === "invited" ? "Invited member" : "Member");
+    const name =
+      memberDisplayName(linkedUser) ||
+      (row.email ? row.email : null) ||
+      (row.status === "invited" ? "Invited member" : "Member");
     const payload = {
       id: row._id,
       userId: row.user ? String(row.user) : null,
@@ -158,6 +162,13 @@ async function listMembersForOrgReader(accountId, actor) {
   return listMembers(accountId, actor, { orgReadAccess: true });
 }
 
+const {
+  mintInviteForMembership,
+  revokeInvitesForMembership,
+  sendInviteEmailIfConfigured,
+  acceptInviteWithToken,
+} = require("./accountInvite.service");
+
 async function addMemberByEmail(accountId, actor, { email, role }) {
   if (!["account_admin", "editor", "viewer"].includes(role)) {
     const err = new Error("Invalid role");
@@ -173,26 +184,62 @@ async function addMemberByEmail(accountId, actor, { email, role }) {
     await requireAccountAdmin(accountId, actor._id);
   }
 
-  const existingUser = await User.findOne({ email: normalized }).select("_id email").lean();
+  const existingMembership = await AccountMembership.findOne({
+    account: accountId,
+    email: normalized,
+  }).lean();
+  if (existingMembership?.status === "active") {
+    const err = new Error("This email is already an active member of the workspace");
+    err.status = 409;
+    throw err;
+  }
+
   const membership = await AccountMembership.findOneAndUpdate(
     { account: accountId, email: normalized },
-  {
+    {
       $set: {
-        user: existingUser?._id || null,
+        user: null,
         role,
-        status: existingUser ? "active" : "invited",
+        status: "invited",
         invitedBy: isSuperAdminUser(actor) ? null : actor._id,
       },
     },
     { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
   );
 
+  const account = await Account.findById(accountId).select("name").lean();
+  const { inviteLink, expiresAt } = await mintInviteForMembership(membership._id);
+  const emailResult = await sendInviteEmailIfConfigured({
+    toEmail: normalized,
+    inviteLink,
+    accountName: account?.name || "Workspace",
+    role,
+  });
+
+  console.log(
+    JSON.stringify({
+      event: "workspace_invite_created",
+      accountId: String(accountId),
+      membershipId: String(membership._id),
+      emailSent: emailResult.emailSent,
+    })
+  );
+
   return {
-    id: membership._id,
-    userId: membership.user ? String(membership.user) : null,
-    email: membership.email,
-    role: membership.role,
-    status: membership.status,
+    member: {
+      id: membership._id,
+      userId: null,
+      email: membership.email,
+      name: membership.email,
+      role: membership.role,
+      status: membership.status,
+    },
+    invite: {
+      inviteLink,
+      expiresAt,
+      emailSent: emailResult.emailSent,
+      emailProvider: emailResult.emailProvider,
+    },
   };
 }
 
@@ -279,8 +326,13 @@ async function removeMember(accountId, actor, membershipId) {
     }
   }
 
+  await revokeInvitesForMembership(membershipId);
   await AccountMembership.deleteOne({ _id: membershipId });
   return { removed: true };
+}
+
+async function acceptAccountInvite(actor, rawToken) {
+  return acceptInviteWithToken(rawToken, actor);
 }
 
 async function createAccount(actor, { name } = {}) {
@@ -337,6 +389,7 @@ module.exports = {
   requireActiveAccountMember,
   memberDisplayName,
   addMemberByEmail,
+  acceptAccountInvite,
   updateMemberRole,
   removeMember,
   createAccount,

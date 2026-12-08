@@ -9,6 +9,7 @@ const {
 
 router.use(auth);
 
+router.post("/invites/accept", ctrl.acceptInvite);
 router.get("/", ctrl.listMine);
 router.post("/", ctrl.create);
 router.get("/super-admin/all", ctrl.listAllAccountsForSuperAdmin);

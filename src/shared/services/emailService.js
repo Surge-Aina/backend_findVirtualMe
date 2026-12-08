@@ -1254,7 +1254,35 @@ async function sendPhotographerContactEmails(formData, ownerEmail, ownerName) {
     throw error;
   }
 }
+function isSmtpConfigured() {
+  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+}
+
+async function sendWorkspaceInviteEmail({ toEmail, inviteLink, accountName, role }) {
+  if (!isSmtpConfigured()) {
+    const err = new Error("SMTP is not configured");
+    err.code = "SMTP_NOT_CONFIGURED";
+    throw err;
+  }
+  const roleLabel = String(role || "member").replace(/_/g, " ");
+  const htmlContent = `
+    <p>You have been invited to join <strong>${accountName || "a workspace"}</strong> on FindVirtualMe as <strong>${roleLabel}</strong>.</p>
+    <p><a href="${inviteLink}">Accept invitation</a></p>
+    <p>If the button does not work, copy this link into your browser:</p>
+    <p style="word-break:break-all;">${inviteLink}</p>
+    <p>This link is single-use and expires in 7 days.</p>
+  `;
+  return transporter.sendMail({
+    from: `"FindVirtualMe" <${process.env.SMTP_USER}>`,
+    to: toEmail,
+    subject: `You're invited to ${accountName || "a workspace"}`,
+    html: htmlContent,
+  });
+}
+
 module.exports = {
+  isSmtpConfigured,
+  sendWorkspaceInviteEmail,
   sendPasswordResetEmail,
   sendQuoteEmails,
   sendSupportFormEmails,
