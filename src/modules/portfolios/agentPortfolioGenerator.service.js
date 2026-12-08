@@ -386,6 +386,130 @@ function buildDisplayName(user = {}) {
   return fullName || cleanString(user.name) || cleanString(user.email).split("@")[0] || "Your Name";
 }
 
+function resolveOwnerBusinessName(user = {}, payload = {}) {
+  return (
+    cleanString(payload.businessName) ||
+    cleanString(user.businessName) ||
+    ""
+  );
+}
+
+const INDUSTRY_LABELS = {
+  tech: "Tech & Software",
+  design: "Design & Creative",
+  marketing: "Marketing & Communications",
+  finance: "Finance",
+  education: "Education",
+  "food-bakery": "Food & Bakery",
+  "restaurant-cafe": "Restaurant & Cafe",
+  "beauty-wellness": "Beauty & Wellness",
+  "health-fitness": "Health & Fitness",
+  "home-services": "Home Services",
+  retail: "Retail",
+  other: "",
+};
+
+function humanizeIndustry(industry) {
+  const key = cleanString(industry).toLowerCase();
+  if (!key || key === "other") return "";
+  if (INDUSTRY_LABELS[key]) return INDUSTRY_LABELS[key];
+  return toTitleCase(key.replace(/-/g, " "));
+}
+
+function resolvePublicBusinessName(userContext = {}) {
+  return cleanString(userContext.businessName) || cleanString(userContext.name) || "";
+}
+
+function buildSummaryTagline(userContext = {}, prompt = "") {
+  const tagline = cleanString(userContext.tagline);
+  if (tagline && !isPromptLeakText(tagline)) return tagline;
+  const industryLabel = humanizeIndustry(userContext.industry);
+  const skills = (userContext.skills || []).filter(Boolean).slice(0, 4);
+  const biz = resolvePublicBusinessName(userContext);
+  if (biz && industryLabel) {
+    return `${biz} — ${industryLabel}`;
+  }
+  if (skills.length) {
+    return `Specializing in ${skills.join(", ")}.`;
+  }
+  if (industryLabel) return industryLabel;
+  const fromPrompt = extractBusinessHintFromPrompt(prompt);
+  if (fromPrompt) return fromPrompt;
+  return "";
+}
+
+function buildSummaryBlurb(userContext = {}, prompt = "") {
+  const industryLabel = humanizeIndustry(userContext.industry);
+  const skills = (userContext.skills || []).filter(Boolean);
+  const skillPhrase =
+    skills.length > 0
+      ? skills.slice(0, 4).join(", ")
+      : "";
+  const biz = resolvePublicBusinessName(userContext);
+  if (biz && skillPhrase) {
+    return `${biz} offers ${skillPhrase}.`;
+  }
+  if (biz && industryLabel) {
+    return `${biz} — ${industryLabel.toLowerCase()}.`;
+  }
+  if (userContext.bio && !isPromptLeakText(userContext.bio)) return userContext.bio;
+  if (skillPhrase) return `Professional services highlighting ${skillPhrase}.`;
+  if (industryLabel) return `Welcome to our ${industryLabel.toLowerCase()} services.`;
+  return "Welcome — explore our services and get in touch.";
+}
+
+function extractBusinessHintFromPrompt(prompt) {
+  const text = cleanString(prompt);
+  if (!text) return "";
+  const named = text.match(/\b(?:called|named)\s+["«]?([^"».]+?)["»]?(?:\.|,|$)/i);
+  if (named?.[1]) return cleanString(named[1]);
+  const bakery = text.match(/\b([A-Za-z0-9][A-Za-z0-9'&\s-]{2,40}\s+(?:bakery|bakeshop|cafe|café|restaurant|salon|studio))\b/i);
+  if (bakery?.[1]) return toTitleCase(bakery[1].trim());
+  return "";
+}
+
+function extractBusinessNameFromPrompt(prompt, userContext = {}) {
+  const fromUser = cleanString(userContext.businessName);
+  if (fromUser) return fromUser;
+  return extractBusinessHintFromPrompt(prompt);
+}
+
+function parseHoursFromPrompt(prompt) {
+  const text = cleanString(prompt);
+  if (!text) return null;
+  if (!/(hours|open\s+|am|pm|mon|tue|wed|thu|fri|sat|sun)/i.test(text)) return null;
+  const rangeMatch = text.match(
+    /open\s+([A-Za-z][A-Za-z–\-,\s]+?)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[–-]\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i
+  );
+  if (rangeMatch) {
+    const days = rangeMatch[1].trim();
+    const open = rangeMatch[2].trim();
+    const close = rangeMatch[3].trim();
+    return {
+      sectionTitle: "Business hours",
+      weekdays: `${days} ${open} – ${close}`,
+    };
+  }
+  const simple = text.match(/(\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*[–-]\s*\d{1,2}(?::\d{2})?\s*(?:am|pm))/i);
+  if (simple) {
+    return {
+      sectionTitle: "Business hours",
+      weekdays: `Open ${simple[1]}`,
+    };
+  }
+  return null;
+}
+
+function createHoursSectionFromPrompt(prompt) {
+  const parsed = parseHoursFromPrompt(prompt);
+  if (!parsed) return null;
+  return {
+    type: "hours",
+    visible: true,
+    data: parsed,
+  };
+}
+
 function buildTitleFromPrompt(prompt, fallbackName) {
   const trimmed = cleanString(prompt);
   if (!trimmed) return fallbackName || "AI Portfolio";
@@ -402,10 +526,12 @@ const GOAL_PORTFOLIO_TITLES = {
 };
 
 function portfolioTitleFromUserContext(userContext = {}) {
+  const business = resolvePublicBusinessName(userContext);
+  if (business) return business;
   const goal = cleanString(userContext.goal);
   if (GOAL_PORTFOLIO_TITLES[goal]) return GOAL_PORTFOLIO_TITLES[goal];
-  const industry = cleanString(userContext.industry);
-  if (industry) return `${toTitleCase(industry.replace(/-/g, " "))} portfolio`;
+  const industryLabel = humanizeIndustry(userContext.industry);
+  if (industryLabel) return `${industryLabel} portfolio`;
   return cleanString(userContext.name) || "Professional portfolio";
 }
 
@@ -432,6 +558,8 @@ function humanizeBadgeText(value) {
   const v = cleanString(value);
   if (!v || isPromptLeakText(v)) return "";
   if (GOAL_PORTFOLIO_TITLES[v]) return "";
+  const industryLabel = humanizeIndustry(v);
+  if (industryLabel && v.includes("-")) return industryLabel;
   if (/^[a-z0-9]+(-[a-z0-9]+)+$/.test(v)) {
     return v
       .split("-")
@@ -524,13 +652,16 @@ function scrubHeroData(data = {}, userContext = {}) {
   next.badge1Text = humanizeBadgeText(next.badge1Text);
   next.badge2Text = humanizeBadgeText(next.badge2Text);
   next.badge3Text = humanizeBadgeText(next.badge3Text);
-  if (localName && isPromptLeakText(next.title)) {
+  const businessName = cleanString(userContext.businessName);
+  if (businessName) {
+    next.title = businessName;
+  } else if (localName && (isPromptLeakText(next.title) || !cleanString(next.title))) {
     next.title = localName;
   }
   return next;
 }
 
-function scrubServicesData(data = {}, prompt = "") {
+function scrubServicesData(data = {}, _prompt = "") {
   const next = { ...data };
   if (isPromptLeakText(next.sectionIntro)) {
     next.sectionIntro = "";
@@ -540,15 +671,15 @@ function scrubServicesData(data = {}, prompt = "") {
     .filter((item) => {
       const title = cleanString(item?.title).toLowerCase();
       if (title === "core service" || title === "strategy support") return false;
-      if (isPromptLeakText(item?.description)) return false;
-      return true;
+      return Boolean(cleanString(item?.title));
     })
     .map((item) => ({
       ...item,
-      title: scrubStringField(item?.title) || item?.title,
-      description: scrubStringField(item?.description),
-    }))
-    .filter((item) => cleanString(item.title));
+      title: scrubStringField(item?.title) || cleanString(item?.title),
+      description: isPromptLeakText(item?.description)
+        ? ""
+        : scrubStringField(item?.description) || cleanString(item?.description),
+    }));
   return next;
 }
 
@@ -603,12 +734,47 @@ function filterSectionsForLocalBusiness(sections = [], prompt = "") {
   );
 }
 
+function applyBusinessBrandingToSections(sections = [], prompt = "", userContext = {}) {
+  const siteName =
+    resolvePublicBusinessName(userContext) ||
+    extractBusinessNameFromPrompt(prompt, userContext) ||
+    cleanString(userContext.name);
+  const tagline = buildSummaryTagline(userContext, prompt);
+  return sections.map((section) => {
+    if (!isPlainObject(section)) return section;
+    const type = cleanString(section.type);
+    const data = isPlainObject(section.data) ? { ...section.data } : {};
+    if (type === "summary" && siteName) {
+      data.name = siteName;
+      if (tagline) data.title = tagline;
+      if (!cleanString(data.bio) || isPromptLeakText(data.bio)) {
+        data.bio = buildSummaryBlurb(userContext, prompt);
+      }
+      if (!cleanString(data.summary) || /portfolio highlighting/i.test(String(data.summary))) {
+        data.summary = buildSummaryBlurb(userContext, prompt);
+      }
+    }
+    if (type === "hero" && siteName) {
+      data.title = siteName;
+      if (tagline) {
+        data.subtitle = tagline;
+        data.tagline = tagline;
+      }
+      data.badge2Text = humanizeIndustry(userContext.industry);
+    }
+    return { ...section, data };
+  });
+}
+
 function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
   let sections = scrubAgentSections(draft.sections || [], prompt, userContext);
   sections = filterSectionsForLocalBusiness(sections, prompt);
+  sections = applyBusinessBrandingToSections(sections, prompt, userContext);
+  const siteName = resolvePublicBusinessName(userContext) || resolveDraftPublicTitle(sections, draft.title);
   return {
     ...draft,
-    title: resolveDraftPublicTitle(sections, draft.title),
+    title: siteName,
+    businessName: cleanString(userContext.businessName) || "",
     sections,
   };
 }
@@ -703,9 +869,12 @@ function buildBlockCatalogPrompt() {
   }));
 }
 
-function buildUserContext(user = {}) {
+function buildUserContext(user = {}, payload = {}) {
+  const businessName = resolveOwnerBusinessName(user, payload);
   return {
     name: buildDisplayName(user),
+    businessName,
+    tagline: cleanString(user.tagline) || cleanString(payload.tagline),
     email: cleanString(user.email),
     phone: cleanString(user.phone),
     location: cleanString(user.location),
@@ -718,27 +887,18 @@ function buildUserContext(user = {}) {
   };
 }
 
-function createSummarySection(_prompt, userContext) {
+function createSummarySection(prompt, userContext) {
   const email = meaningfulContactValue(userContext.email);
   const phone = meaningfulContactValue(userContext.phone);
-  const skillsLine =
-    userContext.skills.length > 0
-      ? userContext.skills.slice(0, 3).join(", ")
-      : "";
+  const siteName = resolvePublicBusinessName(userContext);
+  const tagline = buildSummaryTagline(userContext, prompt);
   return {
     type: "summary",
     data: {
-      name: userContext.name,
-      title: portfolioTitleFromUserContext(userContext),
-      bio:
-        userContext.bio ||
-        (skillsLine
-          ? `Professional presence highlighting ${skillsLine}.`
-          : `Professional presence for ${userContext.name || "you"}.`),
-      summary:
-        userContext.industry || skillsLine
-          ? `${userContext.industry || "Professional"} portfolio${skillsLine ? ` highlighting ${skillsLine}` : ""}.`
-          : "A tailored portfolio ready for your real content.",
+      name: siteName,
+      title: tagline || humanizeIndustry(userContext.industry) || "Welcome",
+      bio: buildSummaryBlurb(userContext, prompt),
+      summary: buildSummaryBlurb(userContext, prompt),
       email,
       phone,
       location: meaningfulContactValue(userContext.location),
@@ -749,25 +909,28 @@ function createSummarySection(_prompt, userContext) {
 }
 
 function createHeroSection(prompt, userContext) {
-  const localBusiness = isLocalBusinessPrompt(prompt);
-  const displayName = cleanString(userContext.name) || portfolioTitleFromUserContext(userContext);
+  const localBusiness = isLocalBusinessPrompt(prompt) || cleanString(userContext.goal) === "grow-business";
+  const siteName =
+    resolvePublicBusinessName(userContext) ||
+    extractBusinessNameFromPrompt(prompt, userContext) ||
+    portfolioTitleFromUserContext(userContext);
+  const tagline = buildSummaryTagline(userContext, prompt);
+  const industryLabel = humanizeIndustry(userContext.industry);
+  const skillBadge = cleanString(userContext.skills[0]);
   return {
     type: "hero",
     data: {
-      title: localBusiness ? displayName : portfolioTitleFromUserContext(userContext),
-      subtitle: localBusiness ? "" : portfolioTitleFromUserContext(userContext),
-      description:
-        userContext.bio ||
-        (localBusiness
-          ? "Welcome — explore our services and get in touch."
-          : "Welcome — explore services, credentials, and ways to get in touch."),
+      title: siteName,
+      subtitle: tagline,
+      tagline,
+      description: buildSummaryBlurb(userContext, prompt),
       ctaText: "Get in touch",
       secondaryButtonText: localBusiness ? "View services" : "Explore work",
       phoneNumber: meaningfulContactValue(userContext.phone),
       imageUrl: "",
-      badge1Text: humanizeBadgeText(userContext.experienceLevel),
-      badge2Text: humanizeBadgeText(userContext.industry),
-      badge3Text: humanizeBadgeText(userContext.skills[0]),
+      badge1Text: humanizeBadgeText(skillBadge) || humanizeBadgeText(userContext.experienceLevel),
+      badge2Text: industryLabel,
+      badge3Text: humanizeBadgeText(userContext.skills[1]) || humanizeBadgeText(userContext.skills[2]),
     },
   };
 }
@@ -1045,6 +1208,8 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
   sections.push(createSummarySection(prompt, userContext));
 
   if (looksLikeService) sections.push(createServicesSection(prompt));
+  const hoursSection = createHoursSectionFromPrompt(prompt);
+  if (hoursSection) sections.push(hoursSection);
   if (wantsFaq) sections.push(createFaqSection());
   if (wantsClientProof) sections.push(createClientLogosSection());
   if (wantsTeam) sections.push(createTeamSection());
@@ -1430,7 +1595,7 @@ async function proposeAgentPortfolioEdit(user = {}, savedPortfolio = {}, payload
   }
 
   const currentPortfolio = normalizeEditablePortfolio(savedPortfolio, payload.currentDraft);
-  const userContext = buildUserContext(user);
+  const userContext = buildUserContext(user, payload);
 
   let generated;
   try {
@@ -1478,6 +1643,12 @@ async function generateDraftWithOpenAI(prompt, userContext, payload = {}) {
           {
             task: "Create a unified agent portfolio draft from this user prompt.",
             prompt,
+            instructions: [
+              "Honor specific facts in the user prompt (business name, hours, services, location) in section data.",
+              "Never paste the raw prompt or meta-instructions as visible copy.",
+              "Use an Hours section when hours or opening times are mentioned.",
+              "Use the owner's businessName from userContext when goal is grow-business.",
+            ],
             preferredTemplate: "agent",
             allowedThemes: ALLOWED_THEMES,
             userContext,
@@ -1530,7 +1701,7 @@ async function generateAgentPortfolioFromPrompt(ownerId, user = {}, payload = {}
     throw buildUnsupportedCapabilityError(prompt, heuristicUnsupportedNeed);
   }
 
-  const userContext = buildUserContext(user);
+  const userContext = buildUserContext(user, payload);
   let generated;
 
   try {
@@ -1551,6 +1722,7 @@ async function generateAgentPortfolioFromPrompt(ownerId, user = {}, payload = {}
   const portfolio = await createAgentPortfolio(ownerId, {
     baseTemplate: cleanString(payload.baseTemplate) || "agent",
     title: draft.title,
+    businessName: draft.businessName || userContext.businessName || "",
     visibility: cleanString(payload.visibility) || "private",
     hideBranding: Boolean(payload.hideBranding),
     socialLinks: draft.socialLinks,

@@ -449,6 +449,8 @@ async function publishDraft(portfolioId, ownerId) {
   if (!draft) return null;
 
   const before = portfolio.toObject();
+  const wasPrivate = before.visibility !== "public";
+  const hadNoPublishedVersion = !before.publishedVersionNumber;
   applyDraftSnapshotToPortfolioDocument(portfolio, draft);
 
   const versionSnapshot = {
@@ -460,6 +462,11 @@ async function publishDraft(portfolioId, ownerId) {
       data: cloneJson(s.data),
     })),
   };
+
+  if (wasPrivate && hadNoPublishedVersion) {
+    portfolio.visibility = "public";
+    draft.visibility = "public";
+  }
 
   const saved = await portfolio.save();
   emitProfileChangeFromPublish(before, saved);

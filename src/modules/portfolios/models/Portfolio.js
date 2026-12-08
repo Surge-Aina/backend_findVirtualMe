@@ -33,6 +33,7 @@ const portfolioSchema = new Schema(
       trim: true,
     },
     title: { type: String, default: "" },
+    businessName: { type: String, default: "", trim: true },
     template: {
       type: String,
       required: true,

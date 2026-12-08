@@ -363,6 +363,7 @@ async function createPortfolio(ownerId, template, overrides = {}) {
     owner: ownerId,
     template,
     title: overrides.title || "",
+    businessName: overrides.businessName || "",
     slug: overrides.slug || undefined,
     visibility: overrides.visibility || "private",
     hideBranding: overrides.hideBranding || false,
