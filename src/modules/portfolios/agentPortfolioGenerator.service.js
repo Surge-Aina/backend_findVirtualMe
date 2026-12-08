@@ -3,6 +3,11 @@ const OpenAI = require("openai");
 
 const { getBlockTypesForTemplate } = require("./models/blockTypes");
 const {
+  dedupeServiceTitles,
+  extractServiceOfferingsFromPrompt,
+  runOfferingExtractionPipeline,
+} = require("./promptOfferingPipeline");
+const {
   createAgentPortfolio,
   PortfolioValidationError,
   getClosestKnownBlocks,
@@ -431,7 +436,7 @@ function resolvePublicBusinessName(userContext = {}) {
 }
 
 function buildSpecialtyTaglineFromPrompt(prompt = "", userContext = {}) {
-  const offerings = extractServiceOfferingsFromPrompt(prompt);
+  const offerings = runOfferingExtractionPipeline(prompt);
   if (offerings.length) {
     const slice = offerings.slice(0, 3);
     if (slice.length === 1) return slice[0];
@@ -463,7 +468,7 @@ function buildSummaryTagline(userContext = {}, prompt = "") {
 
 function buildLocalBusinessHeroDescription(prompt = "", userContext = {}) {
   const biz = resolvePublicBusinessName(userContext) || extractBusinessHintFromPrompt(prompt);
-  const offerings = extractServiceOfferingsFromPrompt(prompt);
+  const offerings = runOfferingExtractionPipeline(prompt);
   const proseList = formatOfferingsListForProse(offerings);
   if (biz && proseList) {
     return `At ${biz}, we specialize in ${proseList}.`;
@@ -584,6 +589,16 @@ function parseHoursFromPrompt(prompt) {
   const dayTimeRange = text.match(
     /\b((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day)?(?:\s*[–-]\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day)?)?)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[–-]\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i
   );
+  const compactDayTime = text.match(
+    /\b((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day)?(?:\s*[–-]\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day)?)?)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s*-\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm))/i
+  );
+  if (compactDayTime) {
+    return {
+      sectionTitle: "Business hours",
+      weekdaysLabel: compactDayTime[1].trim(),
+      weekdays: `${compactDayTime[2].trim()} – ${compactDayTime[3].trim()}`,
+    };
+  }
   if (dayTimeRange) {
     return {
       sectionTitle: "Business hours",
@@ -720,181 +735,6 @@ const PROMPT_OFFERING_HINTS = [
 const SERVICE_TITLE_META_RE =
   /\b(website|web\s*site|portfolio|homepage|home\s*page|landing\s*page|online|create|build|make)\b/gi;
 
-function normalizeServiceTitleKey(title) {
-  return cleanString(title).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
-
-function dedupeServiceTitles(titles = []) {
-  const out = [];
-  const seen = new Set();
-  for (const raw of titles) {
-    const title = cleanString(raw);
-    if (!title) continue;
-    const key = normalizeServiceTitleKey(title);
-    if (!key || seen.has(key)) continue;
-    if (key.includes("cater") && seen.has("event catering")) continue;
-    if (key === "catering" && seen.has("event catering")) continue;
-    seen.add(key);
-    if (title === "Event catering" || key.includes("cater")) seen.add("event catering");
-    out.push(title);
-  }
-  return out.slice(0, 4);
-}
-
-function stripListConnectorPrefix(phrase) {
-  return cleanString(phrase).replace(/^(?:and|or|&)\s+/i, "");
-}
-
-const TIME_RANGE_FRAGMENT_RE =
-  /^\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*[–-]\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?$/i;
-const TIME_TOKEN_ONLY_RE = /^\d{1,2}(?::\d{2})?\s*(?:am|pm)$/i;
-
-function isTimeOrScheduleOfferingFragment(phrase) {
-  const lower = cleanString(phrase).toLowerCase();
-  if (!lower) return true;
-  if (TIME_TOKEN_ONLY_RE.test(lower)) return true;
-  if (TIME_RANGE_FRAGMENT_RE.test(lower)) return true;
-  if (/^(open|closed|hours?)$/i.test(lower)) return true;
-  if (
-    /^(?:mon|tue|wed|thu|fri|sat|sun)/i.test(lower) &&
-    /\d{1,2}\s*(?:am|pm)/i.test(lower)
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function isLikelyLocationOfferingFragment(phrase) {
-  const v = cleanString(phrase);
-  if (!v || v.length > 36) return false;
-  const words = v.split(/\s+/).filter(Boolean);
-  if (words.length > 2) return false;
-  if (
-    /(bread|cake|cater|salon|hair|color|styling|sourdough|takeout|brunch|dine)/i.test(v)
-  ) {
-    return false;
-  }
-  if (words.length === 1 && /^[A-Z][a-z]{2,}$/.test(v)) return true;
-  return false;
-}
-
-function isValidServiceOfferingPhrase(phrase) {
-  const raw = stripListConnectorPrefix(cleanString(phrase).replace(/[.!?]+$/, ""));
-  if (!raw) return false;
-  if (isTimeOrScheduleOfferingFragment(raw)) return false;
-  if (isLikelyLocationOfferingFragment(raw)) return false;
-  return Boolean(normalizeListServicePhrase(raw));
-}
-
-function stripScheduleAndLocationTailFromPrompt(prompt) {
-  let text = cleanString(prompt);
-  text = text.replace(
-    /,?\s*(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z–\-,\s]*)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*[–-]\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)/gi,
-    ""
-  );
-  text = text.replace(
-    /,?\s*(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?\s*[–-]\s*(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?(?=\s|,|$)/gi,
-    ""
-  );
-  text = text.replace(/,?\s*[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]+)?\s*$/,"");
-  return text.replace(/,\s*$/,"").trim();
-}
-
-function isTimeRangeDashDelimiter(text, dashIndex) {
-  const before = text.slice(Math.max(0, dashIndex - 24), dashIndex);
-  const after = text.slice(dashIndex + 1, dashIndex + 24);
-  if (/\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*$/i.test(before) && /^\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?/i.test(after)) {
-    return true;
-  }
-  return false;
-}
-
-function normalizeListServicePhrase(phrase) {
-  const raw = stripListConnectorPrefix(cleanString(phrase).replace(/[.!?]+$/, ""));
-  if (!raw || raw.length > 48) return "";
-  const lower = raw.toLowerCase();
-  if (isTimeOrScheduleOfferingFragment(raw)) return "";
-  if (isLikelyLocationOfferingFragment(raw)) return "";
-  if (/^cuts?$/.test(lower)) return "Haircuts";
-  if (/^styling$/.test(lower)) return "Styling";
-  if (/^color(ing)?$/.test(lower)) return "Hair color";
-  if (/^highlights?$/.test(lower)) return "Highlights";
-  if (/^blowouts?$/.test(lower)) return "Blowouts";
-  if (/^dine[- ]in$/.test(lower)) return "Dine-in";
-  if (/^takeout$/.test(lower)) return "Takeout";
-  if (/^weekend\s+brunch$/.test(lower)) return "Weekend brunch";
-  if (/^sourdough(\s+bread)?$/.test(lower)) return "Sourdough bread";
-  if (/custom\s+birthday\s+cakes?/.test(lower)) return "Custom birthday cakes";
-  if (/event\s+catering/.test(lower) || /^catering$/.test(lower)) return "Event catering";
-  const stripped = raw.replace(SERVICE_TITLE_META_RE, " ").replace(/\s+/g, " ").trim();
-  if (!stripped) return "";
-  return toTitleCase(stripped);
-}
-
-function splitPromptServiceListSegment(segment) {
-  return String(segment)
-    .split(/\s*,\s*|\s+and\s+/i)
-    .map((part) => normalizeListServicePhrase(part))
-    .filter(Boolean);
-}
-
-function extractCommaSeparatedOfferingsFromPrompt(prompt) {
-  const stripped = stripScheduleAndLocationTailFromPrompt(prompt);
-  if (!stripped || !/(,|\band\b)/i.test(stripped)) return [];
-  if (/^\s*(?:create|build|make)?\s*(?:website|web\s*site|site|portfolio)\b/i.test(cleanString(prompt))) {
-    return [];
-  }
-  if (/\bwith\s+/i.test(stripped)) return [];
-  if (/\s[—–]\s/.test(stripped)) return [];
-  if (!/(sourdough|bread|cake|cater|bakery|salon|hair|color|styling|groom|lawn|dine|takeout)/i.test(stripped)) {
-    return [];
-  }
-  return stripped
-    .split(/\s*,\s*|\s+and\s+/i)
-    .map((part) => normalizeListServicePhrase(part))
-    .filter(Boolean);
-}
-
-function extractListOfferingsFromPrompt(prompt) {
-  const text = cleanString(prompt);
-  if (!text) return [];
-
-  const segments = [];
-
-  const emDash = text.match(/\s[—–]\s*([^\n]+?)\.?\s*$/);
-  if (emDash?.[1] && /,|\band\b/i.test(emDash[1])) {
-    const dashPos = text.lastIndexOf(emDash[0]);
-    const innerDash = emDash[0].indexOf("–") >= 0 ? emDash[0].indexOf("–") : emDash[0].indexOf("—");
-    if (innerDash < 0 || !isTimeRangeDashDelimiter(text, dashPos + innerDash)) {
-      segments.push(emDash[1]);
-    }
-  }
-  const spacedHyphen = text.match(/\s-\s+([^\n]+?)\.?\s*$/);
-  if (spacedHyphen?.[1] && /,|\band\b/i.test(spacedHyphen[1])) {
-    segments.push(spacedHyphen[1]);
-  }
-  const withList = text.match(/\bwith\s+(.+?)\.?\s*$/i);
-  if (withList?.[1] && /,|\band\b/i.test(withList[1])) {
-    segments.push(withList[1]);
-  }
-  const colonList = text.match(/:\s*([^\n]+?)\.?\s*$/);
-  if (colonList?.[1] && /,|\band\b/i.test(colonList[1])) {
-    segments.push(colonList[1]);
-  }
-
-  const out = [];
-  for (const segment of segments) {
-    for (const item of splitPromptServiceListSegment(segment)) {
-      if (!isValidServiceOfferingPhrase(item)) continue;
-      if (!out.some((x) => normalizeServiceTitleKey(x) === normalizeServiceTitleKey(item))) {
-        out.push(item);
-      }
-    }
-  }
-  if (out.length) return out;
-  return extractCommaSeparatedOfferingsFromPrompt(prompt);
-}
-
 function formatOfferingsListForProse(offerings = []) {
   const deduped = dedupeServiceTitles(offerings);
   if (!deduped.length) return "";
@@ -902,39 +742,6 @@ function formatOfferingsListForProse(offerings = []) {
   if (lower.length === 1) return lower[0];
   if (lower.length === 2) return `${lower[0]} and ${lower[1]}`;
   return `${lower.slice(0, -1).join(", ")}, and ${lower[lower.length - 1]}`;
-}
-
-function extractServiceOfferingsFromPrompt(prompt) {
-  const text = cleanString(prompt);
-  if (!text) return [];
-  const found = [];
-  const add = (title, { preserveExact = false } = {}) => {
-    const label = cleanString(title);
-    if (!label || isTemplateServiceCopy(label)) return;
-    const cleaned = label.replace(SERVICE_TITLE_META_RE, " ").replace(/\s+/g, " ").trim();
-    const finalTitle = preserveExact ? cleaned || label : toTitleCase(cleaned || label);
-    if (!finalTitle || isTemplateServiceCopy(finalTitle)) return;
-    if (!found.some((x) => normalizeServiceTitleKey(x) === normalizeServiceTitleKey(finalTitle))) {
-      found.push(finalTitle);
-    }
-  };
-
-  const listOfferings = extractListOfferingsFromPrompt(prompt);
-  if (listOfferings.length) {
-    return dedupeServiceTitles(listOfferings);
-  }
-
-  for (const hint of PROMPT_OFFERING_HINTS) {
-    if (hint.re.test(text)) add(hint.title, { preserveExact: true });
-  }
-
-  const quoted = text.match(/"([^"]{2,60})"|'([^']{2,60})'/g) || [];
-  for (const segment of quoted) {
-    const inner = segment.replace(/^["']|["']$/g, "");
-    if (/(cake|bread|catering|salon|lawn|menu|service)/i.test(inner)) add(inner);
-  }
-
-  return dedupeServiceTitles(found);
 }
 
 function inferIndustryLabelFromPrompt(prompt) {
