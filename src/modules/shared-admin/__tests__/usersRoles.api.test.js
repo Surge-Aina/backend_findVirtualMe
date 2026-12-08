@@ -154,6 +154,53 @@ describe("shared-admin users & roles API", () => {
     expect(remove.body.detail).toMatch(/last account admin/i);
   });
 
+  it("returns caller permissions for viewer vs account_admin", async () => {
+    const ownerId = new mongoose.Types.ObjectId();
+    const viewerId = new mongoose.Types.ObjectId();
+    const viewerEmail = `viewer.perm.${nonce()}@example.test`;
+    await User.create({
+      _id: viewerId,
+      username: `viewerperm_${nonce()}`,
+      email: viewerEmail,
+      password: "synthetic-password",
+      userKey: `uk_${nonce()}`,
+      practiceId: `pid_${nonce()}`,
+      role: "customer",
+    });
+    const { account } = await seedOrg(ownerId, `owner.perm.${nonce()}@example.test`);
+    await AccountMembership.create({
+      account: account._id,
+      user: viewerId,
+      email: viewerEmail,
+      role: "viewer",
+      status: "active",
+    });
+
+    const viewerRes = await request(app)
+      .get(`/api/admin/orgs/${account._id}/me/permissions`)
+      .set("Authorization", `Bearer ${tokenFor(viewerId)}`);
+    expect(viewerRes.status).toBe(200);
+    expect(viewerRes.body.items).toEqual(
+      expect.arrayContaining(["org:read", "members:read", "roles:read"])
+    );
+    expect(viewerRes.body.items).not.toContain("members:invite");
+
+    const adminRes = await request(app)
+      .get(`/api/admin/orgs/${account._id}/me/permissions`)
+      .set("Authorization", `Bearer ${tokenFor(ownerId)}`);
+    expect(adminRes.status).toBe(200);
+    expect(adminRes.body.items).toEqual(
+      expect.arrayContaining([
+        "org:read",
+        "members:read",
+        "members:invite",
+        "members:update_role",
+        "members:remove",
+        "roles:read",
+      ])
+    );
+  });
+
   it("rejects super_admin as an assignable role", async () => {
     const adminId = new mongoose.Types.ObjectId();
     const { account } = await seedOrg(adminId, `admin.${nonce()}@example.test`);

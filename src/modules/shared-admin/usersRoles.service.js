@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const Account = require("../account-teams/models/Account");
 const accountsService = require("../account-teams/accounts.service");
 const { ASSIGNABLE_ROLES, BUILTIN_ROLES } = require("./rolesCatalog");
+const { permissionsForRole } = require("./permissionsCatalog");
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
@@ -103,6 +104,12 @@ function listRoles() {
   return { items: BUILTIN_ROLES };
 }
 
+async function getMyPermissions(orgId, actor) {
+  const org = await getOrg(orgId, actor);
+  const role = org.callerRole;
+  return { items: permissionsForRole(role) };
+}
+
 function formatMember(row) {
   return {
     id: String(row.id),
@@ -123,6 +130,7 @@ module.exports = {
   updateMember,
   deleteMember,
   listRoles,
+  getMyPermissions,
   encodeCursor,
   decodeCursor,
 };

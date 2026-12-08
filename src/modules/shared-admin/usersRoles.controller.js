@@ -96,3 +96,13 @@ exports.listRoles = async (req, res) => {
     fromServiceError(res, err, { notFoundTitle: "Organization not found" });
   }
 };
+
+exports.getMyPermissions = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const payload = await usersRolesService.getMyPermissions(req.params.orgId, req.user);
+    res.json(payload);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+  }
+};

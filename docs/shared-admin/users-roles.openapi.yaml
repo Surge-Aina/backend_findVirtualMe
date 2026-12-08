@@ -13,6 +13,7 @@ paths:
     get:
       operationId: getOrg
       summary: Get organization (workspace) metadata for the caller
+      x-permission: org:read
       tags: [Organizations]
       security:
         - bearerAuth: []
@@ -32,10 +33,35 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /orgs/{orgId}/me/permissions:
+    get:
+      operationId: getMyPermissions
+      summary: List permissions granted to the caller in this organization
+      x-permission: org:read
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      responses:
+        "200":
+          description: Caller permission strings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PermissionList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /orgs/{orgId}/members:
     get:
       operationId: listMembers
       summary: List organization members
+      x-permission: members:read
       tags: [Members]
       security:
         - bearerAuth: []
@@ -60,6 +86,7 @@ paths:
     post:
       operationId: createMember
       summary: Invite or add a member (account_admin only)
+      x-permission: members:invite
       tags: [Members]
       security:
         - bearerAuth: []
@@ -91,6 +118,7 @@ paths:
     patch:
       operationId: updateMember
       summary: Change a member role (account_admin only)
+      x-permission: members:update_role
       tags: [Members]
       security:
         - bearerAuth: []
@@ -122,6 +150,7 @@ paths:
     delete:
       operationId: deleteMember
       summary: Remove a member (account_admin only)
+      x-permission: members:remove
       tags: [Members]
       security:
         - bearerAuth: []
@@ -144,6 +173,7 @@ paths:
     get:
       operationId: listRoles
       summary: List assignable roles and permission hints
+      x-permission: roles:read
       tags: [Roles]
       security:
         - bearerAuth: []
@@ -298,6 +328,15 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Role"
+    PermissionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: string
+            description: UppointMe-style permission string (resource:action).
     Problem:
       type: object
       required: [type, title, status]

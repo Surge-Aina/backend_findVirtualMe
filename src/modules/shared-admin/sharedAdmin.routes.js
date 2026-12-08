@@ -12,6 +12,7 @@ const router = express.Router();
 router.use(sharedAdminApiGate, auth);
 
 router.get("/orgs/:orgId", validateOrgIdParam, ctrl.getOrg);
+router.get("/orgs/:orgId/me/permissions", validateOrgIdParam, ctrl.getMyPermissions);
 router.get("/orgs/:orgId/members", validateOrgIdParam, ctrl.listMembers);
 router.post("/orgs/:orgId/members", validateOrgIdParam, ctrl.createMember);
 router.patch(
