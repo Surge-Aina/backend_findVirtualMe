@@ -1,0 +1,562 @@
+openapi: 3.1.0
+info:
+  title: FindVirtualMe Shared Admin — Users & Roles
+  version: 0.1.0
+  description: |
+    Org-scoped membership API for shared-admin consumers (FindVirtualMe adapter v0.1).
+    `orgId` maps to an Account document. Built-in roles only; custom roles are reserved.
+
+    All paths are relative to `<FVM_API_BASE>/api/admin` (see servers).
+
+    Permission strings match `AGREED_USERS_ROLES_PERMISSIONS` in uppointme/shared-admin:
+    `org:read`, `org:update`, `members:read`, `members:invite`, `members:update_role`,
+    `members:remove`, `roles:read`, `invites:read`, `invites:revoke`,
+    `orders:read`, `orders:create`, `orders:update`, `orders:cancel`, `orders:refund`.
+    JSON property names use camelCase throughout.
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+servers:
+  - url: /api/admin
+paths:
+  /orgs/{orgId}:
+    get:
+      operationId: getOrg
+      summary: Get organization (workspace) metadata for the caller
+      x-permission: org:read
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      responses:
+        "200":
+          description: Organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateOrg
+      summary: Update organization (name only)
+      x-permission: org:update
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrganizationRequest"
+      responses:
+        "200":
+          description: Updated organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /orgs/{orgId}/me/permissions:
+    get:
+      operationId: getMyPermissions
+      summary: List permissions granted to the caller in this organization
+      x-permission: org:read
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      responses:
+        "200":
+          description: Caller permission strings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PermissionList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /orgs/{orgId}/invites:
+    x-optional: true
+    get:
+      operationId: listInvites
+      summary: List pending invites (optional adapter capability)
+      x-permission: invites:read
+      x-optional: true
+      tags: [Invites]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: Invite page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    post:
+      operationId: createInvite
+      summary: Create a pending invite (optional; prefer POST /members on FVM v0.1)
+      x-permission: members:invite
+      x-optional: true
+      tags: [Invites]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInviteRequest"
+      responses:
+        "201":
+          description: Invite created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invite"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+  /orgs/{orgId}/invites/{inviteId}:
+    x-optional: true
+    delete:
+      operationId: revokeInvite
+      summary: Revoke a pending invite (optional adapter capability)
+      x-permission: invites:revoke
+      x-optional: true
+      tags: [Invites]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/inviteId"
+      responses:
+        "204":
+          description: Revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+  /orgs/{orgId}/members:
+    get:
+      operationId: listMembers
+      summary: List organization members
+      x-permission: members:read
+      tags: [Members]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: Member page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createMember
+      summary: Invite or add a member (account_admin only)
+      x-permission: members:invite
+      tags: [Members]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMemberRequest"
+      responses:
+        "201":
+          description: Member created or updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /orgs/{orgId}/members/{memberId}:
+    patch:
+      operationId: updateMember
+      summary: Change a member role (account_admin only)
+      x-permission: members:update_role
+      tags: [Members]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/memberId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMemberRequest"
+      responses:
+        "200":
+          description: Updated member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteMember
+      summary: Remove a member (account_admin only)
+      x-permission: members:remove
+      tags: [Members]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/memberId"
+      responses:
+        "204":
+          description: Removed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /orgs/{orgId}/roles:
+    get:
+      operationId: listRoles
+      summary: List assignable roles and permission hints
+      x-permission: roles:read
+      tags: [Roles]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      responses:
+        "200":
+          description: Role catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: FindVirtualMe session or API JWT (Bearer).
+    cookieCsrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: UppointMe session cookie plus CSRF header (declared for shared-admin; not implemented on FVM v0.1).
+  parameters:
+    orgId:
+      name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[a-f0-9]{24}$"
+    memberId:
+      name: memberId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[a-f0-9]{24}$"
+    inviteId:
+      name: inviteId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[a-f0-9]{24}$"
+    cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        description: Opaque cursor from a previous `nextCursor`.
+    limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 25
+  schemas:
+    Organization:
+      type: object
+      required: [id, name, callerRole]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        callerRole:
+          type: string
+          description: Caller's effective role in this org.
+          enum: [account_admin, editor, viewer, super_admin]
+    Member:
+      type: object
+      required: [id, name, role, status]
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+          nullable: true
+        name:
+          type: string
+          description: Display name. Always present for list responses.
+        email:
+          type: string
+          format: email
+          description: Included for account_admin and super_admin callers only.
+        role:
+          $ref: "#/components/schemas/BuiltinRole"
+        status:
+          type: string
+          enum: [invited, active]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    MemberList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+        nextCursor:
+          type: string
+          nullable: true
+    CreateMemberRequest:
+      type: object
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/BuiltinRole"
+    UpdateMemberRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          $ref: "#/components/schemas/BuiltinRole"
+    UpdateOrganizationRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+    Invite:
+      type: object
+      required: [id, email, role, status]
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/BuiltinRole"
+        status:
+          type: string
+          enum: [invited]
+        createdAt:
+          type: string
+          format: date-time
+    InviteList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invite"
+        nextCursor:
+          type: string
+          nullable: true
+    CreateInviteRequest:
+      type: object
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/BuiltinRole"
+    BuiltinRole:
+      type: string
+      enum: [account_admin, editor, viewer]
+      description: Assignable workspace roles. Platform `super_admin` is never assignable via this API.
+    Role:
+      type: object
+      required: [id, label, builtin]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        builtin:
+          type: boolean
+        x-permissions:
+          type: array
+          items:
+            type: string
+          description: Read-only permission hints for UI and future policy engines.
+    RoleList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Role"
+    PermissionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: string
+            description: UppointMe-style permission string (resource:action).
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+  responses:
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: Forbidden
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: Not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    BadRequest:
+      description: Bad request
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotImplemented:
+      description: Not implemented on this adapter
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"

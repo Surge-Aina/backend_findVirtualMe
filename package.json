@@ -60,6 +60,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "^10.1.1",
     "@babel/preset-env": "^7.28.0",
     "babel-plugin-transform-vite-meta-env": "^1.0.3",
     "concurrently": "^9.2.0",
