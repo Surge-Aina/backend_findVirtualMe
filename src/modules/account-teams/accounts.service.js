@@ -100,11 +100,45 @@ async function listAccountsForUser(user) {
   const accounts = await Account.find({ _id: { $in: accountIds } }).lean();
   const byId = new Map(accounts.map((a) => [String(a._id), a]));
 
+  const ownerIds = [
+    ...new Set(
+      accounts
+        .map((a) => a.createdFromOwner || a.createdBy)
+        .filter(Boolean)
+        .map((id) => String(id))
+    ),
+  ];
+  const adminMemberships = await AccountMembership.find({
+    account: { $in: accountIds },
+    role: "account_admin",
+    status: "active",
+  })
+    .select("account user")
+    .lean();
+  for (const row of adminMemberships) {
+    if (row.user) ownerIds.push(String(row.user));
+  }
+  const uniqueOwnerIds = [...new Set(ownerIds)];
+  const owners = uniqueOwnerIds.length
+    ? await User.find({ _id: { $in: uniqueOwnerIds } })
+        .select("businessName firstName lastName name displayName username")
+        .lean()
+    : [];
+  const ownerById = new Map(owners.map((o) => [String(o._id), o]));
+
   return memberships.map((m) => {
     const account = byId.get(String(m.account));
+    const accountOwnerId = account?.createdFromOwner || account?.createdBy;
+    const adminUserId = adminMemberships.find(
+      (row) => String(row.account) === String(m.account)
+    )?.user;
+    const ownerProfile =
+      (accountOwnerId && ownerById.get(String(accountOwnerId))) ||
+      (adminUserId && ownerById.get(String(adminUserId))) ||
+      (m.role === "account_admin" ? user : null);
     return {
       id: m.account,
-      name: resolveAccountDisplayName(account, user),
+      name: resolveAccountDisplayName(account, ownerProfile),
       role: m.role,
       features: { adminShell: isAdminShellEnabledForAccount(m.account, user) },
     };
