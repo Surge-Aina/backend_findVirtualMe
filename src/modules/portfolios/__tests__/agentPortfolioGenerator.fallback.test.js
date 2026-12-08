@@ -56,13 +56,41 @@ describe("agentPortfolioGenerator fallback draft", () => {
       "Bakery website with sourdough, custom birthday cakes, and catering for events.";
     const draft = buildFallbackDraft(prompt, userContext, {});
     const hero = draft.sections.find((s) => s.type === "hero");
-    expect(String(hero.data.description || "").trim()).not.toBe("");
+    const heroDescription = String(hero.data.description || "").trim();
+    expect(heroDescription).toMatch(/sourdough/i);
+    expect(heroDescription).not.toMatch(/food\s*&\s*bakery/i);
     const services = draft.sections.find((s) => s.type === "services");
-    const titles = services.data.items.map((i) => i.title.toLowerCase());
-    expect(titles.some((t) => t.includes("sourdough"))).toBe(true);
-    expect(titles.some((t) => t.includes("birthday") || t.includes("cake"))).toBe(true);
+    const titles = services.data.items.map((i) => i.title);
+    expect(titles.join(" ").toLowerCase()).toMatch(/sourdough bread/);
+    expect(titles.join(" ").toLowerCase()).toMatch(/custom birthday cakes/);
+    expect(titles.filter((t) => /cater/i.test(t))).toHaveLength(1);
+    expect(titles.join(" ")).not.toMatch(/website with/i);
     expect(JSON.stringify(draft)).not.toMatch(/primary offer/i);
     expect(JSON.stringify(draft)).not.toMatch(/highlighted by the prompt/i);
+  });
+
+  it.each([
+    ["salon website", "Website for my downtown hair salon — cuts, color, and styling."],
+    ["restaurant website", "Restaurant website with dine-in, takeout, and weekend brunch."],
+    [
+      "landscaping website",
+      "Landscaping company for lawn care, garden maintenance, and seasonal cleanups.",
+    ],
+    ["generic local business", "Local dog grooming studio serving our neighborhood."],
+  ])("builds fallback for %s without crashing", (_label, prompt) => {
+    const userContext = buildUserContext({
+      firstName: "Alex",
+      lastName: "Owner",
+      goal: "grow-business",
+      industry: "other",
+    });
+    expect(() => buildFallbackDraft(prompt, userContext, {})).not.toThrow();
+    const draft = buildFallbackDraft(prompt, userContext, {});
+    const services = draft.sections.find((s) => s.type === "services");
+    expect(services.data.items.length).toBeGreaterThan(0);
+    expect(
+      services.data.items.every((item) => String(item.title || "").trim().length > 0)
+    ).toBe(true);
   });
 
   it("uses businessName and parses hours from the prompt for local business", () => {
