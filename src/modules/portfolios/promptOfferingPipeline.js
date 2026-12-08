@@ -1,8 +1,17 @@
 const SERVICE_TITLE_META_RE =
   /\b(website|web\s*site|portfolio|homepage|home\s*page|landing\s*page|online|create|build|make)\b/gi;
 
+const OFFERING_LIST_FOR_RE = /\s+for\s+(?=[^,]+(?:,|\s+and\s+))/i;
+
 const BUSINESS_NAME_LIST_BOUNDARY_RE =
-  /\s+(?:offering|with|for|serving|that\s+offers?|specializing\s+in)\b|,|\s+[—–]\s+|\s+-\s+/i;
+  new RegExp(
+    `\\s+(?:offering|with|serving|that\\s+offers?|specializing\\s+in)\\b|${OFFERING_LIST_FOR_RE.source}|,|\\s+[—–]\\s+|\\s+-\\s+`,
+    "i"
+  );
+
+function stripLeadingForFromOfferingText(text) {
+  return cleanString(text).replace(/^\s*for\s+/i, "");
+}
 
 const BUSINESS_INDUSTRY_TAIL =
   "(?:salon|company|studio|shop|business|agency|clinic|practice|detailing|bakery|bistro|florist|trainer|photographer)";
@@ -54,6 +63,9 @@ const OFFERING_PHRASE_ALIASES = [
   [/^nutrition\s+plans?$/, "Nutrition plans"],
   [/^espresso$/, "Espresso"],
   [/^pastries?$/, "Pastries"],
+  [/^weddings?$/, "Weddings"],
+  [/^birthdays?$/, "Birthdays"],
+  [/^teeth\s+whitening$/, "Teeth whitening"],
   [/^sports\s+injuries$/, "Sports injuries"],
   [/^back\s+pain$/, "Back pain"],
 ];
@@ -246,10 +258,12 @@ function stripBusinessDescriptionLead(prompt) {
     return "";
   }
 
-  return text
-    .replace(/^[\s,.—–-]+/, "")
-    .replace(/,\s*and\s*$/i, "")
-    .trim();
+  return stripLeadingForFromOfferingText(
+    text
+      .replace(/^[\s,.—–-]+/, "")
+      .replace(/,\s*and\s*$/i, "")
+      .trim()
+  );
 }
 
 function isIndustryRoleOnlyPhrase(text) {
@@ -308,9 +322,11 @@ function isIndustryBusinessDescriptorPhrase(text) {
 
 function normalizeOfferingPhrase(phrase) {
   const raw = stripListConnectorPrefix(
-    cleanString(phrase)
-      .replace(/[.!?]+$/, "")
-      .replace(/^[\s—–-]+/, "")
+    stripLeadingForFromOfferingText(
+      cleanString(phrase)
+        .replace(/[.!?]+$/, "")
+        .replace(/^[\s—–-]+/, "")
+    )
   );
   if (!raw || raw.length > 56) return "";
   if (isScheduleOrLocationFragment(raw)) return "";
@@ -502,6 +518,5 @@ module.exports = {
   normalizeOfferingPhrase,
   runOfferingExtractionPipeline,
   stripBusinessDescriptionLead,
-  stripCalledOrNamedClauses,
   stripScheduleTailsFromPrompt,
 };

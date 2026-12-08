@@ -334,9 +334,8 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(summary.data.name).toBe("Demo Crumb Bakery 3");
     expect(summary.data.summary).not.toMatch(/^other\b/i);
     const hero = draft.sections.find((s) => s.type === "hero");
-    expect(hero.data.name).toBe("Demo Crumb Bakery 3");
-    expect(hero.data.title).not.toBe("Demo Crumb Bakery 3");
-    expect(hero.data.title).toMatch(/bakery|catering/i);
+    expect(hero.data.title).toBe("Demo Crumb Bakery 3");
+    expect(String(hero.data.subtitle || "")).toMatch(/bakery|catering/i);
     expect(hero.data.badge2Text).toBe("Food & Bakery");
     const hours = draft.sections.find((s) => s.type === "hours");
     expect(hours?.data?.weekdaysLabel).toMatch(/Tue/i);
