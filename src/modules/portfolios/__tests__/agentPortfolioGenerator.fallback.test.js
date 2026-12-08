@@ -1,6 +1,7 @@
 const {
   buildFallbackDraft,
   buildUserContext,
+  normalizeGeneratedDraft,
 } = require("../agentPortfolioGenerator.service");
 
 describe("agentPortfolioGenerator fallback draft", () => {
@@ -39,6 +40,36 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(services.data.sectionIntro).toBe("");
     expect(services.data.items.some((i) => i.title === "Core service")).toBe(false);
     expect(draft.title).toBe("Sam Owner");
+  });
+
+  it("filters disallowed blocks from model-shaped drafts for local business", () => {
+    const userContext = buildUserContext({
+      firstName: "Sam",
+      lastName: "Owner",
+      goal: "grow-business",
+      industry: "other",
+    });
+    const prompt = "Handyman and local repair business website";
+    const draft = normalizeGeneratedDraft(
+      {
+        title: "Sam Owner",
+        sections: [
+          { type: "summary", data: { name: "Sam Owner" } },
+          { type: "projects", data: { items: [] } },
+          { type: "videoEmbed", data: { videoUrl: "https://youtu.be/x" } },
+          { type: "dashboardChart", data: {} },
+          { type: "contact", data: { email: "sam@example.test" } },
+        ],
+      },
+      prompt,
+      userContext,
+      {}
+    );
+    const types = draft.sections.map((section) => section.type);
+    expect(types).toEqual(expect.arrayContaining(["summary", "contact"]));
+    expect(types).not.toContain("projects");
+    expect(types).not.toContain("videoEmbed");
+    expect(types).not.toContain("dashboardChart");
   });
 
   it("uses bakery service copy without quoting the prompt", () => {

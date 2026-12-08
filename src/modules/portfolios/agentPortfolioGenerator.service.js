@@ -433,7 +433,10 @@ function humanizeBadgeText(value) {
   if (!v || isPromptLeakText(v)) return "";
   if (GOAL_PORTFOLIO_TITLES[v]) return "";
   if (/^[a-z0-9]+(-[a-z0-9]+)+$/.test(v)) {
-    return toTitleCase(v.replace(/-/g, " "));
+    return v
+      .split("-")
+      .map((part) => toTitleCase(part))
+      .join("-");
   }
   return v;
 }
@@ -530,7 +533,7 @@ function scrubHeroData(data = {}, userContext = {}) {
 function scrubServicesData(data = {}, prompt = "") {
   const next = { ...data };
   if (isPromptLeakText(next.sectionIntro)) {
-    next.sectionIntro = isLocalBusinessPrompt(prompt) ? "" : "";
+    next.sectionIntro = "";
   }
   const items = Array.isArray(next.items) ? next.items : [];
   next.items = items
@@ -585,8 +588,30 @@ function resolveDraftPublicTitle(sections = [], fallbackTitle = "") {
   );
 }
 
+const LOCAL_BUSINESS_SECTION_TYPES = new Set([
+  "hero",
+  "summary",
+  "services",
+  "contact",
+  "faq",
+  "clientLogos",
+  "team",
+  "certifications",
+  "languages",
+  "skills",
+  "gallery",
+]);
+
+function filterSectionsForLocalBusiness(sections = [], prompt = "") {
+  if (!isLocalBusinessPrompt(prompt)) return sections;
+  return sections.filter((section) =>
+    LOCAL_BUSINESS_SECTION_TYPES.has(cleanString(section?.type))
+  );
+}
+
 function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
-  const sections = scrubAgentSections(draft.sections || [], prompt, userContext);
+  let sections = scrubAgentSections(draft.sections || [], prompt, userContext);
+  sections = filterSectionsForLocalBusiness(sections, prompt);
   return {
     ...draft,
     title: resolveDraftPublicTitle(sections, draft.title),
@@ -1559,4 +1584,5 @@ module.exports = {
   proposeAgentPortfolioEdit,
   buildFallbackDraft,
   buildUserContext,
+  normalizeGeneratedDraft,
 };
