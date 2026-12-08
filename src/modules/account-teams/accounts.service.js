@@ -24,6 +24,32 @@ async function requireAccountAdmin(accountId, userId) {
   throw err;
 }
 
+async function requireActiveAccountMember(accountId, userId) {
+  const membership = await AccountMembership.findOne({
+    account: accountId,
+    user: userId,
+    status: "active",
+    role: { $in: ["account_admin", "editor", "viewer"] },
+  }).lean();
+  if (membership) return membership;
+  const err = new Error("Forbidden");
+  err.status = 403;
+  throw err;
+}
+
+function memberDisplayName(user) {
+  if (!user) return null;
+  const parts = [user.firstName, user.lastName].filter(Boolean);
+  const composed = parts.join(" ").trim();
+  return (
+    user.name ||
+    user.displayName ||
+    composed ||
+    user.username ||
+    null
+  );
+}
+
 async function listAccountsForUser(user) {
   if (isSuperAdminUser(user)) {
     const accounts = await Account.find({}).sort({ updatedAt: -1 }).lean();
@@ -56,10 +82,13 @@ async function listAccountsForUser(user) {
 }
 
 async function listMembers(accountId, actor) {
+  let includeEmails = false;
   if (isSuperAdminUser(actor)) {
     logSuperAdminAction(actor._id, "list_members", { accountId });
+    includeEmails = true;
   } else {
-    await requireAccountAdmin(accountId, actor._id);
+    const actorMembership = await requireActiveAccountMember(accountId, actor._id);
+    includeEmails = actorMembership.role === "account_admin";
   }
 
   const rows = await AccountMembership.find({ account: accountId })
@@ -70,18 +99,35 @@ async function listMembers(accountId, actor) {
     ? String(process.env.SUPER_ADMIN_EMAIL).trim().toLowerCase()
     : null;
 
-  return rows
+  const filtered = rows
     .filter((row) => row.role !== "super_admin")
-    .filter((row) => !superEmail || normalizeEmail(row.email) !== superEmail)
-    .map((row) => ({
+    .filter((row) => !superEmail || normalizeEmail(row.email) !== superEmail);
+
+  const userIds = filtered.map((row) => row.user).filter(Boolean);
+  const users = userIds.length
+    ? await User.find({ _id: { $in: userIds } })
+        .select("name displayName firstName lastName username")
+        .lean()
+    : [];
+  const userById = new Map(users.map((u) => [String(u._id), u]));
+
+  return filtered.map((row) => {
+    const linkedUser = row.user ? userById.get(String(row.user)) : null;
+    const name = memberDisplayName(linkedUser) || (row.status === "invited" ? "Invited member" : "Member");
+    const payload = {
       id: row._id,
       userId: row.user ? String(row.user) : null,
-      email: row.email,
+      name,
       role: row.role,
       status: row.status,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-    }));
+    };
+    if (includeEmails) {
+      payload.email = row.email;
+      payload.createdAt = row.createdAt;
+      payload.updatedAt = row.updatedAt;
+    }
+    return payload;
+  });
 }
 
 async function addMemberByEmail(accountId, actor, { email, role }) {
@@ -264,6 +310,7 @@ module.exports = {
   createAccount,
   getPortfoliosForAccount,
   requireAccountAdmin,
+  requireActiveAccountMember,
   assertRoleAtLeast,
   normalizeEmail,
 };

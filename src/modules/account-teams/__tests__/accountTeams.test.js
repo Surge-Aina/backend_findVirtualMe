@@ -179,6 +179,78 @@ describe("Account teams", () => {
     expect(emails).not.toContain(process.env.SUPER_ADMIN_EMAIL);
   });
 
+  it("allows editors and viewers to list members without emails", async () => {
+    const { account } = await seedWorkspace();
+    await User.findByIdAndUpdate(EDITOR_ID, { name: "Editor Example" });
+    await User.findByIdAndUpdate(VIEWER_ID, { name: "Viewer Example" });
+
+    mockCurrentUser = {
+      _id: EDITOR_ID,
+      id: EDITOR_ID,
+      role: "customer",
+      email: "editor@example.test",
+    };
+    const editorRes = await request(app).get(`/api/accounts/${account._id}/members`);
+    expect(editorRes.status).toBe(200);
+    expect(editorRes.body.members.length).toBeGreaterThanOrEqual(2);
+    for (const member of editorRes.body.members) {
+      expect(member).toMatchObject({
+        role: expect.any(String),
+        status: expect.any(String),
+        name: expect.any(String),
+      });
+      expect(member.email).toBeUndefined();
+    }
+
+    mockCurrentUser = {
+      _id: VIEWER_ID,
+      id: VIEWER_ID,
+      role: "customer",
+      email: "viewer@example.test",
+    };
+    const viewerRes = await request(app).get(`/api/accounts/${account._id}/members`);
+    expect(viewerRes.status).toBe(200);
+    expect(viewerRes.body.members.some((m) => m.name === "Viewer Example" && m.role === "viewer")).toBe(
+      true
+    );
+    expect(viewerRes.body.members.every((m) => m.email === undefined)).toBe(true);
+  });
+
+  it("returns 403 when listing members for another account or as a non-member", async () => {
+    const { account } = await seedWorkspace();
+    const other = await Account.create({
+      name: "Other workspace",
+      createdBy: STRANGER_ID,
+      createdFromOwner: STRANGER_ID,
+    });
+    await AccountMembership.create({
+      account: other._id,
+      user: STRANGER_ID,
+      email: "stranger@example.test",
+      role: "account_admin",
+      status: "active",
+    });
+
+    mockCurrentUser = {
+      _id: STRANGER_ID,
+      id: STRANGER_ID,
+      role: "customer",
+      email: "stranger@example.test",
+    };
+    const crossAccount = await request(app).get(`/api/accounts/${account._id}/members`);
+    expect(crossAccount.status).toBe(403);
+
+    mockCurrentUser = {
+      _id: "507f1f77bcf86cd799439099",
+      id: "507f1f77bcf86cd799439099",
+      role: "customer",
+      email: `outsider.${nonce()}@example.test`,
+    };
+    await upsertUser(mockCurrentUser._id, mockCurrentUser.email);
+    const outsider = await request(app).get(`/api/accounts/${account._id}/members`);
+    expect(outsider.status).toBe(403);
+  });
+
   it("enforces editor vs viewer portfolio permissions at the service layer", async () => {
     const { account, portfolio } = await seedWorkspace();
     const plain = await Portfolio.findById(portfolio._id).lean();
