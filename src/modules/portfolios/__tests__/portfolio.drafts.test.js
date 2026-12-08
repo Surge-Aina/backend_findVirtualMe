@@ -194,6 +194,29 @@ describe("Portfolio drafts and version history", () => {
       expect((await request(app).get(`/api/portfolios/${portfolio._id}`)).status).toBe(404);
     });
 
+    it("sets visibilitySetByOwner when visibility is patched on the draft and keeps private on first publish", async () => {
+      const portfolio = await Portfolio.create({
+        owner: TEST_USER_ID,
+        template: "agent",
+        title: "Patch Private",
+        visibility: "private",
+        slug: `patch-vis-${Date.now()}`,
+        sections: [{ type: "summary", order: 0, data: { name: "X" } }],
+      });
+
+      const patch = await request(app)
+        .patch(`/api/portfolios/${portfolio._id}`)
+        .send({ visibility: "private" });
+      expect(patch.status).toBe(200);
+
+      const flagged = await Portfolio.findById(portfolio._id).lean();
+      expect(flagged.visibilitySetByOwner).toBe(true);
+
+      await request(app).post(`/api/portfolios/${portfolio._id}/publish`);
+      const live = await Portfolio.findById(portfolio._id).lean();
+      expect(live.visibility).toBe("private");
+    });
+
     it("sets visibility public on first publish so anonymous callers can read the live site", async () => {
       const portfolio = await Portfolio.create({
         owner: TEST_USER_ID,
