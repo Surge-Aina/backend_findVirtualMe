@@ -65,6 +65,14 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(titles.join(" ").toLowerCase()).toMatch(/custom birthday cakes/);
     expect(titles.filter((t) => /cater/i.test(t))).toHaveLength(1);
     expect(titles.join(" ")).not.toMatch(/website with/i);
+    const descriptions = services.data.items.map((i) => String(i.description || "").trim());
+    expect(new Set(descriptions).size).toBe(descriptions.length);
+    const featureSets = services.data.items.map((i) =>
+      JSON.stringify((i.features || []).slice().sort())
+    );
+    expect(new Set(featureSets).size).toBe(featureSets.length);
+    expect(hero.data.subtitle).toMatch(/sourdough/i);
+    expect(String(hero.data.subtitle || "")).not.toMatch(/Demo Crumb Bakery\s*—/);
     expect(JSON.stringify(draft)).not.toMatch(/primary offer/i);
     expect(JSON.stringify(draft)).not.toMatch(/highlighted by the prompt/i);
   });
@@ -102,6 +110,53 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(titles).not.toContain("Consulting");
     expect(titles).not.toContain("Advisory");
     expect(titles.join(" ").toLowerCase()).toMatch(/groom/);
+  });
+
+  it("parses Pune bakery comma prompt with hours and distinct salon bullets", () => {
+    const bakeryPrompt =
+      "sourdough bread, custom birthday cakes and event catering, Tue–Sun 9am – 7pm, Pune";
+    const userContext = buildUserContext({
+      firstName: "Alex",
+      lastName: "Owner",
+      goal: "grow-business",
+      industry: "food-bakery",
+    });
+    const draft = buildFallbackDraft(bakeryPrompt, userContext, {});
+    const types = draft.sections.map((section) => section.type);
+    expect(types).toEqual(expect.arrayContaining(["hero", "services", "hours"]));
+    expect(types).not.toContain("projects");
+    const services = draft.sections.find((s) => s.type === "services");
+    expect(services.data.items.map((item) => item.title)).toEqual([
+      "Sourdough bread",
+      "Custom birthday cakes",
+      "Event catering",
+    ]);
+    const featureSets = services.data.items.map((item) => JSON.stringify(item.features));
+    expect(new Set(featureSets).size).toBe(featureSets.length);
+    const hours = draft.sections.find((s) => s.type === "hours");
+    expect(hours.data.weekdaysLabel).toBe("Tue–Sun");
+    expect(hours.data.weekdays).toBe("9am – 7pm");
+    const summary = draft.sections.find((s) => s.type === "summary");
+    const hero = draft.sections.find((s) => s.type === "hero");
+    const publicCopy = JSON.stringify({ summary: summary.data, hero: hero.data });
+    expect(publicCopy).not.toMatch(/Pune/i);
+    expect(summary.data.title).not.toMatch(/7pm/i);
+    expect(summary.data.bio).not.toMatch(/7pm|Pune/i);
+
+    const openHoursPrompt =
+      "sourdough bread, custom birthday cakes and event catering, open Tue–Sun 9am – 7pm, Pune";
+    const withOpen = buildFallbackDraft(openHoursPrompt, userContext, {});
+    const openHours = withOpen.sections.find((s) => s.type === "hours");
+    expect(openHours.data.weekdaysLabel).toBe("Tue–Sun");
+    expect(openHours.data.weekdays).toBe("9am – 7pm");
+
+    const salonPrompt = "Website for my downtown hair salon — cuts, color, and styling.";
+    const salonDraft = buildFallbackDraft(salonPrompt, userContext, {});
+    const salonServices = salonDraft.sections.find((s) => s.type === "services");
+    const salonBullets = salonServices.data.items.map((item) => item.features);
+    expect(salonBullets[0]).toEqual(["Walk-ins welcome", "Consultation included", "Fresh finish"]);
+    expect(salonBullets[1]).toEqual(["Color matching", "Gloss treatments", "Gentle formulas"]);
+    expect(salonBullets[2]).toEqual(["Event styling", "Blowouts", "Special occasions"]);
   });
 
   it("parses salon em-dash service list without leading and or duplicate styling", () => {
@@ -144,6 +199,26 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(hero.data.description).toBe(
       "At Alex Owner, we specialize in dine-in, takeout, and weekend brunch."
     );
+  });
+
+  it("treats bistro prompts as local business with hero and services, not prompt-quoted projects", () => {
+    const prompt = "Website for a family bistro - dine-in and takeout";
+    const userContext = buildUserContext({
+      firstName: "Alex",
+      lastName: "Owner",
+      goal: "grow-business",
+      industry: "other",
+    });
+    const draft = buildFallbackDraft(prompt, userContext, {});
+    const types = draft.sections.map((section) => section.type);
+    expect(types).toContain("hero");
+    expect(types).toContain("services");
+    expect(types).not.toContain("projects");
+    const blob = JSON.stringify(draft);
+    expect(blob).not.toMatch(/aligned with the prompt/i);
+    expect(blob).not.toMatch(/Website for a family bistro/i);
+    const services = draft.sections.find((s) => s.type === "services");
+    expect(services.data.items.length).toBeGreaterThan(0);
   });
 
   const emptyOwnerContext = () =>
@@ -262,7 +337,9 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(hero.data.title).toBe("Demo Crumb Bakery 3");
     expect(hero.data.badge2Text).toBe("Food & Bakery");
     const hours = draft.sections.find((s) => s.type === "hours");
+    expect(hours?.data?.weekdaysLabel).toMatch(/Tue/i);
     expect(hours?.data?.weekdays).toMatch(/9am/i);
+    expect(String(hours?.data?.weekdays || "")).not.toMatch(/Tue/i);
   });
 
   it("filters denied blocks but keeps business sections in model-shaped local drafts", () => {

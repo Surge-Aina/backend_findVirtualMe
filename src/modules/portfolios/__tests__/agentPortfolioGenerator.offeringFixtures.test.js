@@ -1,0 +1,240 @@
+const {
+  buildFallbackDraft,
+  buildUserContext,
+} = require("../agentPortfolioGenerator.service");
+const { runOfferingExtractionPipeline } = require("../promptOfferingPipeline");
+
+const BASE_USER = {
+  firstName: "Alex",
+  lastName: "Owner",
+  goal: "grow-business",
+  industry: "other",
+};
+
+function buildDraft(prompt, overrides = {}) {
+  return buildFallbackDraft(prompt, buildUserContext({ ...BASE_USER, ...overrides }), {});
+}
+
+function serviceTitles(draft) {
+  const section = draft.sections.find((entry) => entry.type === "services");
+  return (section?.data?.items || []).map((item) => item.title);
+}
+
+function heroCopy(draft) {
+  const hero = draft.sections.find((entry) => entry.type === "hero");
+  const summary = draft.sections.find((entry) => entry.type === "summary");
+  return [
+    hero?.data?.title,
+    hero?.data?.description,
+    hero?.data?.subtitle,
+    summary?.data?.title,
+    summary?.data?.bio,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function hoursData(draft) {
+  return draft.sections.find((entry) => entry.type === "hours")?.data || null;
+}
+
+const SCHEDULE_LOCATION_RE =
+  /\b(open(?:ing)?|pune|mumbai|(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|weekdays|weekends|\d{1,2}\s*(?:am|pm)|grades?\s+\d+)\b/i;
+
+const OFFERING_LEAK_RE = /\b(website|called|named|create|company|portfolio|offering)\b/i;
+
+function assertNoOfferingLeak(draft, fixture) {
+  const blobs = [
+    ...serviceTitles(draft),
+    heroCopy(draft),
+  ].map((value) => String(value).toLowerCase());
+
+  for (const blob of blobs) {
+    expect(blob).not.toMatch(OFFERING_LEAK_RE);
+    if (fixture.businessName) {
+      expect(blob).not.toContain(String(fixture.businessName).toLowerCase());
+    }
+    if (fixture.descriptorPhrase) {
+      expect(blob).not.toContain(String(fixture.descriptorPhrase).toLowerCase());
+    }
+    if (fixture.localIndustryLabel) {
+      expect(blob).not.toMatch(
+        new RegExp(`local\\s+${fixture.localIndustryLabel}`, "i")
+      );
+    }
+  }
+}
+
+const FIXTURES = [
+  {
+    name: "bakery with open hours and Pune",
+    prompt:
+      "Bakery with sourdough bread, custom birthday cakes and event catering, open Tue–Sun 9am – 7pm, Pune",
+    industry: "food-bakery",
+    expectedServices: ["Sourdough bread", "Custom birthday cakes", "Event catering"],
+    hours: { weekdaysLabel: "Tue–Sun", weekdays: "9am – 7pm" },
+    heroMustNotMatch: /\bopen\b/i,
+  },
+  {
+    name: "bakery comma list without bakery-with or open",
+    prompt:
+      "sourdough bread, custom birthday cakes and event catering, Tue–Sun 9am – 7pm, Pune",
+    industry: "food-bakery",
+    expectedServices: ["Sourdough bread", "Custom birthday cakes", "Event catering"],
+    hours: { weekdaysLabel: "Tue–Sun", weekdays: "9am – 7pm" },
+  },
+  {
+    name: "landscaping company for list",
+    prompt:
+      "Landscaping company for lawn care, garden maintenance, and seasonal cleanups.",
+    industry: "home-services",
+    expectedServices: ["Lawn care", "Garden maintenance", "Seasonal cleanups"],
+  },
+  {
+    name: "salon em-dash list",
+    prompt: "Website for my downtown hair salon — cuts, color, and styling.",
+    industry: "beauty-wellness",
+    expectedServices: ["Haircuts", "Hair color", "Styling"],
+  },
+  {
+    name: "salon offering list with nails",
+    prompt:
+      "Website for a local hair salon offering haircuts, color and nails.",
+    industry: "beauty-wellness",
+    expectedServices: ["Haircuts", "Hair color", "Nail services"],
+  },
+  {
+    name: "restaurant with-list",
+    prompt: "Restaurant website with dine-in, takeout, and weekend brunch.",
+    industry: "restaurant-cafe",
+    expectedServices: ["Dine-in", "Takeout", "Weekend brunch"],
+  },
+  {
+    name: "bistro spaced-dash list",
+    prompt: "Local bistro - dine-in and takeout",
+    industry: "restaurant-cafe",
+    expectedServices: ["Dine-in", "Takeout"],
+  },
+  {
+    name: "dog grooming studio defaults",
+    prompt: "Local dog grooming studio serving our neighborhood.",
+    industry: "other",
+    expectedServices: ["Full grooming", "Add-on services"],
+    useDefaults: true,
+  },
+  {
+    name: "generic local business website",
+    prompt: "Local business website",
+    industry: "other",
+    expectedServices: ["Everyday services", "Local favorites"],
+    useDefaults: true,
+  },
+  {
+    name: "plumber with hours tail",
+    prompt: "Plumber for emergency repairs, drain cleaning and water heater service, Mon-Fri 8am-6pm, Austin",
+    industry: "home-services",
+    expectedServices: ["Emergency repairs", "Drain cleaning", "Water heater service"],
+    hours: { weekdaysLabel: "Mon-Fri", weekdays: "8am – 6pm" },
+  },
+  {
+    name: "yoga studio offering classes",
+    prompt:
+      "Yoga studio offering hatha, vinyasa and prenatal classes, Mon-Sat 7am – 9pm, Denver",
+    industry: "health-fitness",
+    expectedServices: ["Hatha classes", "Vinyasa classes", "Prenatal classes"],
+  },
+  {
+    name: "photography studio offering list",
+    prompt:
+      "Local photography studio offering portraits, event coverage and family sessions.",
+    industry: "design",
+    expectedServices: ["Portraits", "Event Coverage", "Family Sessions"],
+  },
+  {
+    name: "dentist offering list",
+    prompt:
+      "Family dentist offering cleanings, cosmetic dentistry and emergency visits.",
+    industry: "other",
+    expectedServices: ["Cleanings", "Cosmetic Dentistry", "Emergency Visits"],
+  },
+  {
+    name: "bakery website with list",
+    prompt:
+      "Bakery website with sourdough, custom birthday cakes, and catering for events.",
+    industry: "food-bakery",
+    expectedServices: ["Sourdough bread", "Custom birthday cakes", "Event catering"],
+  },
+  {
+    name: "salon called business name only",
+    prompt: "Website for a hair salon called Glow Hair Lounge",
+    industry: "beauty-wellness",
+    expectedServices: ["Cuts & styling", "Color & treatments"],
+    useDefaults: true,
+    businessName: "Glow Hair Lounge",
+    descriptorPhrase: "hair salon",
+  },
+  {
+    name: "create website cleaning company descriptor",
+    prompt: "Create a website for my local cleaning company",
+    industry: "home-services",
+    expectedServices: ["Home cleaning", "Deep cleaning", "Move-out cleaning"],
+    useDefaults: true,
+    descriptorPhrase: "cleaning company",
+    localIndustryLabel: "cleaning",
+  },
+  {
+    name: "mobile car detailing em dash list",
+    prompt: "Mobile car detailing — interior cleaning, ceramic coating, Sat-Sun 8am-4pm",
+    industry: "home-services",
+    expectedServices: ["Interior cleaning", "Ceramic coating"],
+    descriptorPhrase: "mobile car detailing",
+    hours: { weekdaysLabel: "Sat-Sun", weekdays: "8am – 4pm" },
+  },
+  {
+    name: "florist offering with hours",
+    prompt:
+      "Florist website offering bouquets, wedding flowers and plant delivery, open Mon-Sat 9am-6pm, Mumbai",
+    industry: "retail",
+    expectedServices: ["Bouquets", "Wedding flowers", "Plant delivery"],
+    hours: { weekdaysLabel: "Mon-Sat", weekdays: "9am – 6pm" },
+  },
+  {
+    name: "tutoring math and science",
+    prompt: "Tutoring website for math and science, grades 6-12",
+    industry: "education",
+    expectedServices: ["Math tutoring", "Science tutoring"],
+  },
+];
+
+describe("prompt offering extraction fixtures", () => {
+  it.each(FIXTURES.map((fixture) => [fixture.name, fixture]))(
+    "%s",
+    (_name, fixture) => {
+      const pipelineTitles = runOfferingExtractionPipeline(fixture.prompt);
+      if (!fixture.useDefaults) {
+        expect(pipelineTitles).toEqual(fixture.expectedServices);
+      }
+
+      const draft = buildDraft(fixture.prompt, { industry: fixture.industry });
+      expect(serviceTitles(draft)).toEqual(fixture.expectedServices);
+
+      const publicCopy = heroCopy(draft);
+      expect(publicCopy).not.toMatch(SCHEDULE_LOCATION_RE);
+      assertNoOfferingLeak(draft, fixture);
+      if (fixture.heroMustNotMatch) {
+        expect(publicCopy).not.toMatch(fixture.heroMustNotMatch);
+      }
+
+      expect(draft.sections.map((section) => section.type)).toEqual(
+        expect.arrayContaining(["hero", "services"])
+      );
+
+      if (fixture.hours) {
+        const hours = hoursData(draft);
+        expect(hours).not.toBeNull();
+        expect(hours.weekdaysLabel).toBe(fixture.hours.weekdaysLabel);
+        expect(hours.weekdays).toBe(fixture.hours.weekdays);
+      }
+    }
+  );
+});

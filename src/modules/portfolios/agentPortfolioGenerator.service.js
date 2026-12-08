@@ -3,6 +3,11 @@ const OpenAI = require("openai");
 
 const { getBlockTypesForTemplate } = require("./models/blockTypes");
 const {
+  dedupeServiceTitles,
+  extractServiceOfferingsFromPrompt,
+  runOfferingExtractionPipeline,
+} = require("./promptOfferingPipeline");
+const {
   createAgentPortfolio,
   PortfolioValidationError,
   getClosestKnownBlocks,
@@ -430,17 +435,30 @@ function resolvePublicBusinessName(userContext = {}) {
   return "";
 }
 
+function buildSpecialtyTaglineFromPrompt(prompt = "", userContext = {}) {
+  const offerings = runOfferingExtractionPipeline(prompt);
+  if (offerings.length) {
+    const slice = offerings.slice(0, 3);
+    if (slice.length === 1) return slice[0];
+    if (slice.length === 2) return `${slice[0]} and ${slice[1]}`;
+    return `${slice.slice(0, -1).join(", ")}, and ${slice[slice.length - 1]}`;
+  }
+  const skills = (userContext.skills || []).filter(Boolean).slice(0, 3);
+  if (skills.length) {
+    return `Specializing in ${skills.join(", ")}.`;
+  }
+  return "";
+}
+
 function buildSummaryTagline(userContext = {}, prompt = "") {
   const tagline = cleanString(userContext.tagline);
   if (tagline && !isPromptLeakText(tagline)) return tagline;
+  const specialtyTagline = buildSpecialtyTaglineFromPrompt(prompt, userContext);
+  if (specialtyTagline) return specialtyTagline;
   const industryLabel = humanizeIndustry(userContext.industry);
-  const skills = (userContext.skills || []).filter(Boolean).slice(0, 4);
   const biz = resolvePublicBusinessName(userContext);
   if (biz && industryLabel) {
     return `${biz} — ${industryLabel}`;
-  }
-  if (skills.length) {
-    return `Specializing in ${skills.join(", ")}.`;
   }
   if (industryLabel) return industryLabel;
   const fromPrompt = extractBusinessHintFromPrompt(prompt);
@@ -450,7 +468,7 @@ function buildSummaryTagline(userContext = {}, prompt = "") {
 
 function buildLocalBusinessHeroDescription(prompt = "", userContext = {}) {
   const biz = resolvePublicBusinessName(userContext) || extractBusinessHintFromPrompt(prompt);
-  const offerings = extractServiceOfferingsFromPrompt(prompt);
+  const offerings = runOfferingExtractionPipeline(prompt);
   const proseList = formatOfferingsListForProse(offerings);
   if (biz && proseList) {
     return `At ${biz}, we specialize in ${proseList}.`;
@@ -559,19 +577,40 @@ function parseHoursFromPrompt(prompt) {
     /open\s+([A-Za-z][A-Za-z–\-,\s]+?)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[–-]\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i
   );
   if (rangeMatch) {
-    const days = rangeMatch[1].trim();
+    const days = rangeMatch[1].trim().replace(/\s+/g, " ");
     const open = rangeMatch[2].trim();
     const close = rangeMatch[3].trim();
     return {
       sectionTitle: "Business hours",
-      weekdays: `${days} ${open} – ${close}`,
+      weekdaysLabel: days,
+      weekdays: `${open} – ${close}`,
+    };
+  }
+  const dayTimeRange = text.match(
+    /\b((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day)?(?:\s*[–-]\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day)?)?)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[–-]\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i
+  );
+  const compactDayTime = text.match(
+    /\b((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day)?(?:\s*[–-]\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day)?)?)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s*-\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm))/i
+  );
+  if (compactDayTime) {
+    return {
+      sectionTitle: "Business hours",
+      weekdaysLabel: compactDayTime[1].trim(),
+      weekdays: `${compactDayTime[2].trim()} – ${compactDayTime[3].trim()}`,
+    };
+  }
+  if (dayTimeRange) {
+    return {
+      sectionTitle: "Business hours",
+      weekdaysLabel: dayTimeRange[1].trim(),
+      weekdays: `${dayTimeRange[2].trim()} – ${dayTimeRange[3].trim()}`,
     };
   }
   const simple = text.match(/(\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*[–-]\s*\d{1,2}(?::\d{2})?\s*(?:am|pm))/i);
   if (simple) {
     return {
       sectionTitle: "Business hours",
-      weekdays: `Open ${simple[1]}`,
+      weekdays: `${simple[1]}`,
     };
   }
   return null;
@@ -674,112 +713,6 @@ function isTemplateServiceCopy(text) {
   return TEMPLATE_SERVICE_TITLE_RE.test(v);
 }
 
-const PROMPT_OFFERING_HINTS = [
-  { re: /\bsourdough\b/i, title: "Sourdough bread" },
-  { re: /\bcustom\s+birthday\s+cakes?\b/i, title: "Custom birthday cakes" },
-  { re: /\bbirthday\s+cakes?\b/i, title: "Custom birthday cakes" },
-  { re: /\bwedding\s+cakes?\b/i, title: "Wedding cakes" },
-  { re: /\bcatering\b/i, title: "Event catering" },
-  { re: /\bhaircuts?\b/i, title: "Haircuts" },
-  { re: /\bstyling\b/i, title: "Styling" },
-  { re: /\bcolor(ing)?\b/i, title: "Hair color" },
-  { re: /\bgrooming\b/i, title: "Pet grooming" },
-  { re: /\bbaths?\b/i, title: "Pet bathing" },
-  { re: /\bmanicure|pedicure|nails?\b/i, title: "Nail services" },
-  { re: /\bdine[- ]in\b/i, title: "Dine-in" },
-  { re: /\btakeout\b/i, title: "Takeout" },
-  { re: /\blawn\s+care\b/i, title: "Lawn care" },
-  { re: /\blandscap(e|ing)\b/i, title: "Landscaping design" },
-  { re: /\bgarden\s+maintenance\b/i, title: "Garden maintenance" },
-];
-
-const SERVICE_TITLE_META_RE =
-  /\b(website|web\s*site|portfolio|homepage|home\s*page|landing\s*page|online|create|build|make)\b/gi;
-
-function normalizeServiceTitleKey(title) {
-  return cleanString(title).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
-
-function dedupeServiceTitles(titles = []) {
-  const out = [];
-  const seen = new Set();
-  for (const raw of titles) {
-    const title = cleanString(raw);
-    if (!title) continue;
-    const key = normalizeServiceTitleKey(title);
-    if (!key || seen.has(key)) continue;
-    if (key.includes("cater") && seen.has("event catering")) continue;
-    if (key === "catering" && seen.has("event catering")) continue;
-    seen.add(key);
-    if (title === "Event catering" || key.includes("cater")) seen.add("event catering");
-    out.push(title);
-  }
-  return out.slice(0, 4);
-}
-
-function stripListConnectorPrefix(phrase) {
-  return cleanString(phrase).replace(/^(?:and|or|&)\s+/i, "");
-}
-
-function normalizeListServicePhrase(phrase) {
-  const raw = stripListConnectorPrefix(cleanString(phrase).replace(/[.!?]+$/, ""));
-  if (!raw || raw.length > 48) return "";
-  const lower = raw.toLowerCase();
-  if (/^cuts?$/.test(lower)) return "Haircuts";
-  if (/^styling$/.test(lower)) return "Styling";
-  if (/^color(ing)?$/.test(lower)) return "Hair color";
-  if (/^highlights?$/.test(lower)) return "Highlights";
-  if (/^blowouts?$/.test(lower)) return "Blowouts";
-  if (/^dine[- ]in$/.test(lower)) return "Dine-in";
-  if (/^takeout$/.test(lower)) return "Takeout";
-  if (/^weekend\s+brunch$/.test(lower)) return "Weekend brunch";
-  if (/^sourdough$/.test(lower)) return "Sourdough bread";
-  if (/catering/.test(lower)) return "Event catering";
-  const stripped = raw.replace(SERVICE_TITLE_META_RE, " ").replace(/\s+/g, " ").trim();
-  if (!stripped) return "";
-  return toTitleCase(stripped);
-}
-
-function splitPromptServiceListSegment(segment) {
-  return String(segment)
-    .split(/\s*,\s*|\s+and\s+/i)
-    .map((part) => normalizeListServicePhrase(part))
-    .filter(Boolean);
-}
-
-function extractListOfferingsFromPrompt(prompt) {
-  const text = cleanString(prompt);
-  if (!text) return [];
-  const segments = [];
-
-  const emDash = text.match(/\s[—–]\s*([^\n]+?)\.?\s*$/);
-  if (emDash?.[1] && /,|\band\b/i.test(emDash[1])) {
-    segments.push(emDash[1]);
-  }
-  const spacedHyphen = text.match(/\s-\s+([^\n]+?)\.?\s*$/);
-  if (spacedHyphen?.[1] && /,|\band\b/i.test(spacedHyphen[1])) {
-    segments.push(spacedHyphen[1]);
-  }
-  const withList = text.match(/\bwith\s+(.+?)\.?\s*$/i);
-  if (withList?.[1] && /,|\band\b/i.test(withList[1])) {
-    segments.push(withList[1]);
-  }
-  const colonList = text.match(/:\s*([^\n]+?)\.?\s*$/);
-  if (colonList?.[1] && /,|\band\b/i.test(colonList[1])) {
-    segments.push(colonList[1]);
-  }
-
-  const out = [];
-  for (const segment of segments) {
-    for (const item of splitPromptServiceListSegment(segment)) {
-      if (!out.some((x) => normalizeServiceTitleKey(x) === normalizeServiceTitleKey(item))) {
-        out.push(item);
-      }
-    }
-  }
-  return out;
-}
-
 function formatOfferingsListForProse(offerings = []) {
   const deduped = dedupeServiceTitles(offerings);
   if (!deduped.length) return "";
@@ -787,39 +720,6 @@ function formatOfferingsListForProse(offerings = []) {
   if (lower.length === 1) return lower[0];
   if (lower.length === 2) return `${lower[0]} and ${lower[1]}`;
   return `${lower.slice(0, -1).join(", ")}, and ${lower[lower.length - 1]}`;
-}
-
-function extractServiceOfferingsFromPrompt(prompt) {
-  const text = cleanString(prompt);
-  if (!text) return [];
-  const found = [];
-  const add = (title, { preserveExact = false } = {}) => {
-    const label = cleanString(title);
-    if (!label || isTemplateServiceCopy(label)) return;
-    const cleaned = label.replace(SERVICE_TITLE_META_RE, " ").replace(/\s+/g, " ").trim();
-    const finalTitle = preserveExact ? cleaned || label : toTitleCase(cleaned || label);
-    if (!finalTitle || isTemplateServiceCopy(finalTitle)) return;
-    if (!found.some((x) => normalizeServiceTitleKey(x) === normalizeServiceTitleKey(finalTitle))) {
-      found.push(finalTitle);
-    }
-  };
-
-  const listOfferings = extractListOfferingsFromPrompt(prompt);
-  if (listOfferings.length) {
-    return dedupeServiceTitles(listOfferings);
-  }
-
-  for (const hint of PROMPT_OFFERING_HINTS) {
-    if (hint.re.test(text)) add(hint.title, { preserveExact: true });
-  }
-
-  const quoted = text.match(/"([^"]{2,60})"|'([^']{2,60})'/g) || [];
-  for (const segment of quoted) {
-    const inner = segment.replace(/^["']|["']$/g, "");
-    if (/(cake|bread|catering|salon|lawn|menu|service)/i.test(inner)) add(inner);
-  }
-
-  return dedupeServiceTitles(found);
 }
 
 function inferIndustryLabelFromPrompt(prompt) {
@@ -832,21 +732,101 @@ function inferIndustryLabelFromPrompt(prompt) {
   return "";
 }
 
-function serviceItemFromOffering(title, prompt, index, userContext = {}) {
-  const lower = cleanString(prompt).toLowerCase();
-  const bizHint = businessHintForMarketingCopy(prompt, userContext);
-  let description = bizHint
-    ? `Professional ${title.toLowerCase()} from ${bizHint}.`
-    : `Professional ${title.toLowerCase()} for local clients.`;
-  if (/(bakery|bread|cake|bake)/.test(lower)) {
-    description = index === 0
-      ? "Freshly baked favorites made in-house with quality ingredients."
-      : "Made to order for celebrations, events, and everyday treats.";
+function hashStringForIndex(input = "") {
+  let hash = 0;
+  const text = String(input);
+  for (let i = 0; i < text.length; i += 1) {
+    hash = (hash + text.charCodeAt(i) * (i + 1)) % 997;
   }
+  return hash;
+}
+
+function serviceFeaturesForOffering(title, prompt, index) {
+  const titleLower = cleanString(title).toLowerCase();
+  const promptLower = cleanString(prompt).toLowerCase();
+  if (/sourdough|artisan bread|loaf|bread/.test(titleLower)) {
+    return ["Daily bakes", "Whole loaves", "Pre-order welcome"];
+  }
+  if (/cake|cupcake|pastry|dessert/.test(titleLower)) {
+    return ["Custom designs", "Celebration sizes", "Pickup available"];
+  }
+  if (/cater|tray|platter|event/.test(titleLower)) {
+    return ["Event trays", "Advance notice", "Local delivery"];
+  }
+  if (/^haircuts?$|hair\s*cut|\bcuts?\b/.test(titleLower) && !/color/.test(titleLower)) {
+    return ["Walk-ins welcome", "Consultation included", "Fresh finish"];
+  }
+  if (/hair\s*color|\bcoloring?\b|highlights?/.test(titleLower)) {
+    return ["Color matching", "Gloss treatments", "Gentle formulas"];
+  }
+  if (/^styling$|\bstyling\b|blowout/.test(titleLower)) {
+    return ["Event styling", "Blowouts", "Special occasions"];
+  }
+  if (/(salon|barber)/.test(titleLower) || /(salon|barber)/.test(promptLower)) {
+    return ["Walk-ins welcome", "Skilled stylists", "Appointment options"];
+  }
+  if (/(lawn|mow|landscap|garden)/.test(titleLower)) {
+    return ["Seasonal care", "Reliable schedule", "Neighborhood service"];
+  }
+  if (/(groom|pet|dog|cat)/.test(titleLower)) {
+    return ["Gentle handling", "Breed-friendly cuts", "Easy booking"];
+  }
+  const pools = [
+    ["Made to order", "Local pickup", "Ask for details"],
+    ["Flexible timing", "Neighborhood service", "Clear pricing"],
+    ["Quality ingredients", "Friendly staff", "Custom requests"],
+  ];
+  const bucket = (hashStringForIndex(title) + index) % pools.length;
+  return pools[bucket];
+}
+
+function serviceDescriptionForOffering(title, prompt, index, userContext = {}) {
+  const titleLower = cleanString(title).toLowerCase();
+  const biz = resolvePublicBusinessName(userContext) || extractBusinessHintFromPrompt(prompt);
+  if (/sourdough/.test(titleLower)) {
+    return "Naturally leavened loaves with a crisp crust and tender crumb, baked fresh throughout the week.";
+  }
+  if (/birthday|custom cake|celebration cake/.test(titleLower) || (/cake/.test(titleLower) && /custom|birthday/.test(titleLower))) {
+    return "Layer cakes with custom flavors, fillings, and finishes for birthdays and milestones.";
+  }
+  if (/cake/.test(titleLower)) {
+    return "Decorated cakes and sweet finishes made to match your theme and guest count.";
+  }
+  if (/cater/.test(titleLower)) {
+    return "Catering menus with trays and platters sized for offices, parties, and community events.";
+  }
+  if (/bread|pastry|bake/.test(titleLower)) {
+    return "From morning pastries to afternoon treats—baked in small batches for consistent freshness.";
+  }
+  if (/(haircut|cut|trim)/.test(titleLower)) {
+    return "Sharp, comfortable cuts tailored to your style and daily routine.";
+  }
+  if (/(color|highlight|balayage)/.test(titleLower)) {
+    return "Color services planned to complement your hair type, tone, and upkeep preferences.";
+  }
+  if (/(lawn|mow)/.test(titleLower)) {
+    return "Reliable mowing, edging, and tidy-ups that keep yards looking sharp week to week.";
+  }
+  if (/(landscap|garden|plant)/.test(titleLower)) {
+    return "Planting, beds, and seasonal refreshes designed for curb appeal and easy upkeep.";
+  }
+  if (/(groom|pet)/.test(titleLower)) {
+    return "Calm, thorough grooming with coat-friendly products and a comfortable visit.";
+  }
+  const lead = biz ? `${title} from ${biz}` : title;
+  const variants = [
+    `${lead}—thoughtful service with clear options and friendly help.`,
+    `Popular ${titleLower} option${biz ? ` at ${biz}` : ""}, tailored to everyday needs.`,
+    `Professional ${titleLower} with attentive service and room for custom requests.`,
+  ];
+  return variants[index % variants.length];
+}
+
+function serviceItemFromOffering(title, prompt, index, userContext = {}) {
   return {
     title,
-    description,
-    features: ["Made to order", "Local pickup", "Ask for details"],
+    description: serviceDescriptionForOffering(title, prompt, index, userContext),
+    features: serviceFeaturesForOffering(title, prompt, index),
     price: "",
     duration: "",
     icon: "",
@@ -856,7 +836,9 @@ function serviceItemFromOffering(title, prompt, index, userContext = {}) {
 function inferLocalBusinessServiceItems(prompt, userContext = {}) {
   const offerings = extractServiceOfferingsFromPrompt(prompt);
   if (offerings.length) {
-    return offerings.map((title, index) => serviceItemFromOffering(title, prompt, index, userContext));
+    return offerings.map((title, index) =>
+      serviceItemFromOffering(title, prompt, index, userContext)
+    );
   }
 
   const lower = cleanString(prompt).toLowerCase();
@@ -1174,7 +1156,7 @@ function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
 
 function isLocalBusinessPrompt(prompt) {
   const lower = cleanString(prompt).toLowerCase();
-  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|restaurant|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|pet groom|dog groom|grooming studio|pet care)/.test(
+  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|café|restaurant|bistro|diner|eatery|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|car detail|detailing|ceramic coating|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|event catering|catering for|florist|bouquet|wedding flowers|plant delivery|tutor|tutoring)/.test(
     lower
   );
 }
@@ -1332,7 +1314,8 @@ function createProjectsSection(prompt) {
       items: [
         {
           name: "Featured project",
-          description: `A representative example aligned with the prompt: "${cleanString(prompt).slice(0, 120)}"${cleanString(prompt).length > 120 ? "..." : ""}`,
+          description:
+            "A featured example you can replace with a real client project, outcomes, and links.",
           about: "Use the editor to replace this with your real work, links, and outcomes.",
           time: "Recent work",
           githubUrl: "",
@@ -1576,7 +1559,9 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
   const localBusiness = isLocalBusinessPrompt(prompt);
   const looksLikeService =
     localBusiness ||
-    /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business)/.test(lower);
+    /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business|florist|tutor|tutoring|cleaning|detailing)/.test(
+      lower
+    );
   const looksLikeData =
     /(data|dashboard|analytics|machine learning|ml|ai|insight|experiment|model)/.test(lower);
   const looksLikeNarrative =
