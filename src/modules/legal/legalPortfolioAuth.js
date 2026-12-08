@@ -2,7 +2,19 @@ const Portfolio = require("../portfolios/models/Portfolio");
 const {
   assertPortfolioMutationAccess,
 } = require("../account-teams/accountAccess.service");
+const { readLegacyPortfolioById } = require("../../../scripts/migratePortfolios");
 const mongoose = require("mongoose");
+
+async function assertLegacyPortfolioOwner(portfolioId, userId) {
+  const legacy = await readLegacyPortfolioById(portfolioId);
+  if (!legacy) {
+    return { ok: false, status: 404, error: "Portfolio not found" };
+  }
+  if (legacy.owner?.toString() !== userId.toString()) {
+    return { ok: false, status: 403, error: "Forbidden" };
+  }
+  return { ok: true };
+}
 
 function normalizePortfolioRefs(portfolios = []) {
   return (Array.isArray(portfolios) ? portfolios : [])
@@ -31,12 +43,23 @@ async function assertLegalWriteForPortfolios(user, portfolios = []) {
   for (const ref of refs) {
     const access = await assertPortfolioMutationAccess(ref.id, user);
     if (access && !access.ok) {
+      if (access.status === 404) {
+        const legacyAccess = await assertLegacyPortfolioOwner(ref.id, userId);
+        if (!legacyAccess.ok) {
+          return legacyAccess;
+        }
+        continue;
+      }
       return { ok: false, status: access.status, error: access.error };
     }
     if (access === null) {
       const doc = await Portfolio.findById(ref.id).select("owner").lean();
       if (!doc) {
-        return { ok: false, status: 404, error: "Portfolio not found" };
+        const legacyAccess = await assertLegacyPortfolioOwner(ref.id, userId);
+        if (!legacyAccess.ok) {
+          return legacyAccess;
+        }
+        continue;
       }
       if (doc.owner?.toString() !== userId.toString()) {
         return { ok: false, status: 403, error: "Forbidden" };

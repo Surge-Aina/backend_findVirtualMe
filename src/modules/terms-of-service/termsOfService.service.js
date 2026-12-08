@@ -84,14 +84,11 @@ exports.termsOfServiceService = {
     });
 
     if (existing) {
-      if (existing.ownerId.toString() !== ownerId.toString()) {
-        const err = new Error("Forbidden");
-        err.status = 403;
-        throw err;
-      }
       existing.name = data.name || existing.name;
       existing.termsOfServiceText = data.termsOfServiceText;
-      return existing.save();
+      const saved = await existing.save();
+      await detachPortfoliosFromOtherTerms(existing.ownerId, saved._id, saved.portfolios);
+      return saved;
     }
 
     const doc = new TermsOfService({
@@ -110,19 +107,18 @@ exports.termsOfServiceService = {
     if (!ref) return { cleared: false };
 
     const existing = await TermsOfService.findOne({
-      ownerId,
       "portfolios.id": ref.id,
       "portfolios.type": ref.type,
     });
     if (!existing) return { cleared: false };
 
     if ((existing.portfolios || []).length <= 1) {
-      await TermsOfService.findOneAndDelete({ _id: existing._id, ownerId });
+      await TermsOfService.findOneAndDelete({ _id: existing._id });
       return { cleared: true };
     }
 
     await TermsOfService.updateOne(
-      { _id: existing._id, ownerId },
+      { _id: existing._id },
       { $pull: { portfolios: { id: ref.id, type: ref.type } } },
     );
     return { cleared: true };

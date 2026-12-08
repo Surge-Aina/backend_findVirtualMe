@@ -85,14 +85,15 @@ exports.privacyPolicyService = {
     });
 
     if (existing) {
-      if (existing.ownerId.toString() !== ownerId.toString()) {
-        const err = new Error("Forbidden");
-        err.status = 403;
-        throw err;
-      }
       existing.name = data.name || existing.name;
       existing.privacyPolicyText = data.privacyPolicyText;
-      return existing.save();
+      const saved = await existing.save();
+      await detachPortfoliosFromOtherPolicies(
+        existing.ownerId,
+        saved._id,
+        saved.portfolios,
+      );
+      return saved;
     }
 
     const doc = new PrivacyPolicy({
@@ -111,19 +112,18 @@ exports.privacyPolicyService = {
     if (!ref) return { cleared: false };
 
     const existing = await PrivacyPolicy.findOne({
-      ownerId,
       "portfolios.id": ref.id,
       "portfolios.type": ref.type,
     });
     if (!existing) return { cleared: false };
 
     if ((existing.portfolios || []).length <= 1) {
-      await PrivacyPolicy.findOneAndDelete({ _id: existing._id, ownerId });
+      await PrivacyPolicy.findOneAndDelete({ _id: existing._id });
       return { cleared: true };
     }
 
     await PrivacyPolicy.updateOne(
-      { _id: existing._id, ownerId },
+      { _id: existing._id },
       { $pull: { portfolios: { id: ref.id, type: ref.type } } },
     );
     return { cleared: true };
