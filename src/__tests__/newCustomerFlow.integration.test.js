@@ -213,7 +213,7 @@ describe("new customer integration flow", () => {
     const portfolio = await Portfolio.findById(siteId).lean();
     expect(portfolio?.account).toBeTruthy();
     const workspace = await Account.findById(portfolio.account).lean();
-    expect(workspace?.name).toBe("Workspace");
+    expect(workspace?.name).toBe("New Customer's workspace");
     expect(String(workspace.createdFromOwner)).toBe(String(user._id));
     const membership = await AccountMembership.findOne({
       account: workspace._id,

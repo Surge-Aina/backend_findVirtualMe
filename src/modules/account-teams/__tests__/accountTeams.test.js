@@ -180,6 +180,35 @@ describe("Account teams", () => {
     });
   });
 
+  it("lets account admins rename their workspace", async () => {
+    const { account } = await seedWorkspace();
+    const res = await request(app)
+      .patch(`/api/accounts/${account._id}`)
+      .send({ name: "North Crumb Bakery" });
+    expect(res.status).toBe(200);
+    expect(res.body.account).toMatchObject({
+      id: String(account._id),
+      name: "North Crumb Bakery",
+      role: "account_admin",
+    });
+    const stored = await Account.findById(account._id).lean();
+    expect(stored.name).toBe("North Crumb Bakery");
+  });
+
+  it("rejects workspace rename from non-admins", async () => {
+    const { account } = await seedWorkspace();
+    mockCurrentUser = {
+      _id: EDITOR_ID,
+      id: EDITOR_ID,
+      role: "customer",
+      email: "editor@example.test",
+    };
+    const res = await request(app)
+      .patch(`/api/accounts/${account._id}`)
+      .send({ name: "Hijacked" });
+    expect(res.status).toBe(403);
+  });
+
   it("exposes features.adminShell for allow-listed workspace accounts", async () => {
     const { account } = await seedWorkspace();
     const prev = process.env.ADMIN_SHELL_ACCOUNT_IDS;
@@ -420,7 +449,7 @@ describe("Account teams", () => {
     const row = await Portfolio.findById(portfolioId).lean();
     expect(row.account).toBeTruthy();
     const account = await Account.findById(row.account).lean();
-    expect(account?.name).toBe("Workspace");
+    expect(account?.name).toMatch(/'s workspace$/);
   });
 
   it("creates a workspace on signup without duplicating on repeat attempts", async () => {
@@ -435,7 +464,7 @@ describe("Account teams", () => {
     expect(signup.status).toBe(201);
     const user = await User.findOne({ email }).lean();
     const account = await Account.findOne({ createdFromOwner: user._id }).lean();
-    expect(account?.name).toBe("Workspace");
+    expect(account?.name).toBe("Workspace Signup's workspace");
 
     const duplicate = await request(app).post("/api/auth/signup").send({
       name: "Workspace Signup",

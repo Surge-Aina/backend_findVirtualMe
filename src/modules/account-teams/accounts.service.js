@@ -52,12 +52,28 @@ function memberDisplayName(user) {
   return user.username || null;
 }
 
+const GENERIC_WORKSPACE_NAME = "Workspace";
+
+function defaultWorkspaceNameForUser(user) {
+  const businessName = String(user?.businessName || "").trim();
+  if (businessName) return businessName.slice(0, 80);
+  const personName = memberDisplayName(user);
+  if (personName) return `${personName}'s workspace`.slice(0, 80);
+  const emailLocal = String(user?.email || "")
+    .split("@")[0]
+    .replace(/[._+-]+/g, " ")
+    .trim();
+  if (emailLocal) {
+    const titled = emailLocal.replace(/\b\w/g, (ch) => ch.toUpperCase());
+    return `${titled}'s workspace`.slice(0, 80);
+  }
+  return GENERIC_WORKSPACE_NAME;
+}
+
 function resolveAccountDisplayName(account, user) {
   const accountName = String(account?.name || "").trim();
-  if (accountName && accountName !== "Workspace") return accountName || "Workspace";
-  const businessName = String(user?.businessName || "").trim();
-  if (businessName) return businessName;
-  return accountName || "Workspace";
+  if (accountName && accountName !== GENERIC_WORKSPACE_NAME) return accountName;
+  return defaultWorkspaceNameForUser(user);
 }
 
 async function listAccountsForUser(user) {
@@ -395,14 +411,43 @@ async function acceptAccountInvite(actor, rawToken) {
   return acceptInviteWithToken(rawToken, actor);
 }
 
+async function updateAccount(actor, accountId, { name } = {}) {
+  const membership = await requireAccountAdmin(accountId, actor._id);
+  const trimmed = String(name || "").trim();
+  if (!trimmed) {
+    const err = new Error("Workspace name is required");
+    err.status = 400;
+    throw err;
+  }
+  if (trimmed.length > 80) {
+    const err = new Error("Workspace name must be 80 characters or fewer");
+    err.status = 400;
+    throw err;
+  }
+  const account = await Account.findByIdAndUpdate(
+    accountId,
+    { $set: { name: trimmed } },
+    { new: true, runValidators: true }
+  ).lean();
+  if (!account) {
+    const err = new Error("Account not found");
+    err.status = 404;
+    throw err;
+  }
+  return { id: account._id, name: account.name, role: membership.role };
+}
+
 async function createAccount(actor, { name } = {}) {
   if (isSuperAdminUser(actor)) {
     const err = new Error("Super admin cannot create accounts via this endpoint");
     err.status = 403;
     throw err;
   }
+  const actorProfile = await User.findById(actor._id)
+    .select("businessName firstName lastName name displayName username email")
+    .lean();
   const account = await Account.create({
-    name: name?.trim() || "Workspace",
+    name: name?.trim() || defaultWorkspaceNameForUser(actorProfile || actor),
     createdBy: actor._id,
   });
   const email = normalizeEmail(actor.email);
@@ -453,6 +498,8 @@ module.exports = {
   updateMemberRole,
   removeMember,
   createAccount,
+  updateAccount,
+  defaultWorkspaceNameForUser,
   getPortfoliosForAccount,
   requireAccountAdmin,
   requireActiveAccountMember,

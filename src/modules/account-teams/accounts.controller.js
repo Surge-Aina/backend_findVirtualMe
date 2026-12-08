@@ -46,6 +46,20 @@ exports.acceptInvite = async (req, res) => {
   }
 };
 
+exports.updateAccount = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsDisabled(res);
+    const { name } = req.body || {};
+    const account = await accountsService.updateAccount(req.user, req.params.accountId, {
+      name,
+    });
+    res.json({ success: true, account });
+  } catch (err) {
+    console.error("accounts.updateAccount error:", err);
+    res.status(err.status || 500).json({ error: err.message || "Server error" });
+  }
+};
+
 exports.listMembers = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsDisabled(res);
