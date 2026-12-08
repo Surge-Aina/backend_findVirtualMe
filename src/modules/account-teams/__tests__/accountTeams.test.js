@@ -489,6 +489,25 @@ describe("Account teams", () => {
     expect(res.status).toBe(403);
   });
 
+  it("returns invite immediately when SMTP sendMail never resolves", async () => {
+    const emailService = require("../../../shared/services/emailService");
+    emailService.isSmtpConfigured.mockReturnValue(true);
+    emailService.sendWorkspaceInviteEmail.mockReturnValue(new Promise(() => {}));
+
+    const { account } = await seedWorkspace();
+    const inviteEmail = `smtp-hang.${nonce()}@example.test`;
+    const started = Date.now();
+    const inviteRes = await request(app)
+      .post(`/api/accounts/${account._id}/members`)
+      .send({ email: inviteEmail, role: "editor" });
+    expect(Date.now() - started).toBeLessThan(2500);
+    expect(inviteRes.status).toBe(201);
+    expect(inviteRes.body.invite?.inviteLink).toMatch(/\/invite\/accept\?token=/);
+
+    emailService.isSmtpConfigured.mockReturnValue(false);
+    emailService.sendWorkspaceInviteEmail.mockResolvedValue({});
+  });
+
   it("revokes pending invites when the membership is removed", async () => {
     const { account } = await seedWorkspace();
     const inviteEmail = `revoke.${nonce()}@example.test`;
