@@ -181,9 +181,10 @@ describe("shared-admin users & roles API", () => {
       .set("Authorization", `Bearer ${tokenFor(viewerId)}`);
     expect(viewerRes.status).toBe(200);
     expect(viewerRes.body.items).toEqual(
-      expect.arrayContaining(["org:read", "members:read", "roles:read"])
+      expect.arrayContaining(["org:read", "members:read", "roles:read", "orders:read"])
     );
     expect(viewerRes.body.items).not.toContain("members:invite");
+    expect(viewerRes.body.items).not.toContain("orders:create");
 
     const adminRes = await request(app)
       .get(`/api/admin/orgs/${account._id}/me/permissions`)
@@ -200,6 +201,11 @@ describe("shared-admin users & roles API", () => {
         "roles:read",
         "invites:read",
         "invites:revoke",
+        "orders:read",
+        "orders:create",
+        "orders:update",
+        "orders:cancel",
+        "orders:refund",
       ])
     );
   });
@@ -223,6 +229,13 @@ describe("shared-admin users & roles API", () => {
     expect(invites.status).toBe(501);
     expect(invites.headers["content-type"]).toMatch(/application\/problem\+json/);
     expect(invites.body.code).toBe("not_implemented");
+
+    const postInvite = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .send({ email: `invite.${nonce()}@example.test`, role: "editor" });
+    expect(postInvite.status).toBe(501);
+    expect(postInvite.body.code).toBe("not_implemented");
 
     const revoke = await request(app)
       .delete(`/api/admin/orgs/${account._id}/invites/${new mongoose.Types.ObjectId()}`)

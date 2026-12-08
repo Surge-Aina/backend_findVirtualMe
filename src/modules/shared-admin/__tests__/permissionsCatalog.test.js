@@ -1,5 +1,6 @@
 const {
   PERMISSION,
+  AGREED_USERS_ROLES_PERMISSIONS,
   ALL_ORG_PERMISSIONS,
   permissionsForRole,
 } = require("../permissionsCatalog");
@@ -17,9 +18,19 @@ describe("permissionsCatalog", () => {
         "roles:read",
       ])
     );
-    expect(ALL_ORG_PERMISSIONS).toHaveLength(9);
+    expect(ALL_ORG_PERMISSIONS).toEqual(AGREED_USERS_ROLES_PERMISSIONS);
+    expect(ALL_ORG_PERMISSIONS).toHaveLength(14);
     expect(ALL_ORG_PERMISSIONS).toEqual(
-      expect.arrayContaining(["org:update", "invites:read", "invites:revoke"])
+      expect.arrayContaining([
+        "org:update",
+        "invites:read",
+        "invites:revoke",
+        "orders:read",
+        "orders:create",
+        "orders:update",
+        "orders:cancel",
+        "orders:refund",
+      ])
     );
   });
 
@@ -29,8 +40,16 @@ describe("permissionsCatalog", () => {
       PERMISSION.ORG_READ,
       PERMISSION.MEMBERS_READ,
       PERMISSION.ROLES_READ,
+      PERMISSION.ORDERS_READ,
+      PERMISSION.ORDERS_CREATE,
+      PERMISSION.ORDERS_UPDATE,
     ]);
-    expect(permissionsForRole("viewer")).toEqual(permissionsForRole("editor"));
+    expect(permissionsForRole("viewer")).toEqual([
+      PERMISSION.ORG_READ,
+      PERMISSION.MEMBERS_READ,
+      PERMISSION.ROLES_READ,
+      PERMISSION.ORDERS_READ,
+    ]);
   });
 
   it("maps built-in roles to matching x-permissions in the catalog", () => {

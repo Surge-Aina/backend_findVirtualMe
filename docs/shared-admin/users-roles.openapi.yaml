@@ -5,6 +5,14 @@ info:
   description: |
     Org-scoped membership API for shared-admin consumers (FindVirtualMe adapter v0.1).
     `orgId` maps to an Account document. Built-in roles only; custom roles are reserved.
+
+    All paths are relative to `<FVM_API_BASE>/api/admin` (see servers).
+
+    Permission strings match `AGREED_USERS_ROLES_PERMISSIONS` in uppointme/shared-admin:
+    `org:read`, `org:update`, `members:read`, `members:invite`, `members:update_role`,
+    `members:remove`, `roles:read`, `invites:read`, `invites:revoke`,
+    `orders:read`, `orders:create`, `orders:update`, `orders:cancel`, `orders:refund`.
+    JSON property names use camelCase throughout.
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 servers:
   - url: /api/admin
