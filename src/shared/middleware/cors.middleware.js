@@ -50,6 +50,7 @@ const corsOptions = {
   allowedHeaders: [
     "Content-Type",
     "Authorization",
+    "X-Account-Id",
     "X-Portfolio-Domain-Host",
   ],
   origin: async (origin, callback) => {
