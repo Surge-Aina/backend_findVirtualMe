@@ -581,11 +581,21 @@ function parseHoursFromPrompt(prompt) {
       weekdays: `${open} – ${close}`,
     };
   }
+  const dayTimeRange = text.match(
+    /\b((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day)?(?:\s*[–-]\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day)?)?)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[–-]\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i
+  );
+  if (dayTimeRange) {
+    return {
+      sectionTitle: "Business hours",
+      weekdaysLabel: dayTimeRange[1].trim(),
+      weekdays: `${dayTimeRange[2].trim()} – ${dayTimeRange[3].trim()}`,
+    };
+  }
   const simple = text.match(/(\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*[–-]\s*\d{1,2}(?::\d{2})?\s*(?:am|pm))/i);
   if (simple) {
     return {
       sectionTitle: "Business hours",
-      weekdays: `Open ${simple[1]}`,
+      weekdays: `${simple[1]}`,
     };
   }
   return null;
@@ -735,10 +745,76 @@ function stripListConnectorPrefix(phrase) {
   return cleanString(phrase).replace(/^(?:and|or|&)\s+/i, "");
 }
 
+const TIME_RANGE_FRAGMENT_RE =
+  /^\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*[–-]\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?$/i;
+const TIME_TOKEN_ONLY_RE = /^\d{1,2}(?::\d{2})?\s*(?:am|pm)$/i;
+
+function isTimeOrScheduleOfferingFragment(phrase) {
+  const lower = cleanString(phrase).toLowerCase();
+  if (!lower) return true;
+  if (TIME_TOKEN_ONLY_RE.test(lower)) return true;
+  if (TIME_RANGE_FRAGMENT_RE.test(lower)) return true;
+  if (/^(open|closed|hours?)$/i.test(lower)) return true;
+  if (
+    /^(?:mon|tue|wed|thu|fri|sat|sun)/i.test(lower) &&
+    /\d{1,2}\s*(?:am|pm)/i.test(lower)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isLikelyLocationOfferingFragment(phrase) {
+  const v = cleanString(phrase);
+  if (!v || v.length > 36) return false;
+  const words = v.split(/\s+/).filter(Boolean);
+  if (words.length > 2) return false;
+  if (
+    /(bread|cake|cater|salon|hair|color|styling|sourdough|takeout|brunch|dine)/i.test(v)
+  ) {
+    return false;
+  }
+  if (words.length === 1 && /^[A-Z][a-z]{2,}$/.test(v)) return true;
+  return false;
+}
+
+function isValidServiceOfferingPhrase(phrase) {
+  const raw = stripListConnectorPrefix(cleanString(phrase).replace(/[.!?]+$/, ""));
+  if (!raw) return false;
+  if (isTimeOrScheduleOfferingFragment(raw)) return false;
+  if (isLikelyLocationOfferingFragment(raw)) return false;
+  return Boolean(normalizeListServicePhrase(raw));
+}
+
+function stripScheduleAndLocationTailFromPrompt(prompt) {
+  let text = cleanString(prompt);
+  text = text.replace(
+    /,?\s*(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z–\-,\s]*)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*[–-]\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)/gi,
+    ""
+  );
+  text = text.replace(
+    /,?\s*(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?\s*[–-]\s*(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?(?=\s|,|$)/gi,
+    ""
+  );
+  text = text.replace(/,?\s*[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]+)?\s*$/,"");
+  return text.replace(/,\s*$/,"").trim();
+}
+
+function isTimeRangeDashDelimiter(text, dashIndex) {
+  const before = text.slice(Math.max(0, dashIndex - 24), dashIndex);
+  const after = text.slice(dashIndex + 1, dashIndex + 24);
+  if (/\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*$/i.test(before) && /^\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?/i.test(after)) {
+    return true;
+  }
+  return false;
+}
+
 function normalizeListServicePhrase(phrase) {
   const raw = stripListConnectorPrefix(cleanString(phrase).replace(/[.!?]+$/, ""));
   if (!raw || raw.length > 48) return "";
   const lower = raw.toLowerCase();
+  if (isTimeOrScheduleOfferingFragment(raw)) return "";
+  if (isLikelyLocationOfferingFragment(raw)) return "";
   if (/^cuts?$/.test(lower)) return "Haircuts";
   if (/^styling$/.test(lower)) return "Styling";
   if (/^color(ing)?$/.test(lower)) return "Hair color";
@@ -747,8 +823,9 @@ function normalizeListServicePhrase(phrase) {
   if (/^dine[- ]in$/.test(lower)) return "Dine-in";
   if (/^takeout$/.test(lower)) return "Takeout";
   if (/^weekend\s+brunch$/.test(lower)) return "Weekend brunch";
-  if (/^sourdough$/.test(lower)) return "Sourdough bread";
-  if (/catering/.test(lower)) return "Event catering";
+  if (/^sourdough(\s+bread)?$/.test(lower)) return "Sourdough bread";
+  if (/custom\s+birthday\s+cakes?/.test(lower)) return "Custom birthday cakes";
+  if (/event\s+catering/.test(lower) || /^catering$/.test(lower)) return "Event catering";
   const stripped = raw.replace(SERVICE_TITLE_META_RE, " ").replace(/\s+/g, " ").trim();
   if (!stripped) return "";
   return toTitleCase(stripped);
@@ -761,14 +838,36 @@ function splitPromptServiceListSegment(segment) {
     .filter(Boolean);
 }
 
+function extractCommaSeparatedOfferingsFromPrompt(prompt) {
+  const stripped = stripScheduleAndLocationTailFromPrompt(prompt);
+  if (!stripped || !/(,|\band\b)/i.test(stripped)) return [];
+  if (/^\s*(?:create|build|make)?\s*(?:website|web\s*site|site|portfolio)\b/i.test(cleanString(prompt))) {
+    return [];
+  }
+  if (/\bwith\s+/i.test(stripped)) return [];
+  if (/\s[—–]\s/.test(stripped)) return [];
+  if (!/(sourdough|bread|cake|cater|bakery|salon|hair|color|styling|groom|lawn|dine|takeout)/i.test(stripped)) {
+    return [];
+  }
+  return stripped
+    .split(/\s*,\s*|\s+and\s+/i)
+    .map((part) => normalizeListServicePhrase(part))
+    .filter(Boolean);
+}
+
 function extractListOfferingsFromPrompt(prompt) {
   const text = cleanString(prompt);
   if (!text) return [];
+
   const segments = [];
 
   const emDash = text.match(/\s[—–]\s*([^\n]+?)\.?\s*$/);
   if (emDash?.[1] && /,|\band\b/i.test(emDash[1])) {
-    segments.push(emDash[1]);
+    const dashPos = text.lastIndexOf(emDash[0]);
+    const innerDash = emDash[0].indexOf("–") >= 0 ? emDash[0].indexOf("–") : emDash[0].indexOf("—");
+    if (innerDash < 0 || !isTimeRangeDashDelimiter(text, dashPos + innerDash)) {
+      segments.push(emDash[1]);
+    }
   }
   const spacedHyphen = text.match(/\s-\s+([^\n]+?)\.?\s*$/);
   if (spacedHyphen?.[1] && /,|\band\b/i.test(spacedHyphen[1])) {
@@ -786,12 +885,14 @@ function extractListOfferingsFromPrompt(prompt) {
   const out = [];
   for (const segment of segments) {
     for (const item of splitPromptServiceListSegment(segment)) {
+      if (!isValidServiceOfferingPhrase(item)) continue;
       if (!out.some((x) => normalizeServiceTitleKey(x) === normalizeServiceTitleKey(item))) {
         out.push(item);
       }
     }
   }
-  return out;
+  if (out.length) return out;
+  return extractCommaSeparatedOfferingsFromPrompt(prompt);
 }
 
 function formatOfferingsListForProse(offerings = []) {
@@ -867,7 +968,16 @@ function serviceFeaturesForOffering(title, prompt, index) {
   if (/cater|tray|platter|event/.test(titleLower)) {
     return ["Event trays", "Advance notice", "Local delivery"];
   }
-  if (/(hair|cut|color|style|salon|barber)/.test(titleLower) || /(salon|barber)/.test(promptLower)) {
+  if (/^haircuts?$|hair\s*cut|\bcuts?\b/.test(titleLower) && !/color/.test(titleLower)) {
+    return ["Walk-ins welcome", "Consultation included", "Fresh finish"];
+  }
+  if (/hair\s*color|\bcoloring?\b|highlights?/.test(titleLower)) {
+    return ["Color matching", "Gloss treatments", "Gentle formulas"];
+  }
+  if (/^styling$|\bstyling\b|blowout/.test(titleLower)) {
+    return ["Event styling", "Blowouts", "Special occasions"];
+  }
+  if (/(salon|barber)/.test(titleLower) || /(salon|barber)/.test(promptLower)) {
     return ["Walk-ins welcome", "Skilled stylists", "Appointment options"];
   }
   if (/(lawn|mow|landscap|garden)/.test(titleLower)) {
@@ -1261,7 +1371,7 @@ function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
 
 function isLocalBusinessPrompt(prompt) {
   const lower = cleanString(prompt).toLowerCase();
-  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|café|restaurant|bistro|diner|eatery|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch)/.test(
+  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|café|restaurant|bistro|diner|eatery|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|event catering|catering for)/.test(
     lower
   );
 }

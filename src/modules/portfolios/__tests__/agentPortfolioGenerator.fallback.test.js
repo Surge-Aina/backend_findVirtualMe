@@ -112,6 +112,53 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(titles.join(" ").toLowerCase()).toMatch(/groom/);
   });
 
+  it("parses Pune bakery comma prompt with hours and distinct salon bullets", () => {
+    const bakeryPrompt =
+      "sourdough bread, custom birthday cakes and event catering, Tue–Sun 9am – 7pm, Pune";
+    const userContext = buildUserContext({
+      firstName: "Alex",
+      lastName: "Owner",
+      goal: "grow-business",
+      industry: "food-bakery",
+    });
+    const draft = buildFallbackDraft(bakeryPrompt, userContext, {});
+    const types = draft.sections.map((section) => section.type);
+    expect(types).toEqual(expect.arrayContaining(["hero", "services", "hours"]));
+    expect(types).not.toContain("projects");
+    const services = draft.sections.find((s) => s.type === "services");
+    expect(services.data.items.map((item) => item.title)).toEqual([
+      "Sourdough bread",
+      "Custom birthday cakes",
+      "Event catering",
+    ]);
+    const featureSets = services.data.items.map((item) => JSON.stringify(item.features));
+    expect(new Set(featureSets).size).toBe(featureSets.length);
+    const hours = draft.sections.find((s) => s.type === "hours");
+    expect(hours.data.weekdaysLabel).toBe("Tue–Sun");
+    expect(hours.data.weekdays).toBe("9am – 7pm");
+    const summary = draft.sections.find((s) => s.type === "summary");
+    const hero = draft.sections.find((s) => s.type === "hero");
+    const publicCopy = JSON.stringify({ summary: summary.data, hero: hero.data });
+    expect(publicCopy).not.toMatch(/Pune/i);
+    expect(summary.data.title).not.toMatch(/7pm/i);
+    expect(summary.data.bio).not.toMatch(/7pm|Pune/i);
+
+    const openHoursPrompt =
+      "sourdough bread, custom birthday cakes and event catering, open Tue–Sun 9am – 7pm, Pune";
+    const withOpen = buildFallbackDraft(openHoursPrompt, userContext, {});
+    const openHours = withOpen.sections.find((s) => s.type === "hours");
+    expect(openHours.data.weekdaysLabel).toBe("Tue–Sun");
+    expect(openHours.data.weekdays).toBe("9am – 7pm");
+
+    const salonPrompt = "Website for my downtown hair salon — cuts, color, and styling.";
+    const salonDraft = buildFallbackDraft(salonPrompt, userContext, {});
+    const salonServices = salonDraft.sections.find((s) => s.type === "services");
+    const salonBullets = salonServices.data.items.map((item) => item.features);
+    expect(salonBullets[0]).toEqual(["Walk-ins welcome", "Consultation included", "Fresh finish"]);
+    expect(salonBullets[1]).toEqual(["Color matching", "Gloss treatments", "Gentle formulas"]);
+    expect(salonBullets[2]).toEqual(["Event styling", "Blowouts", "Special occasions"]);
+  });
+
   it("parses salon em-dash service list without leading and or duplicate styling", () => {
     const prompt = "Website for my downtown hair salon — cuts, color, and styling.";
     const userContext = buildUserContext({
