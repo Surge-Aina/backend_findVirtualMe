@@ -151,6 +151,7 @@ describe("new customer integration flow", () => {
   });
 
   it("ensures a unique sparse createdFromOwner_1 index in MongoDB (Account.js schema.index)", async () => {
+    await Account.createCollection();
     await ensureAccountsCreatedFromOwnerIndex();
     const indexes = await Account.collection.indexes();
     const row = indexes.find((idx) => idx.name === INDEX_NAME || idx.key?.createdFromOwner === 1);
