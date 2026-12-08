@@ -480,14 +480,57 @@ function buildSummaryBlurb(userContext = {}, prompt = "") {
   return "Welcome — explore our services and get in touch.";
 }
 
+const BUSINESS_NAME_META_PREFIX_RE =
+  /^(?:create\s+a?\s*)?(?:website|web\s*site|site|portfolio|homepage)\s+(?:for\s+)?(?:my\s+|our\s+|the\s+|a\s+local\s+|local\s+)?/i;
+
+const BUSINESS_NAME_INLINE_META_RE =
+  /\b(website|web\s*site|portfolio|homepage|create|build|make)\b/gi;
+
+function stripBusinessNameMetaPhrase(text) {
+  return cleanString(text)
+    .replace(BUSINESS_NAME_META_PREFIX_RE, "")
+    .replace(BUSINESS_NAME_INLINE_META_RE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isUnusableExtractedBusinessName(name) {
+  const v = cleanString(name);
+  if (!v) return true;
+  if (v.length > 48) return true;
+  if (BUSINESS_NAME_META_PREFIX_RE.test(v) || BUSINESS_NAME_INLINE_META_RE.test(v)) return true;
+  const wordCount = v.split(/\s+/).filter(Boolean).length;
+  if (wordCount > 6) return true;
+  if (v.split(/[.!?]/).filter(Boolean).length > 1) return true;
+  return false;
+}
+
+function normalizeExtractedBusinessName(candidate) {
+  const stripped = stripBusinessNameMetaPhrase(candidate);
+  if (isUnusableExtractedBusinessName(stripped)) return "";
+  return toTitleCase(stripped);
+}
+
 function extractBusinessHintFromPrompt(prompt) {
   const text = cleanString(prompt);
   if (!text) return "";
   const named = text.match(/\b(?:called|named)\s+["«]?([^"».]+?)["»]?(?:\.|,|$)/i);
-  if (named?.[1]) return cleanString(named[1]);
-  const bakery = text.match(/\b([A-Za-z0-9][A-Za-z0-9'&\s-]{2,40}\s+(?:bakery|bakeshop|cafe|café|restaurant|salon|studio))\b/i);
-  if (bakery?.[1]) return toTitleCase(bakery[1].trim());
+  if (named?.[1]) {
+    const fromNamed = normalizeExtractedBusinessName(named[1]);
+    if (fromNamed) return fromNamed;
+  }
+  const typedEnding = text.match(
+    /\b(?:for\s+)?(?:my\s+|our\s+|a\s+local\s+|local\s+)?([A-Za-z][A-Za-z0-9'&\s-]{0,34}\s+(?:bakery|bakeshop|cafe|café|restaurant|salon|studio|grooming(?:\s+studio)?))\b/i
+  );
+  if (typedEnding?.[1]) {
+    const fromType = normalizeExtractedBusinessName(typedEnding[1]);
+    if (fromType) return fromType;
+  }
   return "";
+}
+
+function businessHintForMarketingCopy(prompt, userContext = {}) {
+  return resolvePublicBusinessName(userContext) || extractBusinessHintFromPrompt(prompt) || "";
 }
 
 function extractBusinessNameFromPrompt(prompt, userContext = {}) {
@@ -606,8 +649,11 @@ const PROMPT_OFFERING_HINTS = [
   { re: /\bbirthday\s+cakes?\b/i, title: "Custom birthday cakes" },
   { re: /\bwedding\s+cakes?\b/i, title: "Wedding cakes" },
   { re: /\bcatering\b/i, title: "Event catering" },
-  { re: /\bhaircuts?\b/i, title: "Haircuts & styling" },
+  { re: /\bhaircuts?\b/i, title: "Haircuts" },
+  { re: /\bstyling\b/i, title: "Styling" },
   { re: /\bcolor(ing)?\b/i, title: "Hair color" },
+  { re: /\bgrooming\b/i, title: "Pet grooming" },
+  { re: /\bbaths?\b/i, title: "Pet bathing" },
   { re: /\bmanicure|pedicure|nails?\b/i, title: "Nail services" },
   { re: /\bdine[- ]in\b/i, title: "Dine-in service" },
   { re: /\btakeout\b/i, title: "Takeout" },
@@ -640,6 +686,33 @@ function dedupeServiceTitles(titles = []) {
   return out.slice(0, 4);
 }
 
+function normalizeListServicePhrase(phrase) {
+  const raw = cleanString(phrase).replace(/[.!?]+$/, "");
+  if (!raw || raw.length > 48) return "";
+  const lower = raw.toLowerCase();
+  if (/^cuts?$/.test(lower)) return "Haircuts";
+  if (/^styling$/.test(lower)) return "Styling";
+  if (/^color(ing)?$/.test(lower)) return "Hair color";
+  if (/^highlights?$/.test(lower)) return "Highlights";
+  if (/^blowouts?$/.test(lower)) return "Blowouts";
+  const stripped = raw.replace(SERVICE_TITLE_META_RE, " ").replace(/\s+/g, " ").trim();
+  if (!stripped) return "";
+  return toTitleCase(stripped);
+}
+
+function extractListOfferingsFromPrompt(prompt) {
+  const text = cleanString(prompt);
+  if (!text) return [];
+  const listMatch = text.match(/(?:—|–|:|-)\s*([A-Za-z].+)$/);
+  if (!listMatch?.[1]) return [];
+  const segment = listMatch[1].replace(/\.$/, "");
+  if (!/(,|\band\b)/i.test(segment)) return [];
+  return segment
+    .split(/\s*,\s*|\s+and\s+/i)
+    .map((part) => normalizeListServicePhrase(part))
+    .filter(Boolean);
+}
+
 function extractServiceOfferingsFromPrompt(prompt) {
   const text = cleanString(prompt);
   if (!text) return [];
@@ -654,6 +727,10 @@ function extractServiceOfferingsFromPrompt(prompt) {
       found.push(finalTitle);
     }
   };
+
+  for (const part of extractListOfferingsFromPrompt(prompt)) {
+    add(part, { preserveExact: true });
+  }
 
   for (const hint of PROMPT_OFFERING_HINTS) {
     if (hint.re.test(text)) add(hint.title, { preserveExact: true });
@@ -674,12 +751,16 @@ function inferIndustryLabelFromPrompt(prompt) {
   if (/(restaurant|cafe|café|diner|bistro|eatery)/.test(lower)) return "Restaurant";
   if (/(landscap|lawn|garden|yard\s+care)/.test(lower)) return "Landscaping";
   if (/(bakery|bread|pastry|cake|bake)/.test(lower)) return "Bakery";
+  if (/(dog\s+groom|pet\s+groom|grooming\s+studio|pet\s+care)/.test(lower)) return "Pet grooming";
   return "";
 }
 
-function serviceItemFromOffering(title, prompt, index) {
+function serviceItemFromOffering(title, prompt, index, userContext = {}) {
   const lower = cleanString(prompt).toLowerCase();
-  let description = `Signature offering tailored to ${extractBusinessHintFromPrompt(prompt) || "your customers"}.`;
+  const bizHint = businessHintForMarketingCopy(prompt, userContext);
+  let description = bizHint
+    ? `Professional ${title.toLowerCase()} from ${bizHint}.`
+    : `Professional ${title.toLowerCase()} for local clients.`;
   if (/(bakery|bread|cake|bake)/.test(lower)) {
     description = index === 0
       ? "Freshly baked favorites made in-house with quality ingredients."
@@ -695,10 +776,10 @@ function serviceItemFromOffering(title, prompt, index) {
   };
 }
 
-function inferLocalBusinessServiceItems(prompt) {
+function inferLocalBusinessServiceItems(prompt, userContext = {}) {
   const offerings = extractServiceOfferingsFromPrompt(prompt);
   if (offerings.length) {
-    return offerings.map((title, index) => serviceItemFromOffering(title, prompt, index));
+    return offerings.map((title, index) => serviceItemFromOffering(title, prompt, index, userContext));
   }
 
   const lower = cleanString(prompt).toLowerCase();
@@ -782,6 +863,26 @@ function inferLocalBusinessServiceItems(prompt) {
       },
     ];
   }
+  if (/(dog\s+groom|pet\s+groom|grooming\s+studio|pet\s+care)/.test(lower)) {
+    return [
+      {
+        title: "Full grooming",
+        description: "Bath, brush-out, and coat care tailored to your pet.",
+        features: ["Breed-friendly", "Gentle handling", "By appointment"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+      {
+        title: "Add-on services",
+        description: "Nail trims, ear cleaning, and extras on request.",
+        features: ["Nails", "Puppy visits", "Senior pets"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+    ];
+  }
   if (/(handyman|repair|plumber|hvac|electric)/.test(lower)) {
     return [
       {
@@ -802,12 +903,15 @@ function inferLocalBusinessServiceItems(prompt) {
       },
     ];
   }
-  const bizHint = extractBusinessHintFromPrompt(prompt) || "local customers";
   const industryLabel = inferIndustryLabelFromPrompt(prompt);
+  const bizHint = businessHintForMarketingCopy(prompt, userContext);
+  const description = bizHint
+    ? `Reliable ${industryLabel ? industryLabel.toLowerCase() : "local"} services from ${bizHint}.`
+    : `Reliable ${industryLabel ? industryLabel.toLowerCase() : "local"} services for your neighborhood.`;
   return [
     {
       title: industryLabel ? `${industryLabel} services` : "Everyday services",
-      description: `Reliable help for ${bizHint}.`,
+      description,
       features: ["Friendly service", "Clear pricing"],
       price: "",
       duration: "",
@@ -886,7 +990,7 @@ function scrubAgentSections(sections = [], prompt = "", userContext = {}) {
     } else if (type === "services") {
       data = scrubServicesData(data, prompt);
       if (isLocalBusinessPrompt(prompt) && (!Array.isArray(data.items) || data.items.length === 0)) {
-        data.items = inferLocalBusinessServiceItems(prompt);
+        data.items = inferLocalBusinessServiceItems(prompt, userContext);
       }
     } else if (type === "summary") {
       data.email = meaningfulContactValue(data.email);
@@ -961,7 +1065,7 @@ function applyBusinessBrandingToSections(sections = [], prompt = "", userContext
     if (type === "services" && isLocalBusinessPrompt(prompt)) {
       const items = Array.isArray(data.items) ? data.items : [];
       if (!items.length || items.every((item) => isTemplateServiceCopy(item?.title))) {
-        data.items = inferLocalBusinessServiceItems(prompt);
+        data.items = inferLocalBusinessServiceItems(prompt, userContext);
       }
     }
     return { ...section, data };
@@ -983,7 +1087,7 @@ function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
 
 function isLocalBusinessPrompt(prompt) {
   const lower = cleanString(prompt).toLowerCase();
-  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|restaurant|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|pet groom)/.test(
+  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|restaurant|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|pet groom|dog groom|grooming studio|pet care)/.test(
     lower
   );
 }
@@ -1156,15 +1260,16 @@ function createProjectsSection(prompt) {
   };
 }
 
-function createServicesSection(prompt) {
-  const localBusiness = isLocalBusinessPrompt(prompt);
+function createServicesSection(prompt, userContext = {}) {
+  const localBusiness =
+    isLocalBusinessPrompt(prompt) || cleanString(userContext.goal) === "grow-business";
   if (localBusiness) {
     return {
       type: "services",
       data: {
         sectionTitle: "Services",
         sectionIntro: "",
-        items: inferLocalBusinessServiceItems(prompt),
+        items: inferLocalBusinessServiceItems(prompt, userContext),
       },
     };
   }
@@ -1409,7 +1514,7 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
   if (looksLikeService) sections.push(createHeroSection(prompt, userContext));
   sections.push(createSummarySection(prompt, userContext));
 
-  if (looksLikeService) sections.push(createServicesSection(prompt));
+  if (looksLikeService) sections.push(createServicesSection(prompt, userContext));
   const hoursSection = createHoursSectionFromPrompt(prompt);
   if (hoursSection) sections.push(hoursSection);
   if (wantsFaq) sections.push(createFaqSection());

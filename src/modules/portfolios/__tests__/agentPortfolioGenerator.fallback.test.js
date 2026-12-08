@@ -69,6 +69,41 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(JSON.stringify(draft)).not.toMatch(/highlighted by the prompt/i);
   });
 
+  it("parses salon service lists and avoids leaking the full prompt as a business name", () => {
+    const userContext = buildUserContext({
+      firstName: "Alex",
+      lastName: "Owner",
+      goal: "grow-business",
+      industry: "beauty-wellness",
+    });
+    const prompt = "Website for my downtown hair salon — cuts, color, and styling.";
+    const draft = buildFallbackDraft(prompt, userContext, {});
+    const services = draft.sections.find((s) => s.type === "services");
+    const titles = services.data.items.map((item) => item.title);
+    expect(titles.map((t) => t.toLowerCase())).toEqual(
+      expect.arrayContaining(["haircuts", "hair color", "styling"])
+    );
+    const blob = JSON.stringify(services.data);
+    expect(blob).not.toMatch(/website for my downtown hair salon/i);
+    expect(blob).not.toMatch(/signature offering tailored to website/i);
+  });
+
+  it("uses pet grooming services instead of consulting for a grooming studio prompt", () => {
+    const userContext = buildUserContext({
+      firstName: "Alex",
+      lastName: "Owner",
+      goal: "grow-business",
+      industry: "other",
+    });
+    const prompt = "Local dog grooming studio serving our neighborhood.";
+    const draft = buildFallbackDraft(prompt, userContext, {});
+    const services = draft.sections.find((s) => s.type === "services");
+    const titles = services.data.items.map((item) => item.title);
+    expect(titles).not.toContain("Consulting");
+    expect(titles).not.toContain("Advisory");
+    expect(titles.join(" ").toLowerCase()).toMatch(/groom/);
+  });
+
   it.each([
     ["salon website", "Website for my downtown hair salon — cuts, color, and styling."],
     ["restaurant website", "Restaurant website with dine-in, takeout, and weekend brunch."],
