@@ -713,28 +713,6 @@ function isTemplateServiceCopy(text) {
   return TEMPLATE_SERVICE_TITLE_RE.test(v);
 }
 
-const PROMPT_OFFERING_HINTS = [
-  { re: /\bsourdough\b/i, title: "Sourdough bread" },
-  { re: /\bcustom\s+birthday\s+cakes?\b/i, title: "Custom birthday cakes" },
-  { re: /\bbirthday\s+cakes?\b/i, title: "Custom birthday cakes" },
-  { re: /\bwedding\s+cakes?\b/i, title: "Wedding cakes" },
-  { re: /\bcatering\b/i, title: "Event catering" },
-  { re: /\bhaircuts?\b/i, title: "Haircuts" },
-  { re: /\bstyling\b/i, title: "Styling" },
-  { re: /\bcolor(ing)?\b/i, title: "Hair color" },
-  { re: /\bgrooming\b/i, title: "Pet grooming" },
-  { re: /\bbaths?\b/i, title: "Pet bathing" },
-  { re: /\bmanicure|pedicure|nails?\b/i, title: "Nail services" },
-  { re: /\bdine[- ]in\b/i, title: "Dine-in" },
-  { re: /\btakeout\b/i, title: "Takeout" },
-  { re: /\blawn\s+care\b/i, title: "Lawn care" },
-  { re: /\blandscap(e|ing)\b/i, title: "Landscaping design" },
-  { re: /\bgarden\s+maintenance\b/i, title: "Garden maintenance" },
-];
-
-const SERVICE_TITLE_META_RE =
-  /\b(website|web\s*site|portfolio|homepage|home\s*page|landing\s*page|online|create|build|make)\b/gi;
-
 function formatOfferingsListForProse(offerings = []) {
   const deduped = dedupeServiceTitles(offerings);
   if (!deduped.length) return "";
@@ -1178,7 +1156,7 @@ function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
 
 function isLocalBusinessPrompt(prompt) {
   const lower = cleanString(prompt).toLowerCase();
-  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|café|restaurant|bistro|diner|eatery|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|event catering|catering for)/.test(
+  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|café|restaurant|bistro|diner|eatery|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|car detail|detailing|ceramic coating|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|event catering|catering for|florist|bouquet|wedding flowers|plant delivery|tutor|tutoring)/.test(
     lower
   );
 }
@@ -1581,7 +1559,9 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
   const localBusiness = isLocalBusinessPrompt(prompt);
   const looksLikeService =
     localBusiness ||
-    /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business)/.test(lower);
+    /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business|florist|tutor|tutoring|cleaning|detailing)/.test(
+      lower
+    );
   const looksLikeData =
     /(data|dashboard|analytics|machine learning|ml|ai|insight|experiment|model)/.test(lower);
   const looksLikeNarrative =

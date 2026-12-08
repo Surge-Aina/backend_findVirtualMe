@@ -39,9 +39,31 @@ function hoursData(draft) {
 }
 
 const SCHEDULE_LOCATION_RE =
-  /\b(open(?:ing)?|pune|(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|weekdays|weekends|\d{1,2}\s*(?:am|pm))\b/i;
-const PROMPT_PHRASING_RE =
-  /\b(website for|company for|offering|landscaping company|local business website)\b/i;
+  /\b(open(?:ing)?|pune|mumbai|(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|weekdays|weekends|\d{1,2}\s*(?:am|pm)|grades?\s+\d+)\b/i;
+
+const OFFERING_LEAK_RE = /\b(website|called|named|create|company|portfolio|offering)\b/i;
+
+function assertNoOfferingLeak(draft, fixture) {
+  const blobs = [
+    ...serviceTitles(draft),
+    heroCopy(draft),
+  ].map((value) => String(value).toLowerCase());
+
+  for (const blob of blobs) {
+    expect(blob).not.toMatch(OFFERING_LEAK_RE);
+    if (fixture.businessName) {
+      expect(blob).not.toContain(String(fixture.businessName).toLowerCase());
+    }
+    if (fixture.descriptorPhrase) {
+      expect(blob).not.toContain(String(fixture.descriptorPhrase).toLowerCase());
+    }
+    if (fixture.localIndustryLabel) {
+      expect(blob).not.toMatch(
+        new RegExp(`local\\s+${fixture.localIndustryLabel}`, "i")
+      );
+    }
+  }
+}
 
 const FIXTURES = [
   {
@@ -142,6 +164,46 @@ const FIXTURES = [
     industry: "food-bakery",
     expectedServices: ["Sourdough bread", "Custom birthday cakes", "Event catering"],
   },
+  {
+    name: "salon called business name only",
+    prompt: "Website for a hair salon called Glow Hair Lounge",
+    industry: "beauty-wellness",
+    expectedServices: ["Cuts & styling", "Color & treatments"],
+    useDefaults: true,
+    businessName: "Glow Hair Lounge",
+    descriptorPhrase: "hair salon",
+  },
+  {
+    name: "create website cleaning company descriptor",
+    prompt: "Create a website for my local cleaning company",
+    industry: "home-services",
+    expectedServices: ["Home cleaning", "Deep cleaning", "Move-out cleaning"],
+    useDefaults: true,
+    descriptorPhrase: "cleaning company",
+    localIndustryLabel: "cleaning",
+  },
+  {
+    name: "mobile car detailing em dash list",
+    prompt: "Mobile car detailing — interior cleaning, ceramic coating, Sat-Sun 8am-4pm",
+    industry: "home-services",
+    expectedServices: ["Interior cleaning", "Ceramic coating"],
+    descriptorPhrase: "mobile car detailing",
+    hours: { weekdaysLabel: "Sat-Sun", weekdays: "8am – 4pm" },
+  },
+  {
+    name: "florist offering with hours",
+    prompt:
+      "Florist website offering bouquets, wedding flowers and plant delivery, open Mon-Sat 9am-6pm, Mumbai",
+    industry: "retail",
+    expectedServices: ["Bouquets", "Wedding flowers", "Plant delivery"],
+    hours: { weekdaysLabel: "Mon-Sat", weekdays: "9am – 6pm" },
+  },
+  {
+    name: "tutoring math and science",
+    prompt: "Tutoring website for math and science, grades 6-12",
+    industry: "education",
+    expectedServices: ["Math tutoring", "Science tutoring"],
+  },
 ];
 
 describe("prompt offering extraction fixtures", () => {
@@ -158,10 +220,14 @@ describe("prompt offering extraction fixtures", () => {
 
       const publicCopy = heroCopy(draft);
       expect(publicCopy).not.toMatch(SCHEDULE_LOCATION_RE);
-      expect(publicCopy).not.toMatch(PROMPT_PHRASING_RE);
+      assertNoOfferingLeak(draft, fixture);
       if (fixture.heroMustNotMatch) {
         expect(publicCopy).not.toMatch(fixture.heroMustNotMatch);
       }
+
+      expect(draft.sections.map((section) => section.type)).toEqual(
+        expect.arrayContaining(["hero", "services"])
+      );
 
       if (fixture.hours) {
         const hours = hoursData(draft);
