@@ -569,12 +569,74 @@ function humanizeBadgeText(value) {
   return v;
 }
 
+const TEMPLATE_SERVICE_TITLE_RE =
+  /(core service|primary offer|highlighted by the prompt|strategy support)/i;
+
+function isTemplateServiceCopy(text) {
+  const v = cleanString(text);
+  if (!v) return true;
+  return TEMPLATE_SERVICE_TITLE_RE.test(v);
+}
+
+function extractServiceOfferingsFromPrompt(prompt) {
+  const text = cleanString(prompt);
+  if (!text) return [];
+  const lower = text.toLowerCase();
+  const found = [];
+  const add = (phrase) => {
+    const label = toTitleCase(cleanString(phrase));
+    if (!label || isTemplateServiceCopy(label)) return;
+    if (!found.some((x) => x.toLowerCase() === label.toLowerCase())) found.push(label);
+  };
+
+  const quoted = text.match(/"([^"]{2,80})"|'([^']{2,80})'/g) || [];
+  for (const segment of quoted) {
+    add(segment.replace(/^["']|["']$/g, ""));
+  }
+
+  const phrases = lower
+    .split(/[,.;]|\band\b/g)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const keywords =
+    /(sourdough|birthday cake|custom cake|wedding cake|pastry|pastries|catering|bread|cupcake|cookie|pie|tart|repair|install|maintenance|cleaning|consult)/i;
+  for (const part of phrases) {
+    if (keywords.test(part) && part.length <= 80) add(part);
+  }
+
+  if (/(catering)/i.test(lower)) add("Catering");
+  return found.slice(0, 4);
+}
+
+function serviceItemFromOffering(title, prompt, index) {
+  const lower = cleanString(prompt).toLowerCase();
+  let description = `Signature offering tailored to ${extractBusinessHintFromPrompt(prompt) || "your customers"}.`;
+  if (/(bakery|bread|cake|bake)/.test(lower)) {
+    description = index === 0
+      ? "Freshly baked favorites made in-house with quality ingredients."
+      : "Made to order for celebrations, events, and everyday treats.";
+  }
+  return {
+    title,
+    description,
+    features: ["Made to order", "Local pickup", "Ask for details"],
+    price: "",
+    duration: "",
+    icon: "",
+  };
+}
+
 function inferLocalBusinessServiceItems(prompt) {
+  const offerings = extractServiceOfferingsFromPrompt(prompt);
+  if (offerings.length) {
+    return offerings.map((title, index) => serviceItemFromOffering(title, prompt, index));
+  }
+
   const lower = cleanString(prompt).toLowerCase();
   if (/(bakery|bread|pastry|crumb|cake|bake)/.test(lower)) {
     return [
       {
-        title: "Fresh baked goods",
+        title: "Artisan breads & pastries",
         description: "Daily breads, pastries, and seasonal specialties made in-house.",
         features: ["Custom orders", "Pickup", "Gift boxes"],
         price: "",
@@ -582,8 +644,8 @@ function inferLocalBusinessServiceItems(prompt) {
         icon: "",
       },
       {
-        title: "Catering & events",
-        description: "Dessert trays and celebration cakes for meetings and gatherings.",
+        title: "Catering & celebration cakes",
+        description: "Dessert trays and cakes for meetings, parties, and holidays.",
         features: ["Corporate trays", "Parties", "Holiday menus"],
         price: "",
         duration: "",
@@ -611,19 +673,20 @@ function inferLocalBusinessServiceItems(prompt) {
       },
     ];
   }
+  const bizHint = extractBusinessHintFromPrompt(prompt) || "local customers";
   return [
     {
-      title: "Core services",
-      description: "Dependable work tailored to customers in your area.",
-      features: ["Friendly service", "Transparent pricing"],
+      title: industryLabel ? `${industryLabel} services` : "Everyday services",
+      description: `Reliable help for ${bizHint}.`,
+      features: ["Friendly service", "Clear pricing"],
       price: "",
       duration: "",
       icon: "",
     },
     {
-      title: "Special requests",
-      description: "Custom jobs and add-ons—describe what you need when you reach out.",
-      features: ["Consultation", "Flexible scope"],
+      title: "Custom requests",
+      description: "Tell us what you need—we will confirm scope and timing.",
+      features: ["Consultation", "Flexible scheduling"],
       price: "",
       duration: "",
       icon: "",
@@ -669,9 +732,9 @@ function scrubServicesData(data = {}, _prompt = "") {
   const items = Array.isArray(next.items) ? next.items : [];
   next.items = items
     .filter((item) => {
-      const title = cleanString(item?.title).toLowerCase();
-      if (title === "core service" || title === "strategy support") return false;
-      return Boolean(cleanString(item?.title));
+      const title = cleanString(item?.title);
+      if (isTemplateServiceCopy(title)) return false;
+      return Boolean(title);
     })
     .map((item) => ({
       ...item,
@@ -760,7 +823,16 @@ function applyBusinessBrandingToSections(sections = [], prompt = "", userContext
         data.subtitle = tagline;
         data.tagline = tagline;
       }
+      if (!cleanString(data.description) || isPromptLeakText(data.description)) {
+        data.description = buildSummaryBlurb(userContext, prompt);
+      }
       data.badge2Text = humanizeIndustry(userContext.industry);
+    }
+    if (type === "services" && isLocalBusinessPrompt(prompt)) {
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!items.length || items.every((item) => isTemplateServiceCopy(item?.title))) {
+        data.items = inferLocalBusinessServiceItems(prompt);
+      }
     }
     return { ...section, data };
   });

@@ -43,6 +43,28 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(draft.title).toBe("Sam Owner");
   });
 
+  it("names bakery services from prompt specifics like sourdough and custom cakes", () => {
+    const userContext = buildUserContext({
+      firstName: "Demo",
+      lastName: "Baker",
+      goal: "grow-business",
+      industry: "food-bakery",
+      businessName: "Demo Crumb Bakery",
+      skills: ["Sourdough", "Custom birthday cakes", "Catering"],
+    });
+    const prompt =
+      "Bakery website with sourdough, custom birthday cakes, and catering for events.";
+    const draft = buildFallbackDraft(prompt, userContext, {});
+    const hero = draft.sections.find((s) => s.type === "hero");
+    expect(String(hero.data.description || "").trim()).not.toBe("");
+    const services = draft.sections.find((s) => s.type === "services");
+    const titles = services.data.items.map((i) => i.title.toLowerCase());
+    expect(titles.some((t) => t.includes("sourdough"))).toBe(true);
+    expect(titles.some((t) => t.includes("birthday") || t.includes("cake"))).toBe(true);
+    expect(JSON.stringify(draft)).not.toMatch(/primary offer/i);
+    expect(JSON.stringify(draft)).not.toMatch(/highlighted by the prompt/i);
+  });
+
   it("uses businessName and parses hours from the prompt for local business", () => {
     const userContext = buildUserContext({
       firstName: "Demo",
@@ -115,6 +137,6 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(draft.title).toBe("Demo Crumb Bakery");
     const services = draft.sections.find((s) => s.type === "services");
     expect(JSON.stringify(services.data)).not.toMatch(/inspired by/i);
-    expect(services.data.items[0].title).toMatch(/baked/i);
+    expect(services.data.items[0].title).toMatch(/bread/i);
   });
 });
