@@ -154,6 +154,26 @@ describe("agentPortfolioGenerator fallback draft", () => {
     );
   });
 
+  it("treats bistro prompts as local business with hero and services, not prompt-quoted projects", () => {
+    const prompt = "Website for a family bistro - dine-in and takeout";
+    const userContext = buildUserContext({
+      firstName: "Alex",
+      lastName: "Owner",
+      goal: "grow-business",
+      industry: "other",
+    });
+    const draft = buildFallbackDraft(prompt, userContext, {});
+    const types = draft.sections.map((section) => section.type);
+    expect(types).toContain("hero");
+    expect(types).toContain("services");
+    expect(types).not.toContain("projects");
+    const blob = JSON.stringify(draft);
+    expect(blob).not.toMatch(/aligned with the prompt/i);
+    expect(blob).not.toMatch(/Website for a family bistro/i);
+    const services = draft.sections.find((s) => s.type === "services");
+    expect(services.data.items.length).toBeGreaterThan(0);
+  });
+
   const emptyOwnerContext = () =>
     buildUserContext({
       firstName: "",
