@@ -24,7 +24,7 @@ describe("adminShell config", () => {
     ).toBe(false);
   });
 
-  it("enables shell for allow-listed accounts and super admins", () => {
+  it("enables shell only for allow-listed account ids", () => {
     const env = { ADMIN_SHELL_ACCOUNT_IDS: accountId };
     expect(
       isAdminShellEnabledForAccount(accountId, { role: "customer" }, env)
@@ -34,6 +34,9 @@ describe("adminShell config", () => {
     ).toBe(false);
     expect(
       isAdminShellEnabledForAccount("other", { role: "super_admin" }, env)
+    ).toBe(false);
+    expect(
+      isAdminShellEnabledForAccount(accountId, { role: "super_admin" }, env)
     ).toBe(true);
   });
 });
