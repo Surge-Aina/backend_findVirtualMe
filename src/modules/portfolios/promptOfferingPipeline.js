@@ -2,7 +2,7 @@ const SERVICE_TITLE_META_RE =
   /\b(website|web\s*site|portfolio|homepage|home\s*page|landing\s*page|online|create|build|make)\b/gi;
 
 const BUSINESS_INDUSTRY_TAIL =
-  "(?:salon|company|studio|shop|business|agency|clinic|practice|detailing|bakery|bistro|florist)";
+  "(?:salon|company|studio|shop|business|agency|clinic|practice|detailing|bakery|bistro|florist|trainer|photographer)";
 
 const DAY_NAME =
   "(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?";
@@ -42,6 +42,13 @@ const OFFERING_PHRASE_ALIASES = [
   [/^plant\s+delivery$/, "Plant delivery"],
   [/^math(\s+tutoring)?$/, "Math tutoring"],
   [/^science(\s+tutoring)?$/, "Science tutoring"],
+  [/^1:1\s+sessions?$/, "1:1 sessions"],
+  [/^group\s+classes?$/, "Group classes"],
+  [/^nutrition\s+plans?$/, "Nutrition plans"],
+  [/^espresso$/, "Espresso"],
+  [/^pastries?$/, "Pastries"],
+  [/^sports\s+injuries$/, "Sports injuries"],
+  [/^back\s+pain$/, "Back pain"],
 ];
 
 function cleanString(value) {
@@ -85,14 +92,16 @@ function dedupeServiceTitles(titles = []) {
 
 function extractPromptBusinessName(prompt) {
   const text = cleanString(prompt);
-  const named = text.match(/\b(?:called|named)\s+["«]?([^"».,]+?)["»]?(?:\s*[.,]|$)/i);
-  if (named?.[1]) return toTitleCase(named[1]);
+  const named = text.match(
+    /\b(?:called|named)\s+["«]?([^"».,]+?)["»]?(?=\s*[.,]|\s+[—–]\s+|$)/i
+  );
+  if (named?.[1]) return toTitleCase(named[1].trim());
   return "";
 }
 
 function stripCalledOrNamedClauses(text) {
   return cleanString(text)
-    .replace(/\s*,?\s*\b(?:called|named)\s+[^,—–-]+/gi, "")
+    .replace(/\s*,?\s*\b(?:called|named)\s+[^,]+?(?=\s+[—–]\s+|,|$)/gi, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -104,6 +113,7 @@ function stripScheduleTailsFromPrompt(prompt) {
   text = text.replace(/,\s*grades?\s+\d+\s*[-–]\s*\d+\s*$/i, "");
   text = text.replace(/,\s*[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s*$/g, "");
   text = text.replace(/\s+in\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s*$/g, "");
+  text = text.replace(/\bin\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\b/g, "");
 
   const scheduleTailPatterns = [
     new RegExp(
@@ -116,6 +126,8 @@ function stripScheduleTailsFromPrompt(prompt) {
     new RegExp(`,?\\s*${TIME_RANGE}\\s*$`, "i"),
     new RegExp(`,?\\s*(?:${DAY_RANGE})\\s+${TIME_RANGE}`, "gi"),
     new RegExp(`,?\\s*${TIME_RANGE}`, "gi"),
+    /,?\s*\bopen\s+daily\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*-\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)/gi,
+    /,?\s*\b(?:open\s+)?(?:daily|every\s+day)\b[^,]*$/gi,
   ];
 
   for (const pattern of scheduleTailPatterns) {
@@ -161,11 +173,15 @@ function stripBusinessDescriptionLead(prompt) {
   );
   text = text.replace(/^[A-Za-z][\w\s&'-]{0,60}?\s+with\s+/i, "");
   text = text.replace(/^.+?\boffering\s+/i, (match) =>
-    /(salon|studio|shop|business|bakery|bistro|groom|yoga|dentist|photograph|plumber|florist|tutor)/i.test(
+    /(salon|studio|shop|business|bakery|bistro|groom|yoga|dentist|photograph|plumber|florist|tutor|trainer|physio|physiotherapy|clinic)/i.test(
       match
     )
       ? ""
       : match
+  );
+  text = text.replace(
+    /^[A-Za-z][\w\s]{0,50}?\s+trainer\s+(?:offering\s+)?/i,
+    ""
   );
   text = text.replace(/^(?:local\s+)?[a-z][\w\s]{0,40}?\s+-\s+/i, "");
   text = text.replace(/^[A-Za-z][\w\s]{0,40}?\s+for\s+/i, "");
@@ -188,8 +204,21 @@ function stripBusinessDescriptionLead(prompt) {
   if (!/(,|\band\b)/i.test(text) && isIndustryBusinessDescriptorPhrase(text)) {
     return "";
   }
+  if (!/(,|\band\b)/i.test(text) && isIndustryRoleOnlyPhrase(text)) {
+    return "";
+  }
 
   return text.replace(/^[\s,.-]+/, "").replace(/,\s*and\s*$/i, "").trim();
+}
+
+function isIndustryRoleOnlyPhrase(text) {
+  const lower = cleanString(text).toLowerCase();
+  if (!lower || /(,|\band\b)/.test(lower)) return false;
+  return (
+    /^(wedding\s+)?photographer$/.test(lower) ||
+    /^personal\s+trainer$/.test(lower) ||
+    /^wedding\s+photograph(er|y)$/.test(lower)
+  );
 }
 
 function isScheduleOrLocationFragment(phrase) {
@@ -212,6 +241,8 @@ function isScheduleOrLocationFragment(phrase) {
   }
   if (/^(our\s+)?neighborhood$/i.test(lower)) return true;
   if (/^and$/i.test(lower)) return true;
+  if (/^wi[- ]?fi$/i.test(lower)) return true;
+  if (/^open\s+daily$/i.test(lower)) return true;
   return false;
 }
 
@@ -226,6 +257,10 @@ function isIndustryBusinessDescriptorPhrase(text) {
   if (/^(?:local\s+)?[\w\s]{2,60}\s+(?:cleaning\s+company|car\s+detailing|detailing)$/i.test(lower)) {
     return true;
   }
+  if (/^(personal\s+trainer|wedding\s+photographer|coffee\s+shop)(\s+called\s+.+)?$/i.test(lower)) {
+    return true;
+  }
+  if (isIndustryRoleOnlyPhrase(lower)) return true;
   if (/^handyman\b/.test(lower)) return true;
   return false;
 }
@@ -326,6 +361,9 @@ function runOfferingExtractionPipeline(prompt) {
   const step1 = stripScheduleTailsFromPrompt(prompt);
   const listText = stripBusinessDescriptionLead(step1);
   if (!listText) return [];
+  if (!/(,|\band\b)/i.test(listText) && (isIndustryBusinessDescriptorPhrase(listText) || isIndustryRoleOnlyPhrase(listText))) {
+    return [];
+  }
   const split = splitOfferingsListText(listText);
   const filtered = filterLeakedOfferings(split, prompt);
   return dedupeServiceTitles(filtered);
@@ -351,8 +389,17 @@ function industryDefaultOfferingTitles(prompt) {
   if (/(yoga|pilates|meditation)/.test(lower)) {
     return ["Group classes", "Private sessions"];
   }
-  if (/(photo|photograph)/.test(lower)) {
-    return ["Portrait sessions", "Event photography"];
+  if (/(wedding\s+photographer|wedding\s+photograph|photographer|photograph)/.test(lower)) {
+    return ["Wedding photography", "Engagement shoots", "Photo albums"];
+  }
+  if (/(personal\s+trainer|fitness\s+coach|\bfitness\b)/.test(lower)) {
+    return ["1:1 sessions", "Group classes", "Nutrition plans"];
+  }
+  if (/(physio|physiotherapy)/.test(lower)) {
+    return ["Sports injury care", "Back pain treatment", "Rehab programs"];
+  }
+  if (/(coffee\s+shop|coffee\s+house)/.test(lower)) {
+    return ["Espresso", "Pastries", "Light bites"];
   }
   if (/(dentist|dental)/.test(lower)) {
     return ["Preventive care", "Cosmetic dentistry"];
@@ -384,7 +431,10 @@ function inferIndustryLabelFromPrompt(prompt) {
   if (/(bakery|bread|pastry|cake|bake)/.test(lower)) return "Bakery";
   if (/(dog\s+groom|pet\s+groom|grooming\s+studio|pet\s+care)/.test(lower)) return "Pet grooming";
   if (/(yoga|pilates)/.test(lower)) return "Yoga";
-  if (/(photo|photograph)/.test(lower)) return "Photography";
+  if (/(wedding\s+photographer|wedding\s+photograph|photographer|photograph)/.test(lower)) return "Photography";
+  if (/(personal\s+trainer|fitness)/.test(lower)) return "Personal training";
+  if (/(physio|physiotherapy)/.test(lower)) return "Physiotherapy";
+  if (/(coffee\s+shop|coffee\s+house)/.test(lower)) return "Coffee shop";
   if (/(dentist|dental)/.test(lower)) return "Dentistry";
   if (/(florist|bouquet)/.test(lower)) return "Florist";
   if (/(tutor|tutoring)/.test(lower)) return "Tutoring";
