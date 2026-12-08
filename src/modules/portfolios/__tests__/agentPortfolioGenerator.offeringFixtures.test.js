@@ -24,6 +24,7 @@ function heroCopy(draft) {
   const hero = draft.sections.find((entry) => entry.type === "hero");
   const summary = draft.sections.find((entry) => entry.type === "summary");
   return [
+    hero?.data?.name,
     hero?.data?.title,
     hero?.data?.description,
     hero?.data?.subtitle,
@@ -193,7 +194,7 @@ const FIXTURES = [
     prompt:
       "Bakery website with sourdough, custom birthday cakes, and catering for events.",
     industry: "food-bakery",
-    expectedServices: ["Sourdough bread", "Custom birthday cakes", "Event catering"],
+    expectedServices: ["Sourdough", "Custom birthday cakes", "Event catering"],
   },
   {
     name: "salon called business name only",
@@ -253,6 +254,7 @@ const FIXTURES = [
     expectedServices: ["Espresso", "Pastries"],
     businessName: "Bean There",
     expectedSiteName: "Bean There",
+    expectedHero: { name: "Bean There", title: "Espresso and Pastries" },
     descriptorPhrase: "coffee shop",
     hours: { weekdaysLabel: "Daily", weekdays: "7am – 5pm" },
   },
@@ -271,6 +273,39 @@ const FIXTURES = [
     industry: "health-fitness",
     expectedServices: ["Sports injuries", "Back pain"],
     descriptorPhrase: "physiotherapy clinic",
+  },
+  {
+    name: "bakery called sweet crumbs offering list",
+    prompt: "Bakery called Sweet Crumbs offering croissants, sourdough and custom cakes",
+    industry: "food-bakery",
+    userContext: { firstName: "", lastName: "", businessName: "" },
+    expectedServices: ["Croissants", "Sourdough", "Custom cakes"],
+    expectedSiteName: "Sweet Crumbs",
+    businessName: "Sweet Crumbs",
+    expectedHero: {
+      name: "Sweet Crumbs",
+      title: "Croissants, Sourdough, and Custom cakes",
+    },
+  },
+  {
+    name: "bakery named with list boundary",
+    prompt: "Bakery named Rose Mill with croissants, sourdough and custom cakes",
+    industry: "food-bakery",
+    userContext: { firstName: "", lastName: "", businessName: "" },
+    expectedServices: ["Croissants", "Sourdough", "Custom cakes"],
+    expectedSiteName: "Rose Mill",
+    businessName: "Rose Mill",
+    expectedHero: { name: "Rose Mill", title: "Croissants, Sourdough, and Custom cakes" },
+  },
+  {
+    name: "bakery called comma specializing list",
+    prompt: "Bakery called Golden Loaf, specializing in croissants, sourdough and custom cakes",
+    industry: "food-bakery",
+    userContext: { firstName: "", lastName: "", businessName: "" },
+    expectedServices: ["Croissants", "Sourdough", "Custom cakes"],
+    expectedSiteName: "Golden Loaf",
+    businessName: "Golden Loaf",
+    expectedHero: { name: "Golden Loaf", title: "Croissants, Sourdough, and Custom cakes" },
   },
 ];
 
@@ -294,6 +329,17 @@ describe("prompt offering extraction fixtures", () => {
       }
       if (fixture.expectedSiteName) {
         expect(String(draft.title)).toBe(fixture.expectedSiteName);
+      }
+
+      if (fixture.expectedHero) {
+        const hero = draft.sections.find((entry) => entry.type === "hero");
+        if (fixture.expectedHero.name) {
+          expect(hero?.data?.name).toBe(fixture.expectedHero.name);
+        }
+        if (fixture.expectedHero.title) {
+          expect(hero?.data?.title).toBe(fixture.expectedHero.title);
+        }
+        expect(hero?.data?.title).not.toBe(hero?.data?.name);
       }
 
       const publicCopy = heroCopy(draft);

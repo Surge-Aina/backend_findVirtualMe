@@ -566,9 +566,13 @@ function extractBusinessHintFromPrompt(prompt) {
     const normalized = normalizeExtractedBusinessName(fromPipelineName);
     if (normalized) return normalized;
   }
-  const named = text.match(/\b(?:called|named)\s+["«]?([^"».]+?)["»]?(?:\.|,|$)/i);
-  if (named?.[1]) {
-    const fromNamed = normalizeExtractedBusinessName(named[1]);
+  const namedTail = text.match(/\b(?:called|named)\s+(.+)$/i);
+  if (namedTail?.[1]) {
+    const boundary = namedTail[1].search(
+      /\s+(?:offering|with|for|serving|that\s+offers?|specializing\s+in)\b|,|\s+[—–]\s+|\s+-\s+/i
+    );
+    const rawName = boundary >= 0 ? namedTail[1].slice(0, boundary) : namedTail[1];
+    const fromNamed = normalizeExtractedBusinessName(rawName);
     if (fromNamed) return fromNamed;
   }
   const typedEnding = text.match(
@@ -591,6 +595,36 @@ function extractBusinessNameFromPrompt(prompt, userContext = {}) {
   const fromUser = cleanString(userContext.businessName);
   if (fromUser) return fromUser;
   return extractBusinessHintFromPrompt(prompt);
+}
+
+function hasResolvedBusinessName(prompt = "", userContext = {}) {
+  return Boolean(extractBusinessNameFromPrompt(prompt, userContext));
+}
+
+function resolveHeroHeadlineFields(prompt = "", userContext = {}, siteName = "", summaryTagline = "") {
+  const industryLabel = humanizeIndustry(userContext.industry);
+  const specialtyTagline = buildSpecialtyTaglineFromPrompt(prompt, userContext);
+  const summaryLine =
+    cleanString(summaryTagline) && !isPromptLeakText(summaryTagline, prompt)
+      ? cleanString(summaryTagline)
+      : "";
+  const offeringTagline = specialtyTagline || summaryLine || "";
+  const businessHeadline = offeringTagline || industryLabel || "Welcome";
+
+  if (hasResolvedBusinessName(prompt, userContext) && cleanString(siteName)) {
+    return {
+      name: siteName,
+      title: businessHeadline,
+      subtitle: offeringTagline || businessHeadline,
+      tagline: offeringTagline || businessHeadline,
+    };
+  }
+
+  return {
+    title: siteName,
+    subtitle: offeringTagline,
+    tagline: offeringTagline,
+  };
 }
 
 function parseHoursFromPrompt(prompt) {
@@ -1174,11 +1208,8 @@ function applyBusinessBrandingToSections(sections = [], prompt = "", userContext
       }
     }
     if (type === "hero" && siteName) {
-      data.title = siteName;
-      if (tagline) {
-        data.subtitle = tagline;
-        data.tagline = tagline;
-      }
+      const heroHeadlines = resolveHeroHeadlineFields(prompt, userContext, siteName, tagline);
+      Object.assign(data, heroHeadlines);
       if (!cleanString(data.description) || isPromptLeakText(data.description)) {
         data.description = buildLocalBusinessHeroDescription(prompt, userContext);
       }
@@ -1342,12 +1373,11 @@ function createHeroSection(prompt, userContext) {
   const tagline = buildSummaryTagline(userContext, prompt);
   const industryLabel = humanizeIndustry(userContext.industry);
   const skillBadge = cleanString(userContext.skills[0]);
+  const heroHeadlines = resolveHeroHeadlineFields(prompt, userContext, siteName, tagline);
   return {
     type: "hero",
     data: {
-      title: siteName,
-      subtitle: tagline,
-      tagline,
+      ...heroHeadlines,
       description: buildSummaryBlurb(userContext, prompt),
       ctaText: "Get in touch",
       secondaryButtonText: localBusiness ? "View services" : "Explore work",

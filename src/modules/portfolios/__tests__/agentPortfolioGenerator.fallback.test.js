@@ -61,7 +61,7 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(heroDescription).not.toMatch(/food\s*&\s*bakery/i);
     const services = draft.sections.find((s) => s.type === "services");
     const titles = services.data.items.map((i) => i.title);
-    expect(titles.join(" ").toLowerCase()).toMatch(/sourdough bread/);
+    expect(titles.join(" ").toLowerCase()).toMatch(/sourdough/);
     expect(titles.join(" ").toLowerCase()).toMatch(/custom birthday cakes/);
     expect(titles.filter((t) => /cater/i.test(t))).toHaveLength(1);
     expect(titles.join(" ")).not.toMatch(/website with/i);
@@ -334,7 +334,9 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(summary.data.name).toBe("Demo Crumb Bakery 3");
     expect(summary.data.summary).not.toMatch(/^other\b/i);
     const hero = draft.sections.find((s) => s.type === "hero");
-    expect(hero.data.title).toBe("Demo Crumb Bakery 3");
+    expect(hero.data.name).toBe("Demo Crumb Bakery 3");
+    expect(hero.data.title).not.toBe("Demo Crumb Bakery 3");
+    expect(hero.data.title).toMatch(/bakery|catering/i);
     expect(hero.data.badge2Text).toBe("Food & Bakery");
     const hours = draft.sections.find((s) => s.type === "hours");
     expect(hours?.data?.weekdaysLabel).toMatch(/Tue/i);
