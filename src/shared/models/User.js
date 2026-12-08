@@ -81,6 +81,14 @@ const userSchema = new mongoose.Schema({
   bio: {
     type: String,
   },
+  businessName: {
+    type: String,
+    trim: true,
+  },
+  tagline: {
+    type: String,
+    trim: true,
+  },
   goal: {
     type: String,
   },

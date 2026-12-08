@@ -26,8 +26,9 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(types).not.toContain("dashboardTable");
 
     const summary = draft.sections.find((s) => s.type === "summary");
-    expect(summary.data.title).toBe("Business portfolio");
+    expect(summary.data.name).toBe("Sam Owner");
     expect(summary.data.bio).not.toMatch(/Built from the prompt/i);
+    expect(summary.data.summary).not.toMatch(/\bother\b portfolio/i);
     expect(summary.data.email).toBe("");
     expect(summary.data.phone).toBe("");
 
@@ -40,6 +41,29 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(services.data.sectionIntro).toBe("");
     expect(services.data.items.some((i) => i.title === "Core service")).toBe(false);
     expect(draft.title).toBe("Sam Owner");
+  });
+
+  it("uses businessName and parses hours from the prompt for local business", () => {
+    const userContext = buildUserContext({
+      firstName: "Demo",
+      lastName: "Baker",
+      goal: "grow-business",
+      industry: "food-bakery",
+      businessName: "Demo Crumb Bakery 3",
+      skills: ["Baking", "Custom cakes", "Catering"],
+    });
+    const prompt =
+      "Bakery website for Demo Crumb Bakery 3. Open Tue–Sun 9am–7pm. We offer catering.";
+  const draft = buildFallbackDraft(prompt, userContext, {});
+    expect(draft.title).toBe("Demo Crumb Bakery 3");
+    const summary = draft.sections.find((s) => s.type === "summary");
+    expect(summary.data.name).toBe("Demo Crumb Bakery 3");
+    expect(summary.data.summary).not.toMatch(/^other\b/i);
+    const hero = draft.sections.find((s) => s.type === "hero");
+    expect(hero.data.title).toBe("Demo Crumb Bakery 3");
+    expect(hero.data.badge2Text).toBe("Food & Bakery");
+    const hours = draft.sections.find((s) => s.type === "hours");
+    expect(hours?.data?.weekdays).toMatch(/9am/i);
   });
 
   it("filters denied blocks but keeps business sections in model-shaped local drafts", () => {

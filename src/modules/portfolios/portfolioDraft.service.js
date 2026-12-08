@@ -363,6 +363,7 @@ async function toggleDraftVisibility(portfolioId) {
   draft.visibility = draft.visibility === "public" ? "private" : "public";
   draft.approvalState = "pending_owner";
   await draft.save();
+  await Portfolio.updateOne({ _id: portfolioId }, { $set: { visibilitySetByOwner: true } });
   return { _id: portfolioId, visibility: draft.visibility, draft: true };
 }
 
@@ -449,6 +450,8 @@ async function publishDraft(portfolioId, ownerId) {
   if (!draft) return null;
 
   const before = portfolio.toObject();
+  const wasPrivate = before.visibility !== "public";
+  const hadNoPublishedVersion = !before.publishedVersionNumber;
   applyDraftSnapshotToPortfolioDocument(portfolio, draft);
 
   const versionSnapshot = {
@@ -460,6 +463,12 @@ async function publishDraft(portfolioId, ownerId) {
       data: cloneJson(s.data),
     })),
   };
+
+  const ownerChoseVisibility = Boolean(before.visibilitySetByOwner);
+  if (wasPrivate && hadNoPublishedVersion && !ownerChoseVisibility) {
+    portfolio.visibility = "public";
+    draft.visibility = "public";
+  }
 
   const saved = await portfolio.save();
   emitProfileChangeFromPublish(before, saved);

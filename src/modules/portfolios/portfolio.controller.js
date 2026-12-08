@@ -86,6 +86,7 @@ exports.create = async (req, res) => {
       pageBannerDefaults,
       navBrand,
       requestedCapability,
+      businessName,
     } = req.body;
 
     if (!template) {
@@ -94,6 +95,7 @@ exports.create = async (req, res) => {
 
     const portfolio = await portfolioService.createPortfolio(ownerId, template, {
       title,
+      businessName,
       slug,
       sections,
       socialLinks,

@@ -173,7 +173,28 @@ describe("Portfolio drafts and version history", () => {
       expect(await PortfolioDraft.countDocuments({ portfolioId: portfolio._id })).toBe(0);
     });
 
-    it("applies visibility toggle to the live site so anonymous callers can read after publish", async () => {
+    it("keeps an owner-explicit private site private on first publish", async () => {
+      const portfolio = await Portfolio.create({
+        owner: TEST_USER_ID,
+        template: "agent",
+        title: "Stay Private",
+        visibility: "private",
+        visibilitySetByOwner: true,
+        slug: `explicit-private-${Date.now()}`,
+        sections: [{ type: "summary", order: 0, data: { name: "Private" } }],
+      });
+
+      await request(app)
+        .patch(`/api/portfolios/${portfolio._id}`)
+        .send({ title: "Stay Private" });
+      await request(app).post(`/api/portfolios/${portfolio._id}/publish`);
+
+      const live = await Portfolio.findById(portfolio._id).lean();
+      expect(live.visibility).toBe("private");
+      expect((await request(app).get(`/api/portfolios/${portfolio._id}`)).status).toBe(404);
+    });
+
+    it("sets visibility public on first publish so anonymous callers can read the live site", async () => {
       const portfolio = await Portfolio.create({
         owner: TEST_USER_ID,
         template: "agent",
@@ -188,14 +209,6 @@ describe("Portfolio drafts and version history", () => {
         .send({ title: "V1 Live" });
       const publish = await request(app).post(`/api/portfolios/${portfolio._id}/publish`);
       expect(publish.status).toBe(200);
-
-      expect((await request(app).get(`/api/portfolios/${portfolio._id}`)).status).toBe(404);
-
-      const toggle = await request(app).patch(
-        `/api/portfolios/${portfolio._id}/visibility`
-      );
-      expect(toggle.status).toBe(200);
-      expect(toggle.body.visibility).toBe("public");
 
       const live = await Portfolio.findById(portfolio._id).lean();
       expect(live.visibility).toBe("public");
@@ -214,7 +227,8 @@ describe("Portfolio drafts and version history", () => {
       expect(anonAfterDraftEdit.status).toBe(200);
       expect(anonAfterDraftEdit.body.title).toBe("V1 Live");
 
-      await request(app).patch(`/api/portfolios/${portfolio._id}/visibility`);
+      const togglePrivate = await request(app).patch(`/api/portfolios/${portfolio._id}/visibility`);
+      expect(togglePrivate.body.visibility).toBe("private");
       expect((await request(app).get(`/api/portfolios/${portfolio._id}`)).status).toBe(
         404
       );

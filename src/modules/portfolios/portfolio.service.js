@@ -363,6 +363,7 @@ async function createPortfolio(ownerId, template, overrides = {}) {
     owner: ownerId,
     template,
     title: overrides.title || "",
+    businessName: overrides.businessName || "",
     slug: overrides.slug || undefined,
     visibility: overrides.visibility || "private",
     hideBranding: overrides.hideBranding || false,
@@ -813,6 +814,7 @@ async function toggleVisibility(id) {
 
     const before = doc.toObject();
     doc.visibility = result.visibility;
+    doc.visibilitySetByOwner = true;
     const saved = await doc.save();
     if (shouldNotifySitePublished(before, saved) && saved.owner) {
       notifySitePublished({ ownerId: saved.owner, siteId: saved._id, publishedAt: new Date() });
@@ -825,6 +827,7 @@ async function toggleVisibility(id) {
 
   const before = doc.toObject();
   doc.visibility = doc.visibility === "public" ? "private" : "public";
+  doc.visibilitySetByOwner = true;
   const saved = await doc.save();
   if (shouldNotifySitePublished(before, saved) && saved.owner) {
     notifySitePublished({ ownerId: saved.owner, siteId: saved._id, publishedAt: new Date() });

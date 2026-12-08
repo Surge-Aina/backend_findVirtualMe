@@ -120,6 +120,8 @@ exports.addUser = async (req, res) => {
       phone: data.userInfo.phone,
       location: data.userInfo.location,
       bio: data.userInfo.bio,
+      businessName: data.userInfo.businessName,
+      tagline: data.userInfo.tagline,
       password: hashedPassword,
       goal: data.goal,
       industry: data.industry,

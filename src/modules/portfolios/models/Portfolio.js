@@ -33,6 +33,7 @@ const portfolioSchema = new Schema(
       trim: true,
     },
     title: { type: String, default: "" },
+    businessName: { type: String, default: "", trim: true },
     template: {
       type: String,
       required: true,
@@ -43,6 +44,8 @@ const portfolioSchema = new Schema(
       enum: ["public", "private"],
       default: "private",
     },
+    /** When true, the owner explicitly chose visibility; first publish must not override private. */
+    visibilitySetByOwner: { type: Boolean, default: false },
     createdBy: {
       type: String,
       enum: ["user", "agent"],
