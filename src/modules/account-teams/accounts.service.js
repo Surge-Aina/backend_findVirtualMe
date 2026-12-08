@@ -52,12 +52,20 @@ function memberDisplayName(user) {
   return user.username || null;
 }
 
+function resolveAccountDisplayName(account, user) {
+  const accountName = String(account?.name || "").trim();
+  if (accountName && accountName !== "Workspace") return accountName || "Workspace";
+  const businessName = String(user?.businessName || "").trim();
+  if (businessName) return businessName;
+  return accountName || "Workspace";
+}
+
 async function listAccountsForUser(user) {
   if (isSuperAdminUser(user)) {
     const accounts = await Account.find({}).sort({ updatedAt: -1 }).lean();
     return accounts.map((a) => ({
       id: a._id,
-      name: a.name,
+      name: resolveAccountDisplayName(a, user),
       role: "super_admin",
       features: { adminShell: isAdminShellEnabledForAccount(a._id, user) },
     }));
@@ -78,7 +86,7 @@ async function listAccountsForUser(user) {
     const account = byId.get(String(m.account));
     return {
       id: m.account,
-      name: account?.name || "Workspace",
+      name: resolveAccountDisplayName(account, user),
       role: m.role,
       features: { adminShell: isAdminShellEnabledForAccount(m.account, user) },
     };
