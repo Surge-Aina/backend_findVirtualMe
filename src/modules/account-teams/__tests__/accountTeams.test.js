@@ -502,7 +502,8 @@ describe("Account teams", () => {
     expect(row.status).toBe("active");
     expect(String(row.user)).toBe(String(joiner._id));
     const reuse = await request(app).post("/api/accounts/invites/accept").send({ token });
-    expect(reuse.status).toBe(400);
+    expect(reuse.status).toBe(200);
+    expect(String(reuse.body.accountId)).toBe(String(account._id));
   });
 
   it("rejects invite tokens for the wrong signed-in user", async () => {

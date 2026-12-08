@@ -53,7 +53,9 @@ describe("accountInvite.service", () => {
     const row = await AccountMembership.findById(membership._id).lean();
     expect(row.status).toBe("active");
 
-    await expect(acceptInviteWithToken(rawToken, user)).rejects.toMatchObject({ status: 400 });
+    const again = await acceptInviteWithToken(rawToken, user);
+    expect(String(again.accountId)).toBe(String(account._id));
+    expect(again.role).toBe("editor");
   });
 
   it("rejects revoked tokens before acceptance", async () => {

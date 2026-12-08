@@ -85,12 +85,26 @@ async function acceptInviteWithToken(rawToken, user) {
     inviteTokenHash: tokenHash,
   });
 
+  if (!membership || membership.inviteRevokedAt) {
+    const err = new Error("Invite is not valid");
+    err.status = 400;
+    throw err;
+  }
+
   if (
-    !membership ||
-    membership.status !== "invited" ||
-    membership.inviteRevokedAt ||
-    membership.inviteTokenUsedAt
+    membership.status === "active" &&
+    membership.user &&
+    String(membership.user) === String(user._id)
   ) {
+    const account = await Account.findById(membership.account).select("name").lean();
+    return {
+      accountId: membership.account,
+      accountName: account?.name || "Workspace",
+      role: membership.role,
+    };
+  }
+
+  if (membership.status !== "invited" || membership.inviteTokenUsedAt) {
     const err = new Error("Invite is not valid");
     err.status = 400;
     throw err;
@@ -107,7 +121,6 @@ async function acceptInviteWithToken(rawToken, user) {
   }
 
   membership.inviteTokenUsedAt = now;
-  membership.inviteTokenHash = null;
   membership.inviteTokenExpiresAt = null;
   membership.user = user._id;
   membership.status = "active";
