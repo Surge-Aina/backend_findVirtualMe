@@ -277,6 +277,9 @@ async function updateDraftPortfolio(portfolioId, updates) {
 
   const sanitized = await buildSanitizedUpdate(portfolioId, updates, published.template);
   await applySanitizedToDraft(draft, sanitized);
+  if (sanitized.visibility !== undefined) {
+    await Portfolio.updateOne({ _id: portfolioId }, { $set: { visibilitySetByOwner: true } });
+  }
   return PortfolioDraft.findOne({ portfolioId });
 }
 

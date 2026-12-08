@@ -689,6 +689,9 @@ async function updatePortfolio(id, updates) {
     (key) => sanitized[key] !== undefined
   );
   const before = touchesProfile ? await Portfolio.findById(id).lean() : null;
+  if (sanitized.visibility !== undefined) {
+    sanitized.visibilitySetByOwner = true;
+  }
   const updated = await Portfolio.findByIdAndUpdate(id, { $set: sanitized }, { new: true });
   if (before && updated) emitProfileChange(before, updated);
   return updated;

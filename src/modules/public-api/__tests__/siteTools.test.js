@@ -108,6 +108,30 @@ describe("site tools (public API + MCP)", () => {
     expect(settings.body.data.slug).toMatch(/^pm-/);
   });
 
+  it("sets visibilitySetByOwner when settings API changes visibility", async () => {
+    process.env.SITE_DRAFTS_ENABLED = "true";
+    const user = await createUser();
+    const key = await createKey({
+      userId: user._id,
+      scopes: ["sites:read", "sites:write"],
+      name: "SettingsVis",
+    });
+    const created = await request(app)
+      .post("/api/public/v1/sites")
+      .set("Authorization", `Bearer ${key.secret}`)
+      .send({ template: "agent", title: "Vis Site" });
+    const siteId = created.body.data.id;
+
+    const settings = await request(app)
+      .patch(`/api/public/v1/sites/${siteId}/settings`)
+      .set("Authorization", `Bearer ${key.secret}`)
+      .send({ settings: { visibility: "private" } });
+    expect(settings.status).toBe(200);
+
+    const row = await Portfolio.findById(siteId).lean();
+    expect(row.visibilitySetByOwner).toBe(true);
+  });
+
   it("registers MCP site tools when enabled", async () => {
     const user = await createUser();
     const key = await createKey({ userId: user._id, scopes: ["sites:read", "sites:write"], name: "MCP" });
