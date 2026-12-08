@@ -4,6 +4,7 @@ const User = require("../../shared/models/User");
 const Portfolio = require("../portfolios/models/Portfolio");
 const { ROLE_RANK } = require("./accountAccess.service");
 const { isSuperAdminUser, logSuperAdminAction } = require("./superAdmin.service");
+const { isAdminShellEnabledForAccount } = require("../../shared/config/adminShell");
 
 function normalizeEmail(email) {
   return String(email || "")
@@ -57,6 +58,7 @@ async function listAccountsForUser(user) {
       id: a._id,
       name: a.name,
       role: "super_admin",
+      features: { adminShell: isAdminShellEnabledForAccount(a._id, user) },
     }));
   }
   const memberships = await AccountMembership.find({
@@ -77,6 +79,7 @@ async function listAccountsForUser(user) {
       id: m.account,
       name: account?.name || "Workspace",
       role: m.role,
+      features: { adminShell: isAdminShellEnabledForAccount(m.account, user) },
     };
   });
 }

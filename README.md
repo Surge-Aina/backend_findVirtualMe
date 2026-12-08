@@ -91,6 +91,7 @@ Optional one-click admin handoff (disabled unless explicitly enabled):
 - `MCP_OAUTH_CODE_TTL_SECONDS` — authorization-code lifetime (default `300`).
 
 - `ACCOUNT_TEAMS_ENABLED` — set to `true` to enable workspace accounts, memberships (`account_admin`, `editor`, `viewer`), `/api/accounts`, and team-scoped portfolio access. When unset or any other value, only legacy single-owner and platform `admin` rules apply. Run `npm run migrate:account-teams` (dry-run by default; pass `--write` to apply) after enabling in an environment — not invoked automatically.
+- `ADMIN_SHELL_ACCOUNT_IDS` — comma-separated workspace account ids allowed to use the business admin shell in the frontend when `VITE_BUSINESS_ADMIN_ENABLED` is off. Empty by default. `GET /api/accounts` includes `features.adminShell` per account; super-admin users always receive `adminShell: true`.
 - `SUPER_ADMIN_EMAIL` — when teams are enabled, email for the shared super-admin login (`POST /api/auth/super-admin/login`). Never commit credentials.
 - `SUPER_ADMIN_PASSWORD_HASH` — bcrypt hash for the super-admin password (generate with bcrypt, store only the hash).
 
