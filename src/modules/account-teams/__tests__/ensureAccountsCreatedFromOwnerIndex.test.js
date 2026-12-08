@@ -40,23 +40,10 @@ describe("ensureAccountsCreatedFromOwnerIndex", () => {
 
   it("no-ops when ACCOUNT_TEAMS_ENABLED is false", async () => {
     process.env.ACCOUNT_TEAMS_ENABLED = "false";
-    const owner = new mongoose.Types.ObjectId();
-    await Account.create({
-      name: "Index probe",
-      createdBy: owner,
-      createdFromOwner: owner,
-    });
-    const existing = await findOwnerIndex();
-    if (existing?.unique) {
-      await Account.collection.dropIndex(existing.name);
-    }
-    const afterDrop = await findOwnerIndex();
-    if (!afterDrop) {
-      await Account.collection.createIndex(
-        { createdFromOwner: 1 },
-        { name: INDEX_NAME }
-      );
-    }
+    await Account.collection.createIndex(
+      { createdFromOwner: 1 },
+      { name: INDEX_NAME }
+    );
     await ensureAccountsCreatedFromOwnerIndex();
     const idx = await findOwnerIndex();
     expect(idx?.unique).not.toBe(true);

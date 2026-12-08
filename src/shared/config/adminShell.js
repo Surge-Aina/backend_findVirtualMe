@@ -1,5 +1,3 @@
-const { isSuperAdminUser } = require("../../modules/account-teams/superAdmin.service");
-
 function parseAdminShellAccountIds(env = process.env) {
   const raw = String(env.ADMIN_SHELL_ACCOUNT_IDS || "");
   return new Set(
@@ -10,8 +8,7 @@ function parseAdminShellAccountIds(env = process.env) {
   );
 }
 
-function isAdminShellEnabledForAccount(accountId, user, env = process.env) {
-  if (isSuperAdminUser(user)) return true;
+function isAdminShellEnabledForAccount(accountId, _user, env = process.env) {
   if (!accountId) return false;
   return parseAdminShellAccountIds(env).has(String(accountId));
 }
