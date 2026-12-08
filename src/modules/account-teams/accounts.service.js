@@ -63,12 +63,30 @@ function resolveAccountDisplayName(account, user) {
 async function listAccountsForUser(user) {
   if (isSuperAdminUser(user)) {
     const accounts = await Account.find({}).sort({ updatedAt: -1 }).lean();
-    return accounts.map((a) => ({
-      id: a._id,
-      name: resolveAccountDisplayName(a, user),
-      role: "super_admin",
-      features: { adminShell: isAdminShellEnabledForAccount(a._id, user) },
-    }));
+    const ownerIds = [
+      ...new Set(
+        accounts
+          .map((a) => a.createdFromOwner || a.createdBy)
+          .filter(Boolean)
+          .map((id) => String(id))
+      ),
+    ];
+    const owners = ownerIds.length
+      ? await User.find({ _id: { $in: ownerIds } })
+          .select("businessName firstName lastName name displayName username")
+          .lean()
+      : [];
+    const ownerById = new Map(owners.map((o) => [String(o._id), o]));
+    return accounts.map((a) => {
+      const ownerId = a.createdFromOwner || a.createdBy;
+      const ownerProfile = ownerId ? ownerById.get(String(ownerId)) : null;
+      return {
+        id: a._id,
+        name: resolveAccountDisplayName(a, ownerProfile),
+        role: "super_admin",
+        features: { adminShell: isAdminShellEnabledForAccount(a._id, user) },
+      };
+    });
   }
   const memberships = await AccountMembership.find({
     user: user._id,

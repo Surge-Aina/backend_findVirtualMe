@@ -378,6 +378,39 @@ describe("Account teams", () => {
     spy.mockRestore();
   });
 
+  it("labels Workspace accounts for super_admin using the account owner profile", async () => {
+    const ownerBusiness = `owner-biz-${nonce()}`;
+    await User.findOneAndUpdate(
+      { _id: OWNER_ID },
+      { $set: { businessName: ownerBusiness } },
+      { upsert: false }
+    );
+    const superBusiness = `super-biz-${nonce()}`;
+    const { buildSuperAdminUser } = require("../superAdmin.service");
+    mockCurrentUser = {
+      ...buildSuperAdminUser(),
+      businessName: superBusiness,
+      email: "super@example.test",
+    };
+    const account = await Account.create({
+      name: "Workspace",
+      createdBy: OWNER_ID,
+      createdFromOwner: OWNER_ID,
+    });
+
+    const res = await request(app).get("/api/accounts");
+    expect(res.status).toBe(200);
+    const row = (res.body.accounts || []).find((a) => String(a.id) === String(account._id));
+    expect(row?.name).toBe(ownerBusiness);
+    expect(row?.name).not.toBe(superBusiness);
+    mockCurrentUser = {
+      _id: OWNER_ID,
+      id: OWNER_ID,
+      role: "customer",
+      email: "owner@example.test",
+    };
+  });
+
   it("links a new portfolio to the owner workspace on dashboard create", async () => {
     const res = await request(app)
       .post("/api/portfolios")
