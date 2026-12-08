@@ -801,7 +801,23 @@ async function reorderSections(portfolioId, orderedIds) {
 
 async function toggleVisibility(id) {
   if (isSiteDraftsEnabled()) {
-    return portfolioDraftService.toggleDraftVisibility(id);
+    const result = await portfolioDraftService.toggleDraftVisibility(id);
+    if (!result) return null;
+
+    // Public access reads the live Portfolio document; visibility is a go-live control,
+    // not draft-only content — keep draft and live in sync without requiring publish.
+    const doc = await Portfolio.findById(id).select(
+      "visibility owner template publishedVersionNumber"
+    );
+    if (!doc) return null;
+
+    const before = doc.toObject();
+    doc.visibility = result.visibility;
+    const saved = await doc.save();
+    if (shouldNotifySitePublished(before, saved) && saved.owner) {
+      notifySitePublished({ ownerId: saved.owner, siteId: saved._id, publishedAt: new Date() });
+    }
+    return { _id: saved._id, visibility: saved.visibility, draft: result.draft };
   }
 
   const doc = await Portfolio.findById(id).select("visibility owner template publishedVersionNumber");
