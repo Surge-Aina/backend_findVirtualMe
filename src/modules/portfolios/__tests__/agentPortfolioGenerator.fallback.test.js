@@ -104,9 +104,70 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(titles.join(" ").toLowerCase()).toMatch(/groom/);
   });
 
+  it("parses salon em-dash service list without leading and or duplicate styling", () => {
+    const prompt = "Website for my downtown hair salon — cuts, color, and styling.";
+    const userContext = buildUserContext({
+      firstName: "Alex",
+      lastName: "Owner",
+      goal: "grow-business",
+      industry: "other",
+    });
+    const draft = buildFallbackDraft(prompt, userContext, {});
+    const services = draft.sections.find((s) => s.type === "services");
+    expect(services.data.items.map((item) => item.title)).toEqual([
+      "Haircuts",
+      "Hair color",
+      "Styling",
+    ]);
+    const hero = draft.sections.find((s) => s.type === "hero");
+    expect(hero.data.description).toBe(
+      "At Alex Owner, we specialize in haircuts, hair color, and styling."
+    );
+  });
+
+  it("parses restaurant with-list services without splitting hyphenated dine-in", () => {
+    const prompt = "Restaurant website with dine-in, takeout, and weekend brunch.";
+    const userContext = buildUserContext({
+      firstName: "Alex",
+      lastName: "Owner",
+      goal: "grow-business",
+      industry: "other",
+    });
+    const draft = buildFallbackDraft(prompt, userContext, {});
+    const services = draft.sections.find((s) => s.type === "services");
+    expect(services.data.items.map((item) => item.title)).toEqual([
+      "Dine-in",
+      "Takeout",
+      "Weekend brunch",
+    ]);
+    const hero = draft.sections.find((s) => s.type === "hero");
+    expect(hero.data.description).toBe(
+      "At Alex Owner, we specialize in dine-in, takeout, and weekend brunch."
+    );
+  });
+
+  it("omits placeholder Your Name from service copy when profile name is missing", () => {
+    const prompt = "Website for my downtown hair salon — cuts, color, and styling.";
+    const userContext = buildUserContext({
+      firstName: "",
+      lastName: "",
+      email: "",
+      goal: "grow-business",
+      industry: "other",
+    });
+    const draft = buildFallbackDraft(prompt, userContext, {});
+    const hero = draft.sections.find((s) => s.type === "hero");
+    expect(hero.data.description).toMatch(
+      /specialize in haircuts, hair color, and styling\.$/
+    );
+    expect(hero.data.description).not.toMatch(/Your Name/i);
+    const services = draft.sections.find((s) => s.type === "services");
+    expect(
+      services.data.items.every((item) => !String(item.description || "").includes("Your Name"))
+    ).toBe(true);
+  });
+
   it.each([
-    ["salon website", "Website for my downtown hair salon — cuts, color, and styling."],
-    ["restaurant website", "Restaurant website with dine-in, takeout, and weekend brunch."],
     [
       "landscaping website",
       "Landscaping company for lawn care, garden maintenance, and seasonal cleanups.",

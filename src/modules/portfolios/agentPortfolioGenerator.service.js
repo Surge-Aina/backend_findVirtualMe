@@ -379,6 +379,12 @@ function toTitleCase(value) {
     .join(" ");
 }
 
+const PLACEHOLDER_OWNER_NAME_RE = /^your name$/i;
+
+function isPlaceholderOwnerName(name) {
+  return PLACEHOLDER_OWNER_NAME_RE.test(cleanString(name));
+}
+
 function buildDisplayName(user = {}) {
   const firstName = cleanString(user.firstName);
   const lastName = cleanString(user.lastName);
@@ -417,7 +423,11 @@ function humanizeIndustry(industry) {
 }
 
 function resolvePublicBusinessName(userContext = {}) {
-  return cleanString(userContext.businessName) || cleanString(userContext.name) || "";
+  const business = cleanString(userContext.businessName);
+  if (business) return business;
+  const name = cleanString(userContext.name);
+  if (name && !isPlaceholderOwnerName(name)) return name;
+  return "";
 }
 
 function buildSummaryTagline(userContext = {}, prompt = "") {
@@ -441,15 +451,12 @@ function buildSummaryTagline(userContext = {}, prompt = "") {
 function buildLocalBusinessHeroDescription(prompt = "", userContext = {}) {
   const biz = resolvePublicBusinessName(userContext) || extractBusinessHintFromPrompt(prompt);
   const offerings = extractServiceOfferingsFromPrompt(prompt);
-  if (biz && offerings.length) {
-    const list =
-      offerings.length === 1
-        ? offerings[0]
-        : `${offerings.slice(0, -1).join(", ")} and ${offerings[offerings.length - 1]}`;
-    return `At ${biz}, we specialize in ${list.toLowerCase()}.`;
+  const proseList = formatOfferingsListForProse(offerings);
+  if (biz && proseList) {
+    return `At ${biz}, we specialize in ${proseList}.`;
   }
-  if (offerings.length) {
-    return `We specialize in ${offerings.join(", ").toLowerCase()}.`;
+  if (proseList) {
+    return `We specialize in ${proseList}.`;
   }
   const industryLabel = inferIndustryLabelFromPrompt(prompt) || humanizeIndustry(userContext.industry);
   if (biz && industryLabel) {
@@ -530,7 +537,9 @@ function extractBusinessHintFromPrompt(prompt) {
 }
 
 function businessHintForMarketingCopy(prompt, userContext = {}) {
-  return resolvePublicBusinessName(userContext) || extractBusinessHintFromPrompt(prompt) || "";
+  const biz = resolvePublicBusinessName(userContext) || extractBusinessHintFromPrompt(prompt) || "";
+  if (isPlaceholderOwnerName(biz)) return "";
+  return biz;
 }
 
 function extractBusinessNameFromPrompt(prompt, userContext = {}) {
@@ -655,7 +664,7 @@ const PROMPT_OFFERING_HINTS = [
   { re: /\bgrooming\b/i, title: "Pet grooming" },
   { re: /\bbaths?\b/i, title: "Pet bathing" },
   { re: /\bmanicure|pedicure|nails?\b/i, title: "Nail services" },
-  { re: /\bdine[- ]in\b/i, title: "Dine-in service" },
+  { re: /\bdine[- ]in\b/i, title: "Dine-in" },
   { re: /\btakeout\b/i, title: "Takeout" },
   { re: /\blawn\s+care\b/i, title: "Lawn care" },
   { re: /\blandscap(e|ing)\b/i, title: "Landscaping design" },
@@ -686,8 +695,12 @@ function dedupeServiceTitles(titles = []) {
   return out.slice(0, 4);
 }
 
+function stripListConnectorPrefix(phrase) {
+  return cleanString(phrase).replace(/^(?:and|or|&)\s+/i, "");
+}
+
 function normalizeListServicePhrase(phrase) {
-  const raw = cleanString(phrase).replace(/[.!?]+$/, "");
+  const raw = stripListConnectorPrefix(cleanString(phrase).replace(/[.!?]+$/, ""));
   if (!raw || raw.length > 48) return "";
   const lower = raw.toLowerCase();
   if (/^cuts?$/.test(lower)) return "Haircuts";
@@ -695,22 +708,63 @@ function normalizeListServicePhrase(phrase) {
   if (/^color(ing)?$/.test(lower)) return "Hair color";
   if (/^highlights?$/.test(lower)) return "Highlights";
   if (/^blowouts?$/.test(lower)) return "Blowouts";
+  if (/^dine[- ]in$/.test(lower)) return "Dine-in";
+  if (/^takeout$/.test(lower)) return "Takeout";
+  if (/^weekend\s+brunch$/.test(lower)) return "Weekend brunch";
+  if (/^sourdough$/.test(lower)) return "Sourdough bread";
+  if (/catering/.test(lower)) return "Event catering";
   const stripped = raw.replace(SERVICE_TITLE_META_RE, " ").replace(/\s+/g, " ").trim();
   if (!stripped) return "";
   return toTitleCase(stripped);
 }
 
-function extractListOfferingsFromPrompt(prompt) {
-  const text = cleanString(prompt);
-  if (!text) return [];
-  const listMatch = text.match(/(?:—|–|:|-)\s*([A-Za-z].+)$/);
-  if (!listMatch?.[1]) return [];
-  const segment = listMatch[1].replace(/\.$/, "");
-  if (!/(,|\band\b)/i.test(segment)) return [];
-  return segment
+function splitPromptServiceListSegment(segment) {
+  return String(segment)
     .split(/\s*,\s*|\s+and\s+/i)
     .map((part) => normalizeListServicePhrase(part))
     .filter(Boolean);
+}
+
+function extractListOfferingsFromPrompt(prompt) {
+  const text = cleanString(prompt);
+  if (!text) return [];
+  const segments = [];
+
+  const emDash = text.match(/\s[—–]\s*([^\n]+?)\.?\s*$/);
+  if (emDash?.[1] && /,|\band\b/i.test(emDash[1])) {
+    segments.push(emDash[1]);
+  }
+  const spacedHyphen = text.match(/\s-\s+([^\n]+?)\.?\s*$/);
+  if (spacedHyphen?.[1] && /,|\band\b/i.test(spacedHyphen[1])) {
+    segments.push(spacedHyphen[1]);
+  }
+  const withList = text.match(/\bwith\s+(.+?)\.?\s*$/i);
+  if (withList?.[1] && /,|\band\b/i.test(withList[1])) {
+    segments.push(withList[1]);
+  }
+  const colonList = text.match(/:\s*([^\n]+?)\.?\s*$/);
+  if (colonList?.[1] && /,|\band\b/i.test(colonList[1])) {
+    segments.push(colonList[1]);
+  }
+
+  const out = [];
+  for (const segment of segments) {
+    for (const item of splitPromptServiceListSegment(segment)) {
+      if (!out.some((x) => normalizeServiceTitleKey(x) === normalizeServiceTitleKey(item))) {
+        out.push(item);
+      }
+    }
+  }
+  return out;
+}
+
+function formatOfferingsListForProse(offerings = []) {
+  const deduped = dedupeServiceTitles(offerings);
+  if (!deduped.length) return "";
+  const lower = deduped.map((item) => item.toLowerCase());
+  if (lower.length === 1) return lower[0];
+  if (lower.length === 2) return `${lower[0]} and ${lower[1]}`;
+  return `${lower.slice(0, -1).join(", ")}, and ${lower[lower.length - 1]}`;
 }
 
 function extractServiceOfferingsFromPrompt(prompt) {
@@ -728,8 +782,9 @@ function extractServiceOfferingsFromPrompt(prompt) {
     }
   };
 
-  for (const part of extractListOfferingsFromPrompt(prompt)) {
-    add(part, { preserveExact: true });
+  const listOfferings = extractListOfferingsFromPrompt(prompt);
+  if (listOfferings.length) {
+    return dedupeServiceTitles(listOfferings);
   }
 
   for (const hint of PROMPT_OFFERING_HINTS) {
