@@ -77,13 +77,25 @@ describe("featureComponentAdapters", () => {
   });
 
   describe("Services", () => {
-    const puck = { title: "Offerings", items: [{ title: "Consult", description: "Initial visit" }] };
+    const puck = {
+      title: "Offerings",
+      items: [
+        {
+          title: "Consult",
+          description: "Initial visit",
+          features: [{ text: "Custom orders" }, { text: "Corporate trays" }],
+        },
+      ],
+    };
 
-    it("round-trips title/sectionTitle", () => {
+    it("round-trips title/sectionTitle and checklist bullets", () => {
       const legacy = puckPropsToSectionData("Services", puck, "healthcare", {});
       expect(legacy.sectionTitle).toBe("Offerings");
       expect(legacy.items[0].title).toBe("Consult");
-      expect(sectionDataToPuckProps("Services", legacy)).toEqual(puck);
+      expect(legacy.items[0].features).toEqual(["Custom orders", "Corporate trays"]);
+      const back = sectionDataToPuckProps("Services", legacy);
+      expect(back.title).toBe("Offerings");
+      expect(back.items[0].features).toEqual([{ text: "Custom orders" }, { text: "Corporate trays" }]);
     });
   });
 

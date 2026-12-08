@@ -148,10 +148,23 @@ const PUCK_COMPONENTS = Object.freeze({
         arrayFields: {
           title: { type: "text", label: "Name" },
           description: { type: "textarea", label: "Description" },
+          features: {
+            type: "array",
+            label: "Checklist bullets",
+            min: 0,
+            max: 24,
+            arrayFields: {
+              text: { type: "text", label: "Bullet" },
+            },
+            defaultItemProps: {
+              text: "",
+            },
+          },
         },
         defaultItemProps: {
           title: "New service",
           description: "",
+          features: [],
         },
       },
     },
