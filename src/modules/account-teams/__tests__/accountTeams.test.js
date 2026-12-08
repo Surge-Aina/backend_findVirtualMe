@@ -162,7 +162,21 @@ describe("Account teams", () => {
     const res = await request(app).get("/api/accounts");
     expect(res.status).toBe(200);
     expect(res.body.accounts.length).toBeGreaterThanOrEqual(1);
-    expect(res.body.accounts[0]).toMatchObject({ role: "account_admin" });
+    expect(res.body.accounts[0]).toMatchObject({
+      role: "account_admin",
+      features: { adminShell: false },
+    });
+  });
+
+  it("exposes features.adminShell for allow-listed workspace accounts", async () => {
+    const { account } = await seedWorkspace();
+    const prev = process.env.ADMIN_SHELL_ACCOUNT_IDS;
+    process.env.ADMIN_SHELL_ACCOUNT_IDS = String(account._id);
+    const res = await request(app).get("/api/accounts");
+    process.env.ADMIN_SHELL_ACCOUNT_IDS = prev;
+    expect(res.status).toBe(200);
+    const row = res.body.accounts.find((a) => String(a.id) === String(account._id));
+    expect(row?.features).toEqual({ adminShell: true });
   });
 
   it("does not include super admin in member list", async () => {
