@@ -96,11 +96,11 @@ async function createMember(orgId, actor, body) {
     throw err;
   }
   await assertOrgPermission(orgId, actor, PERMISSION.MEMBERS_INVITE);
-  const member = await accountsService.addMemberByEmail(orgId, actor, {
+  const created = await accountsService.addMemberByEmail(orgId, actor, {
     email: body.email,
     role: body.role,
   });
-  return formatMember(member);
+  return formatMember(created.member ?? created);
 }
 
 async function updateMember(orgId, actor, memberId, body) {

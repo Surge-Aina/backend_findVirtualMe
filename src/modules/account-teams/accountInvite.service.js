@@ -49,27 +49,28 @@ async function mintInviteForMembership(membershipId) {
   return { rawToken, expiresAt, inviteLink: buildInviteLink(rawToken) };
 }
 
-async function sendInviteEmailIfConfigured({ toEmail, inviteLink, accountName, role }) {
+function sendInviteEmailIfConfigured({ toEmail, inviteLink, accountName, role }) {
   if (!isSmtpConfigured()) {
     return { emailSent: false, emailProvider: null };
   }
-  try {
-    await sendWorkspaceInviteEmail({
-      toEmail,
-      inviteLink,
-      accountName,
-      role,
+  void sendWorkspaceInviteEmail({
+    toEmail,
+    inviteLink,
+    accountName,
+    role,
+  })
+    .then(() => {
+      console.log(JSON.stringify({ event: "workspace_invite_email_sent" }));
+    })
+    .catch((err) => {
+      console.error(
+        JSON.stringify({
+          event: "workspace_invite_email_failed",
+          error: err?.message || "send_failed",
+        })
+      );
     });
-    return { emailSent: true, emailProvider: "smtp" };
-  } catch (err) {
-    console.error(
-      JSON.stringify({
-        event: "workspace_invite_email_failed",
-        error: err?.message || "send_failed",
-      })
-    );
-    return { emailSent: false, emailProvider: "smtp" };
-  }
+  return { emailSent: false, emailProvider: "smtp" };
 }
 
 async function acceptInviteWithToken(rawToken, user) {

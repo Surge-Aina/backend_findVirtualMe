@@ -9,6 +9,11 @@ const sharedAdminRoutes = require("../sharedAdmin.routes");
 const adminRoutes = require("../../admin/admin.routes");
 const { adminApps } = require("../../marketplace/marketplace.routes");
 
+jest.mock("../../../shared/services/emailService", () => ({
+  isSmtpConfigured: jest.fn(() => false),
+  sendWorkspaceInviteEmail: jest.fn().mockResolvedValue({}),
+}));
+
 jest.mock("../../../shared/middleware/auth", () => {
   const jsonwebtoken = require("jsonwebtoken");
   return (req, _res, next) => {
@@ -289,6 +294,24 @@ describe("shared-admin users & roles API", () => {
       .get(`/api/admin/orgs/${account._id}/invites`)
       .set("Authorization", auth);
     expect(invites.status).toBe(403);
+  });
+
+  it("creates invited members when addMemberByEmail returns { member, invite }", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const { account } = await seedOrg(adminId, `admin.invite.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+    const email = `adapter.${nonce()}@example.test`;
+
+    const res = await request(app)
+      .post(`/api/admin/orgs/${account._id}/members`)
+      .set("Authorization", auth)
+      .send({ email, role: "editor" });
+
+    expect(res.status).toBe(201);
+    expect(res.body.id).toBeTruthy();
+    expect(res.body.email).toBe(email);
+    expect(res.body.status).toBe("invited");
+    expect(res.body.role).toBe("editor");
   });
 
   it("rejects super_admin as an assignable role", async () => {
