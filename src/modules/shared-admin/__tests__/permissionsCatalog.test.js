@@ -17,7 +17,10 @@ describe("permissionsCatalog", () => {
         "roles:read",
       ])
     );
-    expect(ALL_ORG_PERMISSIONS).toHaveLength(6);
+    expect(ALL_ORG_PERMISSIONS).toHaveLength(9);
+    expect(ALL_ORG_PERMISSIONS).toEqual(
+      expect.arrayContaining(["org:update", "invites:read", "invites:revoke"])
+    );
   });
 
   it("grants all org permissions to account_admin and read set to editor/viewer", () => {

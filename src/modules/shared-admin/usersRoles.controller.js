@@ -97,6 +97,52 @@ exports.listRoles = async (req, res) => {
   }
 };
 
+exports.updateOrg = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const { name } = req.body || {};
+    if (name === undefined || name === null) {
+      return sendProblem(res, {
+        status: 400,
+        title: "Bad request",
+        detail: "name is required",
+        code: "bad_request",
+      });
+    }
+    const org = await usersRolesService.updateOrg(req.params.orgId, req.user, { name });
+    res.json(org);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+  }
+};
+
+exports.listInvites = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    await usersRolesService.listInvites(req.params.orgId, req.user);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+  }
+};
+
+exports.createInvite = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    await usersRolesService.createInvite(req.params.orgId, req.user);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+  }
+};
+
+exports.revokeInvite = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    await usersRolesService.revokeInvite(req.params.orgId, req.user);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+  }
+};
+
 exports.getMyPermissions = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);

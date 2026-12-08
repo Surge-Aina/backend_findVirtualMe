@@ -27,7 +27,21 @@ function validateMemberIdParam(req, res, next) {
   return next();
 }
 
+function validateInviteIdParam(req, res, next) {
+  const { inviteId } = req.params;
+  if (!mongoose.isValidObjectId(inviteId)) {
+    return sendProblem(res, {
+      status: 400,
+      title: "Bad request",
+      detail: "Invalid inviteId",
+      code: "invalid_invite_id",
+    });
+  }
+  return next();
+}
+
 module.exports = {
   validateOrgIdParam,
   validateMemberIdParam,
+  validateInviteIdParam,
 };

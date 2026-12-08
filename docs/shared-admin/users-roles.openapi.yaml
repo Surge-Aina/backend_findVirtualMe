@@ -33,6 +33,37 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateOrg
+      summary: Update organization (name only)
+      x-permission: org:update
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrganizationRequest"
+      responses:
+        "200":
+          description: Updated organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /orgs/{orgId}/me/permissions:
     get:
       operationId: getMyPermissions
@@ -57,6 +88,93 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /orgs/{orgId}/invites:
+    x-optional: true
+    get:
+      operationId: listInvites
+      summary: List pending invites (optional adapter capability)
+      x-permission: invites:read
+      x-optional: true
+      tags: [Invites]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: Invite page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    post:
+      operationId: createInvite
+      summary: Create a pending invite (optional; prefer POST /members on FVM v0.1)
+      x-permission: members:invite
+      x-optional: true
+      tags: [Invites]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInviteRequest"
+      responses:
+        "201":
+          description: Invite created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invite"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+  /orgs/{orgId}/invites/{inviteId}:
+    x-optional: true
+    delete:
+      operationId: revokeInvite
+      summary: Revoke a pending invite (optional adapter capability)
+      x-permission: invites:revoke
+      x-optional: true
+      tags: [Invites]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/inviteId"
+      responses:
+        "204":
+          description: Revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
   /orgs/{orgId}/members:
     get:
       operationId: listMembers
@@ -219,6 +337,13 @@ components:
       schema:
         type: string
         pattern: "^[a-f0-9]{24}$"
+    inviteId:
+      name: inviteId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[a-f0-9]{24}$"
     cursor:
       name: cursor
       in: query
@@ -301,6 +426,50 @@ components:
       properties:
         role:
           $ref: "#/components/schemas/BuiltinRole"
+    UpdateOrganizationRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+    Invite:
+      type: object
+      required: [id, email, role, status]
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/BuiltinRole"
+        status:
+          type: string
+          enum: [invited]
+        createdAt:
+          type: string
+          format: date-time
+    InviteList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invite"
+        nextCursor:
+          type: string
+          nullable: true
+    CreateInviteRequest:
+      type: object
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/BuiltinRole"
     BuiltinRole:
       type: string
       enum: [account_admin, editor, viewer]
@@ -373,6 +542,12 @@ components:
             $ref: "#/components/schemas/Problem"
     BadRequest:
       description: Bad request
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotImplemented:
+      description: Not implemented on this adapter
       content:
         application/problem+json:
           schema:

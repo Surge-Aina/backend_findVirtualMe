@@ -192,13 +192,77 @@ describe("shared-admin users & roles API", () => {
     expect(adminRes.body.items).toEqual(
       expect.arrayContaining([
         "org:read",
+        "org:update",
         "members:read",
         "members:invite",
         "members:update_role",
         "members:remove",
         "roles:read",
+        "invites:read",
+        "invites:revoke",
       ])
     );
+  });
+
+  it("updates org name for account_admin and returns 501 for invite endpoints", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const { account } = await seedOrg(adminId, `admin.org.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+
+    const patch = await request(app)
+      .patch(`/api/admin/orgs/${account._id}`)
+      .set("Authorization", auth)
+      .send({ name: "Renamed workspace" });
+    expect(patch.status).toBe(200);
+    expect(patch.body.name).toBe("Renamed workspace");
+    expect(patch.body.callerRole).toBe("account_admin");
+
+    const invites = await request(app)
+      .get(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth);
+    expect(invites.status).toBe(501);
+    expect(invites.headers["content-type"]).toMatch(/application\/problem\+json/);
+    expect(invites.body.code).toBe("not_implemented");
+
+    const revoke = await request(app)
+      .delete(`/api/admin/orgs/${account._id}/invites/${new mongoose.Types.ObjectId()}`)
+      .set("Authorization", auth);
+    expect(revoke.status).toBe(501);
+  });
+
+  it("forbids org update and invite read for viewers", async () => {
+    const ownerId = new mongoose.Types.ObjectId();
+    const viewerId = new mongoose.Types.ObjectId();
+    const email = `viewer.org.${nonce()}@example.test`;
+    await User.create({
+      _id: viewerId,
+      username: `viewerorg_${nonce()}`,
+      email,
+      password: "synthetic-password",
+      userKey: `uk_${nonce()}`,
+      practiceId: `pid_${nonce()}`,
+      role: "customer",
+    });
+    const { account } = await seedOrg(ownerId, `owner.org.${nonce()}@example.test`);
+    await AccountMembership.create({
+      account: account._id,
+      user: viewerId,
+      email,
+      role: "viewer",
+      status: "active",
+    });
+    const auth = `Bearer ${tokenFor(viewerId)}`;
+
+    const patch = await request(app)
+      .patch(`/api/admin/orgs/${account._id}`)
+      .set("Authorization", auth)
+      .send({ name: "Nope" });
+    expect(patch.status).toBe(403);
+
+    const invites = await request(app)
+      .get(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth);
+    expect(invites.status).toBe(403);
   });
 
   it("rejects super_admin as an assignable role", async () => {

@@ -25,5 +25,12 @@ describe("users-roles OpenAPI spec", () => {
       "members:remove"
     );
     expect(api.paths["/orgs/{orgId}/roles"].get["x-permission"]).toBe("roles:read");
+    expect(api.paths["/orgs/{orgId}"].patch["x-permission"]).toBe("org:update");
+    expect(api.paths["/orgs/{orgId}/invites"].get["x-permission"]).toBe("invites:read");
+    expect(api.paths["/orgs/{orgId}/invites"].post["x-permission"]).toBe("members:invite");
+    expect(api.paths["/orgs/{orgId}/invites/{inviteId}"].delete["x-permission"]).toBe(
+      "invites:revoke"
+    );
+    expect(api.paths["/orgs/{orgId}/invites"].get["x-optional"]).toBe(true);
   });
 });
