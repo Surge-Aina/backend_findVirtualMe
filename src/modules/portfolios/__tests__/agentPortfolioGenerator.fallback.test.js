@@ -146,6 +146,59 @@ describe("agentPortfolioGenerator fallback draft", () => {
     );
   });
 
+  const emptyOwnerContext = () =>
+    buildUserContext({
+      firstName: "",
+      lastName: "",
+      email: "",
+      goal: "grow-business",
+      industry: "other",
+    });
+
+  function assertPublicTitlesAvoidPlaceholder(draft) {
+    expect(String(draft.title || "")).not.toMatch(/Your Name/i);
+    const hero = draft.sections.find((s) => s.type === "hero");
+    const summary = draft.sections.find((s) => s.type === "summary");
+    expect(String(hero?.data?.title || "")).not.toMatch(/Your Name/i);
+    expect(String(summary?.data?.name || "")).not.toMatch(/Your Name/i);
+  }
+
+  it.each([
+    ["restaurant", "Restaurant website with dine-in, takeout, and weekend brunch.", "Restaurant"],
+    [
+      "bakery",
+      "Bakery website with sourdough, custom birthday cakes, and catering for events.",
+      "Bakery",
+    ],
+    [
+      "landscaping",
+      "Landscaping company for lawn care, garden maintenance, and seasonal cleanups.",
+      "Landscaping",
+    ],
+    ["generic local site", "Local business website", "Business portfolio"],
+  ])(
+    "uses prompt-derived public titles when profile name is missing (%s)",
+    (_label, prompt, expectedTitle) => {
+      const draft = buildFallbackDraft(prompt, emptyOwnerContext(), {});
+      assertPublicTitlesAvoidPlaceholder(draft);
+      expect(draft.title).toBe(expectedTitle);
+      const hero = draft.sections.find((s) => s.type === "hero");
+      const summary = draft.sections.find((s) => s.type === "summary");
+      expect(hero.data.title).toBe(expectedTitle);
+      expect(summary.data.name).toBe(expectedTitle);
+    }
+  );
+
+  it("rejects salon website phrasing as a business name", () => {
+    const prompt =
+      "Salon website for a local hair salon offering haircuts, color and nails";
+    const draft = buildFallbackDraft(prompt, emptyOwnerContext(), {});
+    assertPublicTitlesAvoidPlaceholder(draft);
+    const blob = JSON.stringify(draft);
+    expect(blob).not.toMatch(/For A Local Hair Salon/i);
+    expect(draft.title).toBe("Salon");
+  });
+
   it("omits placeholder Your Name from service copy when profile name is missing", () => {
     const prompt = "Website for my downtown hair salon — cuts, color, and styling.";
     const userContext = buildUserContext({

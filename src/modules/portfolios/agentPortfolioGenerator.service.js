@@ -504,8 +504,11 @@ function stripBusinessNameMetaPhrase(text) {
 function isUnusableExtractedBusinessName(name) {
   const v = cleanString(name);
   if (!v) return true;
+  if (isPlaceholderOwnerName(v)) return true;
   if (v.length > 48) return true;
   if (BUSINESS_NAME_META_PREFIX_RE.test(v) || BUSINESS_NAME_INLINE_META_RE.test(v)) return true;
+  if (/\bfor\s+(?:a|my|our|the)\b/i.test(v)) return true;
+  if (/\bwebsite\b/i.test(v)) return true;
   const wordCount = v.split(/\s+/).filter(Boolean).length;
   if (wordCount > 6) return true;
   if (v.split(/[.!?]/).filter(Boolean).length > 1) return true;
@@ -599,14 +602,33 @@ const GOAL_PORTFOLIO_TITLES = {
   "attract-clients": "Freelance portfolio",
 };
 
-function portfolioTitleFromUserContext(userContext = {}) {
-  const business = resolvePublicBusinessName(userContext);
-  if (business) return business;
+function fallbackPortfolioTitleFromContext(userContext = {}) {
   const goal = cleanString(userContext.goal);
   if (GOAL_PORTFOLIO_TITLES[goal]) return GOAL_PORTFOLIO_TITLES[goal];
   const industryLabel = humanizeIndustry(userContext.industry);
   if (industryLabel) return `${industryLabel} portfolio`;
-  return cleanString(userContext.name) || "Professional portfolio";
+  return "Business portfolio";
+}
+
+function promptDerivedSiteLabel(prompt = "", userContext = {}) {
+  const fromPrompt = extractBusinessNameFromPrompt(prompt, userContext);
+  if (fromPrompt) return fromPrompt;
+  const industryFromPrompt = inferIndustryLabelFromPrompt(prompt);
+  if (industryFromPrompt) return industryFromPrompt;
+  return fallbackPortfolioTitleFromContext(userContext);
+}
+
+function resolveSiteDisplayName(prompt = "", userContext = {}) {
+  const fromProfile = resolvePublicBusinessName(userContext);
+  if (fromProfile) return fromProfile;
+  return promptDerivedSiteLabel(prompt, userContext);
+}
+
+function portfolioTitleFromUserContext(userContext = {}, prompt = "") {
+  const business = resolvePublicBusinessName(userContext);
+  if (business) return business;
+  if (cleanString(prompt)) return promptDerivedSiteLabel(prompt, userContext);
+  return fallbackPortfolioTitleFromContext(userContext);
 }
 
 function meaningfulContactValue(value) {
@@ -1007,8 +1029,14 @@ function scrubHeroData(data = {}, userContext = {}) {
   const businessName = cleanString(userContext.businessName);
   if (businessName) {
     next.title = businessName;
-  } else if (localName && (isPromptLeakText(next.title) || !cleanString(next.title))) {
+  } else if (
+    localName &&
+    !isPlaceholderOwnerName(localName) &&
+    (isPromptLeakText(next.title) || !cleanString(next.title))
+  ) {
     next.title = localName;
+  } else if (isPlaceholderOwnerName(next.title)) {
+    next.title = "";
   }
   return next;
 }
@@ -1060,14 +1088,21 @@ function scrubAgentSections(sections = [], prompt = "", userContext = {}) {
   });
 }
 
-function resolveDraftPublicTitle(sections = [], fallbackTitle = "") {
+function pickPublicSiteTitle(value) {
+  const v = cleanString(value);
+  if (!v || isPlaceholderOwnerName(v)) return "";
+  if (isUnusableExtractedBusinessName(v)) return "";
+  return v;
+}
+
+function resolveDraftPublicTitle(sections = [], fallbackTitle = "", prompt = "", userContext = {}) {
   const summary = sections.find((s) => cleanString(s.type) === "summary");
   const hero = sections.find((s) => cleanString(s.type) === "hero");
   return (
-    cleanString(summary?.data?.name) ||
-    cleanString(hero?.data?.title) ||
-    cleanString(fallbackTitle) ||
-    "Professional portfolio"
+    pickPublicSiteTitle(summary?.data?.name) ||
+    pickPublicSiteTitle(hero?.data?.title) ||
+    pickPublicSiteTitle(fallbackTitle) ||
+    resolveSiteDisplayName(prompt, userContext)
   );
 }
 
@@ -1087,10 +1122,7 @@ function filterSectionsForLocalBusiness(sections = [], prompt = "") {
 }
 
 function applyBusinessBrandingToSections(sections = [], prompt = "", userContext = {}) {
-  const siteName =
-    resolvePublicBusinessName(userContext) ||
-    extractBusinessNameFromPrompt(prompt, userContext) ||
-    cleanString(userContext.name);
+  const siteName = resolveSiteDisplayName(prompt, userContext);
   const tagline = buildSummaryTagline(userContext, prompt);
   return sections.map((section) => {
     if (!isPlainObject(section)) return section;
@@ -1131,7 +1163,7 @@ function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
   let sections = scrubAgentSections(draft.sections || [], prompt, userContext);
   sections = filterSectionsForLocalBusiness(sections, prompt);
   sections = applyBusinessBrandingToSections(sections, prompt, userContext);
-  const siteName = resolvePublicBusinessName(userContext) || resolveDraftPublicTitle(sections, draft.title);
+  const siteName = resolveDraftPublicTitle(sections, draft.title, prompt, userContext);
   return {
     ...draft,
     title: siteName,
@@ -1251,7 +1283,7 @@ function buildUserContext(user = {}, payload = {}) {
 function createSummarySection(prompt, userContext) {
   const email = meaningfulContactValue(userContext.email);
   const phone = meaningfulContactValue(userContext.phone);
-  const siteName = resolvePublicBusinessName(userContext);
+  const siteName = resolveSiteDisplayName(prompt, userContext);
   const tagline = buildSummaryTagline(userContext, prompt);
   return {
     type: "summary",
@@ -1271,10 +1303,7 @@ function createSummarySection(prompt, userContext) {
 
 function createHeroSection(prompt, userContext) {
   const localBusiness = isLocalBusinessPrompt(prompt) || cleanString(userContext.goal) === "grow-business";
-  const siteName =
-    resolvePublicBusinessName(userContext) ||
-    extractBusinessNameFromPrompt(prompt, userContext) ||
-    portfolioTitleFromUserContext(userContext);
+  const siteName = resolveSiteDisplayName(prompt, userContext);
   const tagline = buildSummaryTagline(userContext, prompt);
   const industryLabel = humanizeIndustry(userContext.industry);
   const skillBadge = cleanString(userContext.skills[0]);
@@ -1591,9 +1620,7 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
   return finalizeAgentDraft(
     {
       title:
-        cleanString(payload.title) ||
-        cleanString(userContext.name) ||
-        buildTitleFromPrompt(prompt, userContext.name),
+        cleanString(payload.title) || resolveSiteDisplayName(prompt, userContext),
       themeId: inferThemeId(prompt),
       layoutMode: "stacked",
       socialLinks: userContext.socialLinks,
@@ -1624,8 +1651,7 @@ function normalizeGeneratedDraft(draft, prompt, userContext, payload = {}) {
       title:
         cleanString(draft.title) ||
         cleanString(payload.title) ||
-        cleanString(userContext.name) ||
-        buildTitleFromPrompt(prompt, userContext.name),
+        resolveSiteDisplayName(prompt, userContext),
       themeId: normalizeThemeId(draft.themeId || inferThemeId(prompt)),
       layoutMode: draft.layoutMode === "singleSection" ? "singleSection" : "stacked",
       themeTokens: isPlainObject(draft.themeTokens) ? draft.themeTokens : {},
