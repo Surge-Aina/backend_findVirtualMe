@@ -394,6 +394,213 @@ function buildTitleFromPrompt(prompt, fallbackName) {
   return `${toTitleCase(compact.slice(0, 39))}...`;
 }
 
+const GOAL_PORTFOLIO_TITLES = {
+  "grow-business": "Business portfolio",
+  "find-job": "Professional portfolio",
+  "showcase-work": "Creative portfolio",
+  "attract-clients": "Freelance portfolio",
+};
+
+function portfolioTitleFromUserContext(userContext = {}) {
+  const goal = cleanString(userContext.goal);
+  if (GOAL_PORTFOLIO_TITLES[goal]) return GOAL_PORTFOLIO_TITLES[goal];
+  const industry = cleanString(userContext.industry);
+  if (industry) return `${toTitleCase(industry.replace(/-/g, " "))} portfolio`;
+  return cleanString(userContext.name) || "Professional portfolio";
+}
+
+function meaningfulContactValue(value) {
+  const v = cleanString(value);
+  if (!v) return "";
+  const lower = v.toLowerCase();
+  if (lower === "you@email.com") return "";
+  if (/\+1\s*\(555\)\s*000-0000/.test(v)) return "";
+  return v;
+}
+
+const PROMPT_LEAK_PATTERN =
+  /(prompt-shaped|built from the prompt|inspired by:|aligned with the prompt|highlighted by the prompt|representative example aligned)/i;
+
+function isPromptLeakText(text) {
+  const v = cleanString(text);
+  if (!v) return false;
+  if (PROMPT_LEAK_PATTERN.test(v)) return true;
+  return Boolean(GOAL_PORTFOLIO_TITLES[v]);
+}
+
+function humanizeBadgeText(value) {
+  const v = cleanString(value);
+  if (!v || isPromptLeakText(v)) return "";
+  if (GOAL_PORTFOLIO_TITLES[v]) return "";
+  if (/^[a-z0-9]+(-[a-z0-9]+)+$/.test(v)) {
+    return toTitleCase(v.replace(/-/g, " "));
+  }
+  return v;
+}
+
+function inferLocalBusinessServiceItems(prompt) {
+  const lower = cleanString(prompt).toLowerCase();
+  if (/(bakery|bread|pastry|crumb|cake|bake)/.test(lower)) {
+    return [
+      {
+        title: "Fresh baked goods",
+        description: "Daily breads, pastries, and seasonal specialties made in-house.",
+        features: ["Custom orders", "Pickup", "Gift boxes"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+      {
+        title: "Catering & events",
+        description: "Dessert trays and celebration cakes for meetings and gatherings.",
+        features: ["Corporate trays", "Parties", "Holiday menus"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+    ];
+  }
+  if (/(handyman|repair|plumber|hvac|electric)/.test(lower)) {
+    return [
+      {
+        title: "Residential repairs",
+        description: "Reliable fixes for everyday home maintenance needs.",
+        features: ["Diagnostics", "Quality parts", "Clear estimates"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+      {
+        title: "Scheduled service",
+        description: "Planned visits for seasonal upkeep and small projects.",
+        features: ["Flexible timing", "Follow-up support"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+    ];
+  }
+  return [
+    {
+      title: "Core services",
+      description: "Dependable work tailored to customers in your area.",
+      features: ["Friendly service", "Transparent pricing"],
+      price: "",
+      duration: "",
+      icon: "",
+    },
+    {
+      title: "Special requests",
+      description: "Custom jobs and add-ons—describe what you need when you reach out.",
+      features: ["Consultation", "Flexible scope"],
+      price: "",
+      duration: "",
+      icon: "",
+    },
+  ];
+}
+
+function scrubStringField(value) {
+  const v = cleanString(value);
+  if (!v || isPromptLeakText(v)) return "";
+  return v;
+}
+
+function scrubHeroData(data = {}, userContext = {}) {
+  const localName = cleanString(userContext.name);
+  const next = { ...data };
+  if (scrubStringField(next.subtitle) === "" && GOAL_PORTFOLIO_TITLES[cleanString(userContext.goal)]) {
+    next.subtitle = "";
+  }
+  next.subtitle = scrubStringField(next.subtitle);
+  next.description = scrubStringField(next.description) || cleanString(userContext.bio) || next.description;
+  if (isPromptLeakText(next.description)) {
+    next.description = "Welcome — explore services and ways to get in touch.";
+  }
+  next.phoneNumber = meaningfulContactValue(next.phoneNumber || next.phone);
+  next.badge1Text = humanizeBadgeText(next.badge1Text);
+  next.badge2Text = humanizeBadgeText(next.badge2Text);
+  next.badge3Text = humanizeBadgeText(next.badge3Text);
+  if (localName && isPromptLeakText(next.title)) {
+    next.title = localName;
+  }
+  return next;
+}
+
+function scrubServicesData(data = {}, prompt = "") {
+  const next = { ...data };
+  if (isPromptLeakText(next.sectionIntro)) {
+    next.sectionIntro = isLocalBusinessPrompt(prompt) ? "" : "";
+  }
+  const items = Array.isArray(next.items) ? next.items : [];
+  next.items = items
+    .filter((item) => {
+      const title = cleanString(item?.title).toLowerCase();
+      if (title === "core service" || title === "strategy support") return false;
+      if (isPromptLeakText(item?.description)) return false;
+      return true;
+    })
+    .map((item) => ({
+      ...item,
+      title: scrubStringField(item?.title) || item?.title,
+      description: scrubStringField(item?.description),
+    }))
+    .filter((item) => cleanString(item.title));
+  return next;
+}
+
+function scrubAgentSections(sections = [], prompt = "", userContext = {}) {
+  return sections.map((section) => {
+    if (!isPlainObject(section)) return section;
+    const type = cleanString(section.type);
+    let data = isPlainObject(section.data) ? { ...section.data } : {};
+    if (type === "hero") {
+      data = scrubHeroData(data, userContext);
+    } else if (type === "services") {
+      data = scrubServicesData(data, prompt);
+      if (isLocalBusinessPrompt(prompt) && (!Array.isArray(data.items) || data.items.length === 0)) {
+        data.items = inferLocalBusinessServiceItems(prompt);
+      }
+    } else if (type === "summary") {
+      data.email = meaningfulContactValue(data.email);
+      data.phone = meaningfulContactValue(data.phone);
+      data.location = meaningfulContactValue(data.location);
+    } else if (type === "contact") {
+      data.email = meaningfulContactValue(data.email);
+      data.phone = meaningfulContactValue(data.phone);
+      data.location = meaningfulContactValue(data.location);
+    }
+    return { ...section, data };
+  });
+}
+
+function resolveDraftPublicTitle(sections = [], fallbackTitle = "") {
+  const summary = sections.find((s) => cleanString(s.type) === "summary");
+  const hero = sections.find((s) => cleanString(s.type) === "hero");
+  return (
+    cleanString(summary?.data?.name) ||
+    cleanString(hero?.data?.title) ||
+    cleanString(fallbackTitle) ||
+    "Professional portfolio"
+  );
+}
+
+function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
+  const sections = scrubAgentSections(draft.sections || [], prompt, userContext);
+  return {
+    ...draft,
+    title: resolveDraftPublicTitle(sections, draft.title),
+    sections,
+  };
+}
+
+function isLocalBusinessPrompt(prompt) {
+  const lower = cleanString(prompt).toLowerCase();
+  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|restaurant|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|pet groom)/.test(
+    lower
+  );
+}
+
 function normalizeThemeId(themeId) {
   const cleaned = cleanString(themeId).toLowerCase();
   return ALLOWED_THEMES.includes(cleaned) ? cleaned : DEFAULT_THEME;
@@ -492,22 +699,30 @@ function buildUserContext(user = {}) {
   };
 }
 
-function createSummarySection(prompt, userContext) {
+function createSummarySection(_prompt, userContext) {
+  const email = meaningfulContactValue(userContext.email);
+  const phone = meaningfulContactValue(userContext.phone);
+  const skillsLine =
+    userContext.skills.length > 0
+      ? userContext.skills.slice(0, 3).join(", ")
+      : "";
   return {
     type: "summary",
     data: {
       name: userContext.name,
-      title: userContext.goal || "Custom portfolio",
+      title: portfolioTitleFromUserContext(userContext),
       bio:
         userContext.bio ||
-        `Built from the prompt: "${cleanString(prompt).slice(0, 160)}"${cleanString(prompt).length > 160 ? "..." : ""}`,
+        (skillsLine
+          ? `Professional presence highlighting ${skillsLine}.`
+          : `Professional presence for ${userContext.name || "you"}.`),
       summary:
-        userContext.industry || userContext.skills.length
-          ? `${userContext.industry || "Professional"} portfolio highlighting ${userContext.skills.slice(0, 3).join(", ") || "selected strengths"}.`
-          : "A custom portfolio assembled from reusable blocks and tailored to the requested direction.",
-      email: userContext.email,
-      phone: userContext.phone,
-      location: userContext.location,
+        userContext.industry || skillsLine
+          ? `${userContext.industry || "Professional"} portfolio${skillsLine ? ` highlighting ${skillsLine}` : ""}.`
+          : "A tailored portfolio ready for your real content.",
+      email,
+      phone,
+      location: meaningfulContactValue(userContext.location),
       profileImage: "",
       resumeUrl: "",
     },
@@ -515,21 +730,25 @@ function createSummarySection(prompt, userContext) {
 }
 
 function createHeroSection(prompt, userContext) {
+  const localBusiness = isLocalBusinessPrompt(prompt);
+  const displayName = cleanString(userContext.name) || portfolioTitleFromUserContext(userContext);
   return {
     type: "hero",
     data: {
-      title: buildTitleFromPrompt(prompt, userContext.name),
-      subtitle: userContext.goal || userContext.industry || "Custom portfolio",
+      title: localBusiness ? displayName : portfolioTitleFromUserContext(userContext),
+      subtitle: localBusiness ? "" : portfolioTitleFromUserContext(userContext),
       description:
         userContext.bio ||
-        "A prompt-shaped portfolio designed to communicate value, credibility, and the next best action.",
+        (localBusiness
+          ? "Welcome — explore our services and get in touch."
+          : "Welcome — explore services, credentials, and ways to get in touch."),
       ctaText: "Get in touch",
-      secondaryButtonText: "Explore work",
-      phoneNumber: userContext.phone,
+      secondaryButtonText: localBusiness ? "View services" : "Explore work",
+      phoneNumber: meaningfulContactValue(userContext.phone),
       imageUrl: "",
-      badge1Text: userContext.experienceLevel || "",
-      badge2Text: userContext.industry || "",
-      badge3Text: userContext.skills[0] || "",
+      badge1Text: humanizeBadgeText(userContext.experienceLevel),
+      badge2Text: humanizeBadgeText(userContext.industry),
+      badge3Text: humanizeBadgeText(userContext.skills[0]),
     },
   };
 }
@@ -554,23 +773,34 @@ function createProjectsSection(prompt) {
 }
 
 function createServicesSection(prompt) {
+  const localBusiness = isLocalBusinessPrompt(prompt);
+  if (localBusiness) {
+    return {
+      type: "services",
+      data: {
+        sectionTitle: "Services",
+        sectionIntro: "",
+        items: inferLocalBusinessServiceItems(prompt),
+      },
+    };
+  }
   return {
     type: "services",
     data: {
       sectionTitle: "What I Offer",
-      sectionIntro: `A service mix inspired by: "${cleanString(prompt).slice(0, 110)}"${cleanString(prompt).length > 110 ? "..." : ""}`,
+      sectionIntro: "",
       items: [
         {
-          title: "Core service",
-          description: "Primary offer or capability highlighted by the prompt.",
-          features: ["Scoping", "Delivery", "Clear outcomes"],
+          title: "Consulting",
+          description: "Hands-on support scoped to your goals and timeline.",
+          features: ["Discovery", "Delivery", "Clear outcomes"],
           price: "",
           duration: "",
           icon: "",
         },
         {
-          title: "Strategy support",
-          description: "Optional advisory, planning, or refinement support.",
+          title: "Advisory",
+          description: "Planning and recommendations to move work forward.",
           features: ["Recommendations", "Roadmap", "Next steps"],
           price: "",
           duration: "",
@@ -705,9 +935,9 @@ function createContactSection(userContext) {
     data: {
       title: "Let's connect",
       subtitle: "Start a conversation about this portfolio direction.",
-      email: userContext.email,
-      phone: userContext.phone,
-      location: userContext.location,
+      email: meaningfulContactValue(userContext.email),
+      phone: meaningfulContactValue(userContext.phone),
+      location: meaningfulContactValue(userContext.location),
       website: userContext.socialLinks.website || "",
       hours: "",
       note: "",
@@ -770,7 +1000,9 @@ function createTableSection() {
 
 function buildFallbackDraft(prompt, userContext, payload = {}) {
   const lower = cleanString(prompt).toLowerCase();
+  const localBusiness = isLocalBusinessPrompt(prompt);
   const looksLikeService =
+    localBusiness ||
     /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business)/.test(lower);
   const looksLikeData =
     /(data|dashboard|analytics|machine learning|ml|ai|insight|experiment|model)/.test(lower);
@@ -797,26 +1029,33 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
   if (wantsFaq) sections.push(createFaqSection());
   if (wantsClientProof) sections.push(createClientLogosSection());
   if (wantsTeam) sections.push(createTeamSection());
-  if (looksLikeData) {
+  if (looksLikeData && !localBusiness) {
     sections.push(createChartSection());
     sections.push(createTableSection());
   }
-  if (looksLikeNarrative) sections.push(createCaseStudySection());
+  if (looksLikeNarrative && !localBusiness) sections.push(createCaseStudySection());
   if (wantsCredentials) sections.push(createCertificationsSection());
   if (wantsLanguages) sections.push(createLanguagesSection());
-  if (wantsVideo) sections.push(createVideoEmbedSection());
+  if (wantsVideo && !localBusiness) sections.push(createVideoEmbedSection());
 
-  sections.push(createProjectsSection(prompt));
+  if (!localBusiness) sections.push(createProjectsSection(prompt));
   if (!looksLikeService && userContext.skills.length) sections.push(createSkillsSection(userContext));
   sections.push(createContactSection(userContext));
 
-  return {
-    title: cleanString(payload.title) || buildTitleFromPrompt(prompt, userContext.name),
-    themeId: inferThemeId(prompt),
-    layoutMode: "stacked",
-    socialLinks: userContext.socialLinks,
-    sections: sections.slice(0, 10),
-  };
+  return finalizeAgentDraft(
+    {
+      title:
+        cleanString(payload.title) ||
+        cleanString(userContext.name) ||
+        buildTitleFromPrompt(prompt, userContext.name),
+      themeId: inferThemeId(prompt),
+      layoutMode: "stacked",
+      socialLinks: userContext.socialLinks,
+      sections: sections.slice(0, 10),
+    },
+    prompt,
+    userContext
+  );
 }
 
 function normalizeGeneratedDraft(draft, prompt, userContext, payload = {}) {
@@ -834,17 +1073,25 @@ function normalizeGeneratedDraft(draft, prompt, userContext, payload = {}) {
         }))
     : [];
 
-  return {
-    title: cleanString(draft.title) || cleanString(payload.title) || buildTitleFromPrompt(prompt, userContext.name),
-    themeId: normalizeThemeId(draft.themeId || inferThemeId(prompt)),
-    layoutMode: draft.layoutMode === "singleSection" ? "singleSection" : "stacked",
-    themeTokens: isPlainObject(draft.themeTokens) ? draft.themeTokens : {},
-    socialLinks: isPlainObject(draft.socialLinks)
-      ? draft.socialLinks
-      : userContext.socialLinks,
-    unsupportedNeed: cleanString(draft.unsupportedNeed),
-    sections: sections.length ? sections : buildFallbackDraft(prompt, userContext, payload).sections,
-  };
+  return finalizeAgentDraft(
+    {
+      title:
+        cleanString(draft.title) ||
+        cleanString(payload.title) ||
+        cleanString(userContext.name) ||
+        buildTitleFromPrompt(prompt, userContext.name),
+      themeId: normalizeThemeId(draft.themeId || inferThemeId(prompt)),
+      layoutMode: draft.layoutMode === "singleSection" ? "singleSection" : "stacked",
+      themeTokens: isPlainObject(draft.themeTokens) ? draft.themeTokens : {},
+      socialLinks: isPlainObject(draft.socialLinks)
+        ? draft.socialLinks
+        : userContext.socialLinks,
+      unsupportedNeed: cleanString(draft.unsupportedNeed),
+      sections: sections.length ? sections : buildFallbackDraft(prompt, userContext, payload).sections,
+    },
+    prompt,
+    userContext
+  );
 }
 
 function normalizeEditableSections(sections, fallbackSections = []) {
@@ -1310,4 +1557,6 @@ module.exports = {
   OPENAI_MODEL,
   generateAgentPortfolioFromPrompt,
   proposeAgentPortfolioEdit,
+  buildFallbackDraft,
+  buildUserContext,
 };
