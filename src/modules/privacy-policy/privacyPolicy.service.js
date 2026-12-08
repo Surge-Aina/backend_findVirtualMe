@@ -74,5 +74,59 @@ exports.privacyPolicyService = {
   async remove(id, ownerId) {
     return PrivacyPolicy.findOneAndDelete({ _id: id, ownerId });
   },
+
+  async upsertForPortfolio(portfolioRef, data, ownerId) {
+    const ref = normalizePortfolioRefs([portfolioRef])[0];
+    if (!ref) throw new Error("Invalid portfolio reference");
+
+    let existing = await PrivacyPolicy.findOne({
+      "portfolios.id": ref.id,
+      "portfolios.type": ref.type,
+    });
+
+    if (existing) {
+      if (existing.ownerId.toString() !== ownerId.toString()) {
+        const err = new Error("Forbidden");
+        err.status = 403;
+        throw err;
+      }
+      existing.name = data.name || existing.name;
+      existing.privacyPolicyText = data.privacyPolicyText;
+      return existing.save();
+    }
+
+    const doc = new PrivacyPolicy({
+      ownerId,
+      name: data.name || "Privacy Policy",
+      privacyPolicyText: data.privacyPolicyText,
+      portfolios: [ref],
+    });
+    const saved = await doc.save();
+    await detachPortfoliosFromOtherPolicies(ownerId, saved._id, saved.portfolios);
+    return saved;
+  },
+
+  async clearForPortfolio(portfolioRef, ownerId) {
+    const ref = normalizePortfolioRefs([portfolioRef])[0];
+    if (!ref) return { cleared: false };
+
+    const existing = await PrivacyPolicy.findOne({
+      ownerId,
+      "portfolios.id": ref.id,
+      "portfolios.type": ref.type,
+    });
+    if (!existing) return { cleared: false };
+
+    if ((existing.portfolios || []).length <= 1) {
+      await PrivacyPolicy.findOneAndDelete({ _id: existing._id, ownerId });
+      return { cleared: true };
+    }
+
+    await PrivacyPolicy.updateOne(
+      { _id: existing._id, ownerId },
+      { $pull: { portfolios: { id: ref.id, type: ref.type } } },
+    );
+    return { cleared: true };
+  },
 };
 
