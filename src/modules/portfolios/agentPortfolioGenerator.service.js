@@ -4,7 +4,9 @@ const OpenAI = require("openai");
 const { getBlockTypesForTemplate } = require("./models/blockTypes");
 const {
   dedupeServiceTitles,
+  extractPromptBusinessName,
   extractServiceOfferingsFromPrompt,
+  industryDefaultOfferingTitles,
   runOfferingExtractionPipeline,
 } = require("./promptOfferingPipeline");
 const {
@@ -443,6 +445,8 @@ function buildSpecialtyTaglineFromPrompt(prompt = "", userContext = {}) {
     if (slice.length === 2) return `${slice[0]} and ${slice[1]}`;
     return `${slice.slice(0, -1).join(", ")}, and ${slice[slice.length - 1]}`;
   }
+  const industryLabel = inferIndustryLabelFromPrompt(prompt);
+  if (industryLabel && isLocalBusinessPrompt(prompt)) return industryLabel;
   const skills = (userContext.skills || []).filter(Boolean).slice(0, 3);
   if (skills.length) {
     return `Specializing in ${skills.join(", ")}.`;
@@ -466,9 +470,21 @@ function buildSummaryTagline(userContext = {}, prompt = "") {
   return "";
 }
 
+function marketingOfferingsFromPrompt(prompt = "") {
+  const pipelineOfferings = runOfferingExtractionPipeline(prompt);
+  if (pipelineOfferings.length) return pipelineOfferings;
+  if (isLocalBusinessPrompt(prompt)) {
+    return industryDefaultOfferingTitles(prompt);
+  }
+  return [];
+}
+
 function buildLocalBusinessHeroDescription(prompt = "", userContext = {}) {
-  const biz = resolvePublicBusinessName(userContext) || extractBusinessHintFromPrompt(prompt);
-  const offerings = runOfferingExtractionPipeline(prompt);
+  const biz =
+    resolvePublicBusinessName(userContext) ||
+    extractPromptBusinessName(prompt) ||
+    extractBusinessHintFromPrompt(prompt);
+  const offerings = marketingOfferingsFromPrompt(prompt);
   const proseList = formatOfferingsListForProse(offerings);
   if (biz && proseList) {
     return `At ${biz}, we specialize in ${proseList}.`;
@@ -479,6 +495,9 @@ function buildLocalBusinessHeroDescription(prompt = "", userContext = {}) {
   const industryLabel = inferIndustryLabelFromPrompt(prompt) || humanizeIndustry(userContext.industry);
   if (biz && industryLabel) {
     return `${biz} is your local ${industryLabel.toLowerCase()}—reach out for hours, services, and custom requests.`;
+  }
+  if (industryLabel) {
+    return `Your local ${industryLabel.toLowerCase()}—browse services and get in touch.`;
   }
   if (biz) return `${biz} serves the neighborhood with friendly, reliable service.`;
   return "Welcome — explore our services and ways to get in touch.";
@@ -542,13 +561,18 @@ function normalizeExtractedBusinessName(candidate) {
 function extractBusinessHintFromPrompt(prompt) {
   const text = cleanString(prompt);
   if (!text) return "";
+  const fromPipelineName = extractPromptBusinessName(prompt);
+  if (fromPipelineName) {
+    const normalized = normalizeExtractedBusinessName(fromPipelineName);
+    if (normalized) return normalized;
+  }
   const named = text.match(/\b(?:called|named)\s+["«]?([^"».]+?)["»]?(?:\.|,|$)/i);
   if (named?.[1]) {
     const fromNamed = normalizeExtractedBusinessName(named[1]);
     if (fromNamed) return fromNamed;
   }
   const typedEnding = text.match(
-    /\b(?:for\s+)?(?:my\s+|our\s+|a\s+local\s+|local\s+)?([A-Za-z][A-Za-z0-9'&\s-]{0,34}\s+(?:bakery|bakeshop|cafe|café|restaurant|salon|studio|grooming(?:\s+studio)?))\b/i
+    /\b(?:for\s+)?(?:my\s+|our\s+|a\s+local\s+|local\s+)?([A-Za-z][A-Za-z0-9'&\s-]{0,34}\s+(?:bakery|bakeshop|cafe|café|coffee\s+shop|restaurant|salon|studio|grooming(?:\s+studio)?))\b/i
   );
   if (typedEnding?.[1]) {
     const fromType = normalizeExtractedBusinessName(typedEnding[1]);
@@ -572,7 +596,19 @@ function extractBusinessNameFromPrompt(prompt, userContext = {}) {
 function parseHoursFromPrompt(prompt) {
   const text = cleanString(prompt);
   if (!text) return null;
-  if (!/(hours|open\s+|am|pm|mon|tue|wed|thu|fri|sat|sun)/i.test(text)) return null;
+  if (!/(hours|open\s+|am|pm|mon|tue|wed|thu|fri|sat|sun|daily|every\s+day)/i.test(text)) {
+    return null;
+  }
+  const dailyHours = text.match(
+    /\bopen\s+daily\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s*-\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm))/i
+  );
+  if (dailyHours) {
+    return {
+      sectionTitle: "Business hours",
+      weekdaysLabel: "Daily",
+      weekdays: `${dailyHours[1].trim()} – ${dailyHours[2].trim()}`,
+    };
+  }
   const rangeMatch = text.match(
     /open\s+([A-Za-z][A-Za-z–\-,\s]+?)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[–-]\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i
   );
@@ -580,9 +616,10 @@ function parseHoursFromPrompt(prompt) {
     const days = rangeMatch[1].trim().replace(/\s+/g, " ");
     const open = rangeMatch[2].trim();
     const close = rangeMatch[3].trim();
+    const weekdaysLabel = /^(daily|every\s+day)$/i.test(days) ? "Daily" : days;
     return {
       sectionTitle: "Business hours",
-      weekdaysLabel: days,
+      weekdaysLabel,
       weekdays: `${open} – ${close}`,
     };
   }
@@ -682,11 +719,21 @@ function meaningfulContactValue(value) {
 const PROMPT_LEAK_PATTERN =
   /(prompt-shaped|built from the prompt|inspired by:|aligned with the prompt|highlighted by the prompt|representative example aligned)/i;
 
-function isPromptLeakText(text) {
+function isPromptLeakText(text, prompt = "") {
   const v = cleanString(text);
   if (!v) return false;
   if (PROMPT_LEAK_PATTERN.test(v)) return true;
-  return Boolean(GOAL_PORTFOLIO_TITLES[v]);
+  if (GOAL_PORTFOLIO_TITLES[v]) return true;
+  const promptText = cleanString(prompt);
+  if (promptText && v.length > 48 && promptText.toLowerCase().includes(v.toLowerCase())) {
+    return true;
+  }
+  if (promptText) {
+    const vKey = v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const pKey = promptText.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (vKey.length > 24 && pKey.includes(vKey)) return true;
+  }
+  return false;
 }
 
 function humanizeBadgeText(value) {
@@ -729,6 +776,12 @@ function inferIndustryLabelFromPrompt(prompt) {
   if (/(landscap|lawn|garden|yard\s+care)/.test(lower)) return "Landscaping";
   if (/(bakery|bread|pastry|cake|bake)/.test(lower)) return "Bakery";
   if (/(dog\s+groom|pet\s+groom|grooming\s+studio|pet\s+care)/.test(lower)) return "Pet grooming";
+  if (/(wedding\s+photographer|wedding\s+photograph|photographer|photograph)/.test(lower)) return "Photography";
+  if (/(personal\s+trainer|fitness)/.test(lower)) return "Personal training";
+  if (/(physio|physiotherapy)/.test(lower)) return "Physiotherapy";
+  if (/(coffee\s+shop|coffee\s+house)/.test(lower)) return "Coffee shop";
+  if (/(florist|bouquet)/.test(lower)) return "Florist";
+  if (/(tutor|tutoring)/.test(lower)) return "Tutoring";
   return "";
 }
 
@@ -1112,8 +1165,8 @@ function applyBusinessBrandingToSections(sections = [], prompt = "", userContext
     const data = isPlainObject(section.data) ? { ...section.data } : {};
     if (type === "summary" && siteName) {
       data.name = siteName;
-      if (tagline) data.title = tagline;
-      if (!cleanString(data.bio) || isPromptLeakText(data.bio)) {
+      if (tagline && !isPromptLeakText(tagline, prompt)) data.title = tagline;
+      if (!cleanString(data.bio) || isPromptLeakText(data.bio, prompt)) {
         data.bio = buildSummaryBlurb(userContext, prompt);
       }
       if (!cleanString(data.summary) || /portfolio highlighting/i.test(String(data.summary))) {
@@ -1156,7 +1209,7 @@ function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
 
 function isLocalBusinessPrompt(prompt) {
   const lower = cleanString(prompt).toLowerCase();
-  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|café|restaurant|bistro|diner|eatery|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|car detail|detailing|ceramic coating|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|event catering|catering for|florist|bouquet|wedding flowers|plant delivery|tutor|tutoring)/.test(
+  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|café|coffee shop|restaurant|bistro|diner|eatery|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|car detail|detailing|ceramic coating|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|event catering|catering for|florist|bouquet|wedding flowers|plant delivery|tutor|tutoring|personal trainer|\bfitness\b|physio|physiotherapy|wedding photograph|photographer)/.test(
     lower
   );
 }
@@ -1559,7 +1612,7 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
   const localBusiness = isLocalBusinessPrompt(prompt);
   const looksLikeService =
     localBusiness ||
-    /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business|florist|tutor|tutoring|cleaning|detailing)/.test(
+    /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business|florist|tutor|tutoring|cleaning|detailing|trainer|physio|photographer|coffee)/.test(
       lower
     );
   const looksLikeData =

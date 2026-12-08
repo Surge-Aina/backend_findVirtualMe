@@ -34,6 +34,14 @@ function heroCopy(draft) {
     .join(" ");
 }
 
+function heroOfferingCopy(draft) {
+  const hero = draft.sections.find((entry) => entry.type === "hero");
+  const summary = draft.sections.find((entry) => entry.type === "summary");
+  return [hero?.data?.description, hero?.data?.subtitle, summary?.data?.title, summary?.data?.bio]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function hoursData(draft) {
   return draft.sections.find((entry) => entry.type === "hours")?.data || null;
 }
@@ -43,23 +51,46 @@ const SCHEDULE_LOCATION_RE =
 
 const OFFERING_LEAK_RE = /\b(website|called|named|create|company|portfolio|offering)\b/i;
 
+function summaryAndTitleCopy(draft) {
+  const summary = draft.sections.find((entry) => entry.type === "summary");
+  return [
+    draft.title,
+    summary?.data?.title,
+    summary?.data?.bio,
+    summary?.data?.name,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function assertNoOfferingLeak(draft, fixture) {
   const blobs = [
+    draft.title,
     ...serviceTitles(draft),
     heroCopy(draft),
+    summaryAndTitleCopy(draft),
   ].map((value) => String(value).toLowerCase());
+
+  const offeringCopy = [...serviceTitles(draft), heroOfferingCopy(draft)]
+    .map((value) => String(value).toLowerCase())
+    .join(" ");
 
   for (const blob of blobs) {
     expect(blob).not.toMatch(OFFERING_LEAK_RE);
-    if (fixture.businessName) {
-      expect(blob).not.toContain(String(fixture.businessName).toLowerCase());
-    }
     if (fixture.descriptorPhrase) {
       expect(blob).not.toContain(String(fixture.descriptorPhrase).toLowerCase());
     }
     if (fixture.localIndustryLabel) {
       expect(blob).not.toMatch(
         new RegExp(`local\\s+${fixture.localIndustryLabel}`, "i")
+      );
+    }
+  }
+
+  if (fixture.businessName) {
+    for (const title of serviceTitles(draft)) {
+      expect(String(title).toLowerCase()).not.toContain(
+        String(fixture.businessName).toLowerCase()
       );
     }
   }
@@ -204,6 +235,43 @@ const FIXTURES = [
     industry: "education",
     expectedServices: ["Math tutoring", "Science tutoring"],
   },
+  {
+    name: "personal trainer with location and offering list",
+    prompt:
+      "Personal trainer in Cardiff offering 1:1 sessions, group classes and nutrition plans",
+    industry: "health-fitness",
+    expectedServices: ["1:1 sessions", "Group classes", "Nutrition plans"],
+    descriptorPhrase: "personal trainer",
+    localIndustryLabel: "cardiff",
+  },
+  {
+    name: "coffee shop called name em dash menu",
+    prompt:
+      "Website for my coffee shop called Bean There — espresso, pastries, Wi-Fi, open daily 7am-5pm",
+    industry: "restaurant-cafe",
+    userContext: { businessName: "Bean There" },
+    expectedServices: ["Espresso", "Pastries"],
+    businessName: "Bean There",
+    expectedSiteName: "Bean There",
+    descriptorPhrase: "coffee shop",
+    hours: { weekdaysLabel: "Daily", weekdays: "7am – 5pm" },
+  },
+  {
+    name: "wedding photographer industry only",
+    prompt: "Wedding photographer",
+    industry: "design",
+    expectedServices: ["Wedding photography", "Engagement shoots", "Photo albums"],
+    useDefaults: true,
+    descriptorPhrase: "wedding photographer",
+    expectedSummaryTitle: "Photography",
+  },
+  {
+    name: "physiotherapy clinic for injury list",
+    prompt: "Physiotherapy clinic for sports injuries and back pain",
+    industry: "health-fitness",
+    expectedServices: ["Sports injuries", "Back pain"],
+    descriptorPhrase: "physiotherapy clinic",
+  },
 ];
 
 describe("prompt offering extraction fixtures", () => {
@@ -215,8 +283,18 @@ describe("prompt offering extraction fixtures", () => {
         expect(pipelineTitles).toEqual(fixture.expectedServices);
       }
 
-      const draft = buildDraft(fixture.prompt, { industry: fixture.industry });
+      const draft = buildDraft(fixture.prompt, {
+        industry: fixture.industry,
+        ...(fixture.userContext || {}),
+      });
       expect(serviceTitles(draft)).toEqual(fixture.expectedServices);
+      if (fixture.expectedSummaryTitle) {
+        const summary = draft.sections.find((entry) => entry.type === "summary");
+        expect(summary?.data?.title).toBe(fixture.expectedSummaryTitle);
+      }
+      if (fixture.expectedSiteName) {
+        expect(String(draft.title)).toBe(fixture.expectedSiteName);
+      }
 
       const publicCopy = heroCopy(draft);
       expect(publicCopy).not.toMatch(SCHEDULE_LOCATION_RE);
@@ -225,9 +303,11 @@ describe("prompt offering extraction fixtures", () => {
         expect(publicCopy).not.toMatch(fixture.heroMustNotMatch);
       }
 
-      expect(draft.sections.map((section) => section.type)).toEqual(
-        expect.arrayContaining(["hero", "services"])
-      );
+      if (fixture.expectHeroAndServices !== false) {
+        expect(draft.sections.map((section) => section.type)).toEqual(
+          expect.arrayContaining(["hero", "services"])
+        );
+      }
 
       if (fixture.hours) {
         const hours = hoursData(draft);
