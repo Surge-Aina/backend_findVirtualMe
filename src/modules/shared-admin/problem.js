@@ -1,0 +1,38 @@
+const PROBLEM_BASE = "https://findvirtual.me/problems";
+
+function sendProblem(res, { status, title, detail, code = "error" }) {
+  res
+    .status(status)
+    .type("application/problem+json")
+    .json({
+      type: `${PROBLEM_BASE}/${code}`,
+      title,
+      status,
+      ...(detail ? { detail } : {}),
+      code,
+    });
+}
+
+function fromServiceError(res, err, { notFoundTitle = "Not found" } = {}) {
+  const status = err.status || 500;
+  if (status === 403) {
+    return sendProblem(res, { status: 403, title: "Forbidden", detail: err.message, code: "forbidden" });
+  }
+  if (status === 404) {
+    return sendProblem(res, { status: 404, title: notFoundTitle, detail: err.message, code: "not_found" });
+  }
+  if (status === 400) {
+    return sendProblem(res, { status: 400, title: "Bad request", detail: err.message, code: "bad_request" });
+  }
+  console.error("shared_admin_error", { name: err.name, code: err.code });
+  return sendProblem(res, {
+    status: 500,
+    title: "Internal server error",
+    code: "internal_error",
+  });
+}
+
+module.exports = {
+  sendProblem,
+  fromServiceError,
+};

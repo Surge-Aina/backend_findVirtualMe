@@ -81,6 +81,14 @@ async function listAccountsForUser(user) {
   });
 }
 
+async function requireOrgReadAccess(accountId, actor) {
+  if (isSuperAdminUser(actor)) {
+    logSuperAdminAction(actor._id, "org_read", { accountId });
+    return { role: "super_admin" };
+  }
+  return requireActiveAccountMember(accountId, actor._id);
+}
+
 async function listMembers(accountId, actor) {
   let includeEmails = false;
   if (isSuperAdminUser(actor)) {
@@ -92,7 +100,7 @@ async function listMembers(accountId, actor) {
   }
 
   const rows = await AccountMembership.find({ account: accountId })
-    .sort({ createdAt: 1 })
+    .sort({ createdAt: 1, _id: 1 })
     .lean();
 
   const superEmail = process.env.SUPER_ADMIN_EMAIL
@@ -128,6 +136,11 @@ async function listMembers(accountId, actor) {
     }
     return payload;
   });
+}
+
+/** Same visibility rules as listMembers (viewer+ read, emails for admins only). */
+async function listMembersForOrgReader(accountId, actor) {
+  return listMembers(accountId, actor);
 }
 
 async function addMemberByEmail(accountId, actor, { email, role }) {
@@ -304,6 +317,10 @@ function assertRoleAtLeast(membership, minRole) {
 module.exports = {
   listAccountsForUser,
   listMembers,
+  listMembersForOrgReader,
+  requireOrgReadAccess,
+  requireActiveAccountMember,
+  memberDisplayName,
   addMemberByEmail,
   updateMemberRole,
   removeMember,

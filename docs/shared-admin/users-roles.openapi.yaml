@@ -1,0 +1,340 @@
+openapi: 3.1.0
+info:
+  title: FindVirtualMe Shared Admin — Users & Roles
+  version: 0.1.0
+  description: |
+    Org-scoped membership API for shared-admin consumers (FindVirtualMe adapter v0.1).
+    `orgId` maps to an Account document. Built-in roles only; custom roles are reserved.
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+servers:
+  - url: /api/admin
+paths:
+  /orgs/{orgId}:
+    get:
+      operationId: getOrg
+      summary: Get organization (workspace) metadata for the caller
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      responses:
+        "200":
+          description: Organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /orgs/{orgId}/members:
+    get:
+      operationId: listMembers
+      summary: List organization members
+      tags: [Members]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: Member page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createMember
+      summary: Invite or add a member (account_admin only)
+      tags: [Members]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMemberRequest"
+      responses:
+        "201":
+          description: Member created or updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /orgs/{orgId}/members/{memberId}:
+    patch:
+      operationId: updateMember
+      summary: Change a member role (account_admin only)
+      tags: [Members]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/memberId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMemberRequest"
+      responses:
+        "200":
+          description: Updated member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteMember
+      summary: Remove a member (account_admin only)
+      tags: [Members]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/memberId"
+      responses:
+        "204":
+          description: Removed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /orgs/{orgId}/roles:
+    get:
+      operationId: listRoles
+      summary: List assignable roles and permission hints
+      tags: [Roles]
+      security:
+        - bearerAuth: []
+        - cookieCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      responses:
+        "200":
+          description: Role catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: FindVirtualMe session or API JWT (Bearer).
+    cookieCsrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: UppointMe session cookie plus CSRF header (declared for shared-admin; not implemented on FVM v0.1).
+  parameters:
+    orgId:
+      name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[a-f0-9]{24}$"
+    memberId:
+      name: memberId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[a-f0-9]{24}$"
+    cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        description: Opaque cursor from a previous `nextCursor`.
+    limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  schemas:
+    Organization:
+      type: object
+      required: [id, name, callerRole]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        callerRole:
+          type: string
+          description: Caller's effective role in this org.
+          enum: [account_admin, editor, viewer, super_admin]
+    Member:
+      type: object
+      required: [id, name, role, status]
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+          nullable: true
+        name:
+          type: string
+          description: Display name. Always present for list responses.
+        email:
+          type: string
+          format: email
+          description: Included for account_admin and super_admin callers only.
+        role:
+          $ref: "#/components/schemas/BuiltinRole"
+        status:
+          type: string
+          enum: [invited, active]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    MemberList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+        nextCursor:
+          type: string
+          nullable: true
+    CreateMemberRequest:
+      type: object
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/BuiltinRole"
+    UpdateMemberRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          $ref: "#/components/schemas/BuiltinRole"
+    BuiltinRole:
+      type: string
+      enum: [account_admin, editor, viewer]
+      description: Assignable workspace roles. Platform `super_admin` is never assignable via this API.
+    Role:
+      type: object
+      required: [id, label, builtin]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        builtin:
+          type: boolean
+        x-permissions:
+          type: array
+          items:
+            type: string
+          description: Read-only permission hints for UI and future policy engines.
+    RoleList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Role"
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+  responses:
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: Forbidden
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: Not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    BadRequest:
+      description: Bad request
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"

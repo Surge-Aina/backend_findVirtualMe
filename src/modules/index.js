@@ -35,6 +35,7 @@ const qrCodeRoutes = require("./qr-code/qrCode.routes.js");
 const privacyPolicyRoutes = require("./privacy-policy/privacyPolicy.routes");
 const termsOfServiceRoutes = require("./terms-of-service/termsOfService.routes");
 const adminRoutes = require("./admin/admin.routes");
+const sharedAdminRoutes = require("./shared-admin/sharedAdmin.routes");
 const developerApiKeyRoutes = require("./public-api/developerKeys.routes");
 const developerWebhookRoutes = require("./public-api/webhooks.routes");
 const { mountPublicApi } = require("./public-api/mount");
@@ -69,6 +70,7 @@ function mountModules(app) {
   app.use("/api/payments/subscriptions", auth, roleCheck(["admin"]), subscriptionRoutes);
   app.use("/api/users", userRoutes);
   app.use("/api/admin", adminRoutes);
+  app.use("/api/admin", sharedAdminRoutes);
   app.post("/user/login", loginUser);
   app.post("/user/signup", signupUser);
   app.use("/user", userRoutes);
