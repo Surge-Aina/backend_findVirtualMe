@@ -65,6 +65,14 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(titles.join(" ").toLowerCase()).toMatch(/custom birthday cakes/);
     expect(titles.filter((t) => /cater/i.test(t))).toHaveLength(1);
     expect(titles.join(" ")).not.toMatch(/website with/i);
+    const descriptions = services.data.items.map((i) => String(i.description || "").trim());
+    expect(new Set(descriptions).size).toBe(descriptions.length);
+    const featureSets = services.data.items.map((i) =>
+      JSON.stringify((i.features || []).slice().sort())
+    );
+    expect(new Set(featureSets).size).toBe(featureSets.length);
+    expect(hero.data.subtitle).toMatch(/sourdough/i);
+    expect(String(hero.data.subtitle || "")).not.toMatch(/Demo Crumb Bakery\s*—/);
     expect(JSON.stringify(draft)).not.toMatch(/primary offer/i);
     expect(JSON.stringify(draft)).not.toMatch(/highlighted by the prompt/i);
   });
@@ -262,7 +270,9 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(hero.data.title).toBe("Demo Crumb Bakery 3");
     expect(hero.data.badge2Text).toBe("Food & Bakery");
     const hours = draft.sections.find((s) => s.type === "hours");
+    expect(hours?.data?.weekdaysLabel).toMatch(/Tue/i);
     expect(hours?.data?.weekdays).toMatch(/9am/i);
+    expect(String(hours?.data?.weekdays || "")).not.toMatch(/Tue/i);
   });
 
   it("filters denied blocks but keeps business sections in model-shaped local drafts", () => {
