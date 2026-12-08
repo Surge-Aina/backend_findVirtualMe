@@ -2,6 +2,8 @@ const express = require("express");
 const request = require("supertest");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
+delete mongoose.models.AccountMembership;
 const Portfolio = require("../../portfolios/models/Portfolio");
 const Account = require("../models/Account");
 const AccountMembership = require("../models/AccountMembership");
@@ -43,7 +45,13 @@ jest.mock("openai", () =>
   }))
 );
 
+jest.mock("../../../shared/services/emailService", () => ({
+  isSmtpConfigured: jest.fn(() => false),
+  sendWorkspaceInviteEmail: jest.fn().mockResolvedValue({}),
+}));
+
 const portfolioRoutes = require("../../portfolios/portfolio.routes");
+delete mongoose.models.AccountMembership;
 const accountRoutes = require("../accounts.routes");
 const authHttpRoutes = require("../../auth/auth.http.routes");
 
@@ -55,6 +63,10 @@ app.use("/api/auth", authHttpRoutes);
 
 function nonce() {
   return `${Date.now().toString(36)}${Math.random().toString(16).slice(2, 8)}`;
+}
+
+function tokenFromInviteLink(link) {
+  return new URL(link).searchParams.get("token");
 }
 
 async function upsertUser(id, email, role = "customer") {
@@ -403,15 +415,16 @@ describe("Account teams", () => {
     expect(accountCount).toBe(1);
   });
 
-  it("activates invited membership when the user signs up", async () => {
+  it("does not auto-activate invited membership when the user signs up", async () => {
     const { account } = await seedWorkspace();
     const inviteEmail = `invite.${nonce()}@example.test`;
-    await AccountMembership.create({
-      account: account._id,
-      email: inviteEmail,
-      role: "editor",
-      status: "invited",
-    });
+    const inviteRes = await request(app)
+      .post(`/api/accounts/${account._id}/members`)
+      .send({ email: inviteEmail, role: "editor" });
+    expect(inviteRes.status).toBe(201);
+    expect(inviteRes.body.member.status).toBe("invited");
+    expect(inviteRes.body.invite?.inviteLink).toMatch(/\/invite\/accept\?token=/);
+
     const signup = await request(app).post("/api/auth/signup").send({
       name: "Invited Example",
       username: `inv_${nonce()}`,
@@ -420,8 +433,92 @@ describe("Account teams", () => {
     });
     expect(signup.status).toBe(201);
     const row = await AccountMembership.findOne({ account: account._id, email: inviteEmail }).lean();
+    expect(row.status).toBe("invited");
+    expect(row.user).toBeFalsy();
+  });
+
+  it("accepts a workspace invite only via explicit token", async () => {
+    const { account } = await seedWorkspace();
+    const inviteEmail = `accept.${nonce()}@example.test`;
+    const joiner = await User.findOneAndUpdate(
+      { email: inviteEmail },
+      {
+        username: `acc_${nonce()}`,
+        email: inviteEmail,
+        password: "synthetic-password",
+        userKey: `uk_${nonce()}`,
+        practiceId: `pid_${nonce()}`,
+        role: "customer",
+        name: "Accept Example",
+      },
+      { upsert: true, new: true }
+    );
+    const inviteRes = await request(app)
+      .post(`/api/accounts/${account._id}/members`)
+      .send({ email: inviteEmail, role: "viewer" });
+    const token = tokenFromInviteLink(inviteRes.body.invite.inviteLink);
+    mockCurrentUser = {
+      _id: joiner._id,
+      id: String(joiner._id),
+      role: "customer",
+      email: inviteEmail,
+    };
+    const accept = await request(app).post("/api/accounts/invites/accept").send({ token });
+    expect(accept.status).toBe(200);
+    const row = await AccountMembership.findOne({ account: account._id, email: inviteEmail }).lean();
     expect(row.status).toBe("active");
-    expect(row.user).toBeTruthy();
+    expect(String(row.user)).toBe(String(joiner._id));
+    const reuse = await request(app).post("/api/accounts/invites/accept").send({ token });
+    expect(reuse.status).toBe(400);
+  });
+
+  it("rejects invite tokens for the wrong signed-in user", async () => {
+    const { account } = await seedWorkspace();
+    const inviteEmail = `wrong.${nonce()}@example.test`;
+    const inviteRes = await request(app)
+      .post(`/api/accounts/${account._id}/members`)
+      .send({ email: inviteEmail, role: "editor" });
+    const token = tokenFromInviteLink(inviteRes.body.invite.inviteLink);
+    mockCurrentUser = {
+      _id: STRANGER_ID,
+      id: STRANGER_ID,
+      role: "customer",
+      email: "stranger@example.test",
+    };
+    const res = await request(app).post("/api/accounts/invites/accept").send({ token });
+    expect(res.status).toBe(403);
+  });
+
+  it("revokes pending invites when the membership is removed", async () => {
+    const { account } = await seedWorkspace();
+    const inviteEmail = `revoke.${nonce()}@example.test`;
+    const inviteRes = await request(app)
+      .post(`/api/accounts/${account._id}/members`)
+      .send({ email: inviteEmail, role: "editor" });
+    const token = tokenFromInviteLink(inviteRes.body.invite.inviteLink);
+    const membershipId = inviteRes.body.member.id;
+    await request(app).delete(`/api/accounts/${account._id}/members/${membershipId}`);
+    await User.findOneAndUpdate(
+      { email: inviteEmail },
+      {
+        username: `revoke_${nonce()}`,
+        email: inviteEmail,
+        password: "synthetic-password",
+        userKey: `uk_${nonce()}`,
+        practiceId: `pid_${nonce()}`,
+        role: "customer",
+      },
+      { upsert: true, new: true }
+    );
+    const joiner = await User.findOne({ email: inviteEmail }).lean();
+    mockCurrentUser = {
+      _id: joiner._id,
+      id: String(joiner._id),
+      role: "customer",
+      email: inviteEmail,
+    };
+    const res = await request(app).post("/api/accounts/invites/accept").send({ token });
+    expect(res.status).toBe(400);
   });
 
   it("blocks demoting the last account admin", async () => {

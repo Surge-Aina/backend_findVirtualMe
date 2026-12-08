@@ -37,6 +37,24 @@ const membershipSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
     },
+    inviteTokenHash: {
+      type: String,
+      default: null,
+      index: true,
+      sparse: true,
+    },
+    inviteTokenExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    inviteTokenUsedAt: {
+      type: Date,
+      default: null,
+    },
+    inviteRevokedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );

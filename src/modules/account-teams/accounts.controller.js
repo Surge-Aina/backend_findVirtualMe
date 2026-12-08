@@ -28,6 +28,24 @@ exports.create = async (req, res) => {
   }
 };
 
+exports.acceptInvite = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsDisabled(res);
+    const { token } = req.body || {};
+    if (!token || typeof token !== "string") {
+      return res.status(400).json({ error: "token is required" });
+    }
+    const result = await accountsService.acceptAccountInvite(req.user, token.trim());
+    res.json({ success: true, ...result });
+  } catch (err) {
+    const status = err.status || 500;
+    if (status >= 500) {
+      console.error("accounts.acceptInvite error:", err.message || err);
+    }
+    res.status(status).json({ error: err.message || "Server error" });
+  }
+};
+
 exports.listMembers = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsDisabled(res);
@@ -46,11 +64,11 @@ exports.addMember = async (req, res) => {
     if (!email || !role) {
       return res.status(400).json({ error: "email and role are required" });
     }
-    const member = await accountsService.addMemberByEmail(req.params.accountId, req.user, {
+    const result = await accountsService.addMemberByEmail(req.params.accountId, req.user, {
       email,
       role,
     });
-    res.status(201).json({ success: true, member });
+    res.status(201).json({ success: true, ...result });
   } catch (err) {
     console.error("accounts.addMember error:", err);
     res.status(err.status || 500).json({ error: err.message || "Server error" });
