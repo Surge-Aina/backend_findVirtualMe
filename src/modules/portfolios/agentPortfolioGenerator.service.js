@@ -588,24 +588,18 @@ function resolveDraftPublicTitle(sections = [], fallbackTitle = "") {
   );
 }
 
-const LOCAL_BUSINESS_SECTION_TYPES = new Set([
-  "hero",
-  "summary",
-  "services",
-  "contact",
-  "faq",
-  "clientLogos",
-  "team",
-  "certifications",
-  "languages",
-  "skills",
-  "gallery",
+const LOCAL_BUSINESS_DENIED_SECTION_TYPES = new Set([
+  "projects",
+  "videoEmbed",
+  "dashboardChart",
+  "dashboardTable",
+  "caseStudy",
 ]);
 
 function filterSectionsForLocalBusiness(sections = [], prompt = "") {
   if (!isLocalBusinessPrompt(prompt)) return sections;
-  return sections.filter((section) =>
-    LOCAL_BUSINESS_SECTION_TYPES.has(cleanString(section?.type))
+  return sections.filter(
+    (section) => !LOCAL_BUSINESS_DENIED_SECTION_TYPES.has(cleanString(section?.type))
   );
 }
 

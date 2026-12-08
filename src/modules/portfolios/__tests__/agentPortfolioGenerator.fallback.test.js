@@ -42,22 +42,26 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(draft.title).toBe("Sam Owner");
   });
 
-  it("filters disallowed blocks from model-shaped drafts for local business", () => {
+  it("filters denied blocks but keeps business sections in model-shaped local drafts", () => {
     const userContext = buildUserContext({
       firstName: "Sam",
       lastName: "Owner",
       goal: "grow-business",
       industry: "other",
     });
-    const prompt = "Handyman and local repair business website";
+    const prompt = "Neighborhood cafe and local coffee shop website";
     const draft = normalizeGeneratedDraft(
       {
         title: "Sam Owner",
         sections: [
           { type: "summary", data: { name: "Sam Owner" } },
+          { type: "hours", data: { items: [] } },
+          { type: "bookingRequest", data: {} },
+          { type: "testimonials", data: { items: [] } },
           { type: "projects", data: { items: [] } },
           { type: "videoEmbed", data: { videoUrl: "https://youtu.be/x" } },
           { type: "dashboardChart", data: {} },
+          { type: "caseStudy", data: {} },
           { type: "contact", data: { email: "sam@example.test" } },
         ],
       },
@@ -66,10 +70,13 @@ describe("agentPortfolioGenerator fallback draft", () => {
       {}
     );
     const types = draft.sections.map((section) => section.type);
-    expect(types).toEqual(expect.arrayContaining(["summary", "contact"]));
+    expect(types).toEqual(
+      expect.arrayContaining(["summary", "hours", "bookingRequest", "testimonials", "contact"])
+    );
     expect(types).not.toContain("projects");
     expect(types).not.toContain("videoEmbed");
     expect(types).not.toContain("dashboardChart");
+    expect(types).not.toContain("caseStudy");
   });
 
   it("uses bakery service copy without quoting the prompt", () => {
