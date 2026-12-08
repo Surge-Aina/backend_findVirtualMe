@@ -178,20 +178,44 @@ function isPuckServicesShape(sectionData) {
   return sectionData?.title !== undefined && sectionData?.sectionTitle === undefined;
 }
 
+function serviceFeaturesToPuckRows(item = {}) {
+  const fromStrings = [...(item.features || []), ...(item.bullets || [])]
+    .map((line) => String(line || "").trim())
+    .filter(Boolean);
+  if (fromStrings.length) {
+    return fromStrings.map((text) => ({ text }));
+  }
+  return (item.features || []).map((row) => ({
+    text: typeof row === "string" ? row : row?.text || "",
+  }));
+}
+
+function puckRowsToServiceFeatures(rows = [], existingItem = {}) {
+  const lines = rows.map((row) => String(row?.text || "").trim()).filter(Boolean);
+  const out = { features: lines };
+  if (existingItem.bullets) {
+    out.bullets = lines;
+  }
+  return out;
+}
+
 function servicesSectionToPuck(sectionData = {}) {
+  const mapItem = (item) => ({
+    title: item?.title || "",
+    description: item?.description || "",
+    features: serviceFeaturesToPuckRows(item),
+  });
+
   if (isPuckServicesShape(sectionData)) {
     return {
       title: sectionData.title || "Our services",
-      items: copyJson(sectionData.items) || [],
+      items: (sectionData.items || []).map(mapItem),
     };
   }
 
   return {
     title: sectionData.sectionTitle || "Our services",
-    items: (sectionData.items || []).map((item) => ({
-      title: item?.title || "",
-      description: item?.description || "",
-    })),
+    items: (sectionData.items || []).map(mapItem),
   };
 }
 
@@ -201,6 +225,7 @@ function servicesPuckToSection(puckProps = {}, existing = {}) {
     ...(existing.items?.[index] || {}),
     title: item?.title || "",
     description: item?.description || "",
+    ...puckRowsToServiceFeatures(item?.features, existing.items?.[index] || {}),
   }));
   const merged = {
     ...preserveEditorMeta(existing),

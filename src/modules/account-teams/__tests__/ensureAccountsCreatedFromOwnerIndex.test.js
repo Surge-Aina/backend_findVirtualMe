@@ -40,13 +40,11 @@ describe("ensureAccountsCreatedFromOwnerIndex", () => {
 
   it("no-ops when ACCOUNT_TEAMS_ENABLED is false", async () => {
     process.env.ACCOUNT_TEAMS_ENABLED = "false";
-    await Account.collection.createIndex(
-      { createdFromOwner: 1 },
-      { name: INDEX_NAME }
-    );
+    const collection = mongoose.connection.collection("accounts");
+    const createIndexSpy = jest.spyOn(collection, "createIndex");
     await ensureAccountsCreatedFromOwnerIndex();
-    const idx = await findOwnerIndex();
-    expect(idx?.unique).not.toBe(true);
+    expect(createIndexSpy).not.toHaveBeenCalled();
+    createIndexSpy.mockRestore();
   });
 
   it("creates a unique sparse index on a fresh accounts collection", async () => {
