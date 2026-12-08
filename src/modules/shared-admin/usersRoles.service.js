@@ -5,7 +5,7 @@ const { ASSIGNABLE_ROLES, BUILTIN_ROLES } = require("./rolesCatalog");
 const { PERMISSION, permissionsForRole } = require("./permissionsCatalog");
 const { isSuperAdminUser, logSuperAdminAction } = require("../account-teams/superAdmin.service");
 
-const DEFAULT_LIMIT = 20;
+const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
 
 function encodeCursor(id) {
@@ -95,6 +95,7 @@ async function createMember(orgId, actor, body) {
     err.status = 400;
     throw err;
   }
+  await assertOrgPermission(orgId, actor, PERMISSION.MEMBERS_INVITE);
   const member = await accountsService.addMemberByEmail(orgId, actor, {
     email: body.email,
     role: body.role,
@@ -108,11 +109,13 @@ async function updateMember(orgId, actor, memberId, body) {
     err.status = 400;
     throw err;
   }
+  await assertOrgPermission(orgId, actor, PERMISSION.MEMBERS_UPDATE_ROLE);
   const member = await accountsService.updateMemberRole(orgId, actor, memberId, body.role);
   return formatMember(member);
 }
 
 async function deleteMember(orgId, actor, memberId) {
+  await assertOrgPermission(orgId, actor, PERMISSION.MEMBERS_REMOVE);
   await accountsService.removeMember(orgId, actor, memberId);
 }
 

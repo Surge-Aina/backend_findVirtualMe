@@ -9,34 +9,37 @@ const {
 } = require("./validateOrgParams.middleware");
 
 const router = express.Router();
+const orgsRouter = express.Router({ mergeParams: true });
 
-router.use(sharedAdminApiGate, auth);
+orgsRouter.use(sharedAdminApiGate, auth);
 
-router.get("/orgs/:orgId", validateOrgIdParam, ctrl.getOrg);
-router.patch("/orgs/:orgId", validateOrgIdParam, ctrl.updateOrg);
-router.get("/orgs/:orgId/me/permissions", validateOrgIdParam, ctrl.getMyPermissions);
-router.get("/orgs/:orgId/invites", validateOrgIdParam, ctrl.listInvites);
-router.post("/orgs/:orgId/invites", validateOrgIdParam, ctrl.createInvite);
-router.delete(
-  "/orgs/:orgId/invites/:inviteId",
+orgsRouter.get("/:orgId", validateOrgIdParam, ctrl.getOrg);
+orgsRouter.patch("/:orgId", validateOrgIdParam, ctrl.updateOrg);
+orgsRouter.get("/:orgId/me/permissions", validateOrgIdParam, ctrl.getMyPermissions);
+orgsRouter.get("/:orgId/invites", validateOrgIdParam, ctrl.listInvites);
+orgsRouter.post("/:orgId/invites", validateOrgIdParam, ctrl.createInvite);
+orgsRouter.delete(
+  "/:orgId/invites/:inviteId",
   validateOrgIdParam,
   validateInviteIdParam,
   ctrl.revokeInvite
 );
-router.get("/orgs/:orgId/members", validateOrgIdParam, ctrl.listMembers);
-router.post("/orgs/:orgId/members", validateOrgIdParam, ctrl.createMember);
-router.patch(
-  "/orgs/:orgId/members/:memberId",
+orgsRouter.get("/:orgId/members", validateOrgIdParam, ctrl.listMembers);
+orgsRouter.post("/:orgId/members", validateOrgIdParam, ctrl.createMember);
+orgsRouter.patch(
+  "/:orgId/members/:memberId",
   validateOrgIdParam,
   validateMemberIdParam,
   ctrl.updateMember
 );
-router.delete(
-  "/orgs/:orgId/members/:memberId",
+orgsRouter.delete(
+  "/:orgId/members/:memberId",
   validateOrgIdParam,
   validateMemberIdParam,
   ctrl.deleteMember
 );
-router.get("/orgs/:orgId/roles", validateOrgIdParam, ctrl.listRoles);
+orgsRouter.get("/:orgId/roles", validateOrgIdParam, ctrl.listRoles);
+
+router.use("/orgs", orgsRouter);
 
 module.exports = router;

@@ -6,6 +6,8 @@ const Account = require("../../account-teams/models/Account");
 const AccountMembership = require("../../account-teams/models/AccountMembership");
 const User = require("../../../shared/models/User");
 const sharedAdminRoutes = require("../sharedAdmin.routes");
+const adminRoutes = require("../../admin/admin.routes");
+const { adminApps } = require("../../marketplace/marketplace.routes");
 
 jest.mock("../../../shared/middleware/auth", () => {
   const jsonwebtoken = require("jsonwebtoken");
@@ -24,7 +26,9 @@ jest.mock("../../../shared/middleware/auth", () => {
 
 const app = express();
 app.use(express.json());
+app.use("/api/admin", adminRoutes);
 app.use("/api/admin", sharedAdminRoutes);
+app.use("/api/admin/apps", adminApps);
 
 function nonce() {
   return `${Date.now().toString(36)}${Math.random().toString(16).slice(2, 8)}`;
@@ -66,11 +70,20 @@ describe("shared-admin users & roles API", () => {
     else process.env.ACCOUNT_TEAMS_ENABLED = savedTeams;
   });
 
-  it("returns 404 when SHARED_ADMIN_API_ENABLED is off", async () => {
+  it("returns 503 module_disabled on /orgs when SHARED_ADMIN_API_ENABLED is off", async () => {
     process.env.SHARED_ADMIN_API_ENABLED = "false";
     const res = await request(app).get(`/api/admin/orgs/${new mongoose.Types.ObjectId()}`);
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(503);
     expect(res.headers["content-type"]).toMatch(/application\/problem\+json/);
+    expect(res.body.code).toBe("module_disabled");
+  });
+
+  it("does not intercept /api/admin/apps when SHARED_ADMIN_API_ENABLED is off", async () => {
+    process.env.SHARED_ADMIN_API_ENABLED = "false";
+    const apps = await request(app).get("/api/admin/apps");
+    expect(apps.status).toBe(401);
+    const unknown = await request(app).get("/api/admin/unknown-shared-admin-path");
+    expect(unknown.status).toBe(404);
   });
 
   it("allows viewers to read members and blocks mutations", async () => {
@@ -126,12 +139,12 @@ describe("shared-admin users & roles API", () => {
       .patch(`/api/admin/orgs/${orgB._id}/members/${adminMembership._id}`)
       .set("Authorization", auth)
       .send({ role: "viewer" });
-    expect(cross.status).toBe(403);
+    expect(cross.status).toBe(404);
 
     const wrongOrgList = await request(app)
       .get(`/api/admin/orgs/${orgB._id}/members`)
       .set("Authorization", auth);
-    expect(wrongOrgList.status).toBe(403);
+    expect(wrongOrgList.status).toBe(404);
   });
 
   it("prevents removing or demoting the last account admin", async () => {

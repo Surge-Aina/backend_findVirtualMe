@@ -4,9 +4,10 @@ const { sendProblem } = require("./problem");
 function sharedAdminApiGate(req, res, next) {
   if (!isSharedAdminApiEnabled()) {
     return sendProblem(res, {
-      status: 404,
-      title: "Not found",
-      code: "not_found",
+      status: 503,
+      title: "Service unavailable",
+      detail: "Shared admin API is disabled",
+      code: "module_disabled",
     });
   }
   return next();

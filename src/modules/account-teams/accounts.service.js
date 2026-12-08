@@ -86,16 +86,28 @@ async function requireOrgReadAccess(accountId, actor) {
     logSuperAdminAction(actor._id, "org_read", { accountId });
     return { role: "super_admin" };
   }
-  return requireActiveAccountMember(accountId, actor._id);
+  const membership = await AccountMembership.findOne({
+    account: accountId,
+    user: actor._id,
+    status: "active",
+    role: { $in: ["account_admin", "editor", "viewer"] },
+  }).lean();
+  if (membership) return membership;
+  const err = new Error("Organization not found");
+  err.status = 404;
+  throw err;
 }
 
-async function listMembers(accountId, actor) {
+async function listMembers(accountId, actor, options = {}) {
+  const { orgReadAccess = false } = options;
   let includeEmails = false;
   if (isSuperAdminUser(actor)) {
     logSuperAdminAction(actor._id, "list_members", { accountId });
     includeEmails = true;
   } else {
-    const actorMembership = await requireActiveAccountMember(accountId, actor._id);
+    const actorMembership = orgReadAccess
+      ? await requireOrgReadAccess(accountId, actor)
+      : await requireActiveAccountMember(accountId, actor._id);
     includeEmails = actorMembership.role === "account_admin";
   }
 
@@ -140,7 +152,7 @@ async function listMembers(accountId, actor) {
 
 /** Same visibility rules as listMembers (viewer+ read, emails for admins only). */
 async function listMembersForOrgReader(accountId, actor) {
-  return listMembers(accountId, actor);
+  return listMembers(accountId, actor, { orgReadAccess: true });
 }
 
 async function addMemberByEmail(accountId, actor, { email, role }) {
