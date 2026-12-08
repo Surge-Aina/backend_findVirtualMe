@@ -438,7 +438,32 @@ function buildSummaryTagline(userContext = {}, prompt = "") {
   return "";
 }
 
+function buildLocalBusinessHeroDescription(prompt = "", userContext = {}) {
+  const biz = resolvePublicBusinessName(userContext) || extractBusinessHintFromPrompt(prompt);
+  const offerings = extractServiceOfferingsFromPrompt(prompt);
+  if (biz && offerings.length) {
+    const list =
+      offerings.length === 1
+        ? offerings[0]
+        : `${offerings.slice(0, -1).join(", ")} and ${offerings[offerings.length - 1]}`;
+    return `At ${biz}, we specialize in ${list.toLowerCase()}.`;
+  }
+  if (offerings.length) {
+    return `We specialize in ${offerings.join(", ").toLowerCase()}.`;
+  }
+  const industryLabel = inferIndustryLabelFromPrompt(prompt) || humanizeIndustry(userContext.industry);
+  if (biz && industryLabel) {
+    return `${biz} is your local ${industryLabel.toLowerCase()}—reach out for hours, services, and custom requests.`;
+  }
+  if (biz) return `${biz} serves the neighborhood with friendly, reliable service.`;
+  return "Welcome — explore our services and ways to get in touch.";
+}
+
 function buildSummaryBlurb(userContext = {}, prompt = "") {
+  if (isLocalBusinessPrompt(prompt) || cleanString(userContext.goal) === "grow-business") {
+    const heroStyle = buildLocalBusinessHeroDescription(prompt, userContext);
+    if (heroStyle) return heroStyle;
+  }
   const industryLabel = humanizeIndustry(userContext.industry);
   const skills = (userContext.skills || []).filter(Boolean);
   const skillPhrase =
@@ -448,9 +473,6 @@ function buildSummaryBlurb(userContext = {}, prompt = "") {
   const biz = resolvePublicBusinessName(userContext);
   if (biz && skillPhrase) {
     return `${biz} offers ${skillPhrase}.`;
-  }
-  if (biz && industryLabel) {
-    return `${biz} — ${industryLabel.toLowerCase()}.`;
   }
   if (userContext.bio && !isPromptLeakText(userContext.bio)) return userContext.bio;
   if (skillPhrase) return `Professional services highlighting ${skillPhrase}.`;
@@ -569,12 +591,121 @@ function humanizeBadgeText(value) {
   return v;
 }
 
+const TEMPLATE_SERVICE_TITLE_RE =
+  /(core service|primary offer|highlighted by the prompt|strategy support)/i;
+
+function isTemplateServiceCopy(text) {
+  const v = cleanString(text);
+  if (!v) return true;
+  return TEMPLATE_SERVICE_TITLE_RE.test(v);
+}
+
+const PROMPT_OFFERING_HINTS = [
+  { re: /\bsourdough\b/i, title: "Sourdough bread" },
+  { re: /\bcustom\s+birthday\s+cakes?\b/i, title: "Custom birthday cakes" },
+  { re: /\bbirthday\s+cakes?\b/i, title: "Custom birthday cakes" },
+  { re: /\bwedding\s+cakes?\b/i, title: "Wedding cakes" },
+  { re: /\bcatering\b/i, title: "Event catering" },
+  { re: /\bhaircuts?\b/i, title: "Haircuts & styling" },
+  { re: /\bcolor(ing)?\b/i, title: "Hair color" },
+  { re: /\bmanicure|pedicure|nails?\b/i, title: "Nail services" },
+  { re: /\bdine[- ]in\b/i, title: "Dine-in service" },
+  { re: /\btakeout\b/i, title: "Takeout" },
+  { re: /\blawn\s+care\b/i, title: "Lawn care" },
+  { re: /\blandscap(e|ing)\b/i, title: "Landscaping design" },
+  { re: /\bgarden\s+maintenance\b/i, title: "Garden maintenance" },
+];
+
+const SERVICE_TITLE_META_RE =
+  /\b(website|web\s*site|portfolio|homepage|home\s*page|landing\s*page|online|create|build|make)\b/gi;
+
+function normalizeServiceTitleKey(title) {
+  return cleanString(title).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function dedupeServiceTitles(titles = []) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of titles) {
+    const title = cleanString(raw);
+    if (!title) continue;
+    const key = normalizeServiceTitleKey(title);
+    if (!key || seen.has(key)) continue;
+    if (key.includes("cater") && seen.has("event catering")) continue;
+    if (key === "catering" && seen.has("event catering")) continue;
+    seen.add(key);
+    if (title === "Event catering" || key.includes("cater")) seen.add("event catering");
+    out.push(title);
+  }
+  return out.slice(0, 4);
+}
+
+function extractServiceOfferingsFromPrompt(prompt) {
+  const text = cleanString(prompt);
+  if (!text) return [];
+  const found = [];
+  const add = (title, { preserveExact = false } = {}) => {
+    const label = cleanString(title);
+    if (!label || isTemplateServiceCopy(label)) return;
+    const cleaned = label.replace(SERVICE_TITLE_META_RE, " ").replace(/\s+/g, " ").trim();
+    const finalTitle = preserveExact ? cleaned || label : toTitleCase(cleaned || label);
+    if (!finalTitle || isTemplateServiceCopy(finalTitle)) return;
+    if (!found.some((x) => normalizeServiceTitleKey(x) === normalizeServiceTitleKey(finalTitle))) {
+      found.push(finalTitle);
+    }
+  };
+
+  for (const hint of PROMPT_OFFERING_HINTS) {
+    if (hint.re.test(text)) add(hint.title, { preserveExact: true });
+  }
+
+  const quoted = text.match(/"([^"]{2,60})"|'([^']{2,60})'/g) || [];
+  for (const segment of quoted) {
+    const inner = segment.replace(/^["']|["']$/g, "");
+    if (/(cake|bread|catering|salon|lawn|menu|service)/i.test(inner)) add(inner);
+  }
+
+  return dedupeServiceTitles(found);
+}
+
+function inferIndustryLabelFromPrompt(prompt) {
+  const lower = cleanString(prompt).toLowerCase();
+  if (/(salon|barber|hair|spa|beauty|nail)/.test(lower)) return "Salon";
+  if (/(restaurant|cafe|café|diner|bistro|eatery)/.test(lower)) return "Restaurant";
+  if (/(landscap|lawn|garden|yard\s+care)/.test(lower)) return "Landscaping";
+  if (/(bakery|bread|pastry|cake|bake)/.test(lower)) return "Bakery";
+  return "";
+}
+
+function serviceItemFromOffering(title, prompt, index) {
+  const lower = cleanString(prompt).toLowerCase();
+  let description = `Signature offering tailored to ${extractBusinessHintFromPrompt(prompt) || "your customers"}.`;
+  if (/(bakery|bread|cake|bake)/.test(lower)) {
+    description = index === 0
+      ? "Freshly baked favorites made in-house with quality ingredients."
+      : "Made to order for celebrations, events, and everyday treats.";
+  }
+  return {
+    title,
+    description,
+    features: ["Made to order", "Local pickup", "Ask for details"],
+    price: "",
+    duration: "",
+    icon: "",
+  };
+}
+
 function inferLocalBusinessServiceItems(prompt) {
+  const offerings = extractServiceOfferingsFromPrompt(prompt);
+  if (offerings.length) {
+    return offerings.map((title, index) => serviceItemFromOffering(title, prompt, index));
+  }
+
   const lower = cleanString(prompt).toLowerCase();
   if (/(bakery|bread|pastry|crumb|cake|bake)/.test(lower)) {
     return [
       {
-        title: "Fresh baked goods",
+        title: "Artisan breads & pastries",
         description: "Daily breads, pastries, and seasonal specialties made in-house.",
         features: ["Custom orders", "Pickup", "Gift boxes"],
         price: "",
@@ -582,9 +713,69 @@ function inferLocalBusinessServiceItems(prompt) {
         icon: "",
       },
       {
-        title: "Catering & events",
-        description: "Dessert trays and celebration cakes for meetings and gatherings.",
+        title: "Catering & celebration cakes",
+        description: "Dessert trays and cakes for meetings, parties, and holidays.",
         features: ["Corporate trays", "Parties", "Holiday menus"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+    ];
+  }
+  if (/(salon|barber|hair|spa|beauty)/.test(lower)) {
+    return [
+      {
+        title: "Cuts & styling",
+        description: "Everyday cuts, blowouts, and styling tailored to you.",
+        features: ["Consultation", "Walk-ins welcome", "Appointments"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+      {
+        title: "Color & treatments",
+        description: "Color, highlights, and treatments to refresh your look.",
+        features: ["Color", "Treatments", "Special events"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+    ];
+  }
+  if (/(restaurant|cafe|café|diner|bistro)/.test(lower)) {
+    return [
+      {
+        title: "Dine-in",
+        description: "Seasonal menus and favorites served in a welcoming space.",
+        features: ["Lunch", "Dinner", "Daily specials"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+      {
+        title: "Takeout & catering",
+        description: "Order ahead for pickup or ask about trays for gatherings.",
+        features: ["Takeout", "Catering", "Group orders"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+    ];
+  }
+  if (/(landscap|lawn|garden|yard)/.test(lower)) {
+    return [
+      {
+        title: "Lawn care",
+        description: "Mowing, edging, and seasonal lawn maintenance.",
+        features: ["Weekly plans", "Seasonal cleanup", "Reliable schedule"],
+        price: "",
+        duration: "",
+        icon: "",
+      },
+      {
+        title: "Landscape design",
+        description: "Planting, beds, and outdoor spaces planned to thrive.",
+        features: ["Design consults", "Installations", "Maintenance"],
         price: "",
         duration: "",
         icon: "",
@@ -611,19 +802,21 @@ function inferLocalBusinessServiceItems(prompt) {
       },
     ];
   }
+  const bizHint = extractBusinessHintFromPrompt(prompt) || "local customers";
+  const industryLabel = inferIndustryLabelFromPrompt(prompt);
   return [
     {
-      title: "Core services",
-      description: "Dependable work tailored to customers in your area.",
-      features: ["Friendly service", "Transparent pricing"],
+      title: industryLabel ? `${industryLabel} services` : "Everyday services",
+      description: `Reliable help for ${bizHint}.`,
+      features: ["Friendly service", "Clear pricing"],
       price: "",
       duration: "",
       icon: "",
     },
     {
-      title: "Special requests",
-      description: "Custom jobs and add-ons—describe what you need when you reach out.",
-      features: ["Consultation", "Flexible scope"],
+      title: "Custom requests",
+      description: "Tell us what you need—we will confirm scope and timing.",
+      features: ["Consultation", "Flexible scheduling"],
       price: "",
       duration: "",
       icon: "",
@@ -669,9 +862,9 @@ function scrubServicesData(data = {}, _prompt = "") {
   const items = Array.isArray(next.items) ? next.items : [];
   next.items = items
     .filter((item) => {
-      const title = cleanString(item?.title).toLowerCase();
-      if (title === "core service" || title === "strategy support") return false;
-      return Boolean(cleanString(item?.title));
+      const title = cleanString(item?.title);
+      if (isTemplateServiceCopy(title)) return false;
+      return Boolean(title);
     })
     .map((item) => ({
       ...item,
@@ -760,7 +953,16 @@ function applyBusinessBrandingToSections(sections = [], prompt = "", userContext
         data.subtitle = tagline;
         data.tagline = tagline;
       }
+      if (!cleanString(data.description) || isPromptLeakText(data.description)) {
+        data.description = buildLocalBusinessHeroDescription(prompt, userContext);
+      }
       data.badge2Text = humanizeIndustry(userContext.industry);
+    }
+    if (type === "services" && isLocalBusinessPrompt(prompt)) {
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!items.length || items.every((item) => isTemplateServiceCopy(item?.title))) {
+        data.items = inferLocalBusinessServiceItems(prompt);
+      }
     }
     return { ...section, data };
   });
