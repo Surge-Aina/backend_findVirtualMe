@@ -8,7 +8,7 @@ const {
   extractServiceOfferingsFromPrompt,
   industryDefaultOfferingTitles,
   runOfferingExtractionPipeline,
-} = require("./promptOfferingPipeline");
+} = require("./promptOfferingPipeline.mainBaseline");
 const {
   createAgentPortfolio,
   PortfolioValidationError,

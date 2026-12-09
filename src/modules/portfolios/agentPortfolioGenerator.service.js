@@ -1382,9 +1382,8 @@ function applyBusinessBrandingToSections(sections = [], prompt = "", userContext
   });
 }
 
-function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
+function finalizeAgentDraftAnonymous(draft, prompt = "", userContext = {}) {
   let sections = scrubAgentSections(draft.sections || [], prompt, userContext);
-  sections = filterSectionsForLocalBusiness(sections, prompt);
   sections = applyBusinessBrandingToSections(sections, prompt, userContext);
   const siteName = resolveDraftPublicTitle(sections, draft.title, prompt, userContext);
   return {
@@ -1843,13 +1842,13 @@ function buildFallbackDraftAnonymous(prompt, userContext, payload = {}) {
   if (wantsLanguages) sections.push(createLanguagesSection());
   if (wantsVideo && !localBusiness) sections.push(createVideoEmbedSection());
 
-  if (!localBusiness || !shouldDenyShowcaseSectionsForLocalPrompt(prompt)) {
+  if (looksLikeService) {
     sections.push(createProjectsSection(prompt));
   }
   if (!looksLikeService && userContext.skills.length) sections.push(createSkillsSection(userContext));
   sections.push(createContactSection(userContext));
 
-  return finalizeAgentDraft(
+  return finalizeAgentDraftAnonymous(
     {
       title:
         cleanString(payload.title) || resolveSiteDisplayName(prompt, userContext),
@@ -1878,7 +1877,7 @@ function normalizeGeneratedDraftAnonymous(draft, prompt, userContext, payload = 
         }))
     : [];
 
-  return finalizeAgentDraft(
+  return finalizeAgentDraftAnonymous(
     {
       title:
         cleanString(draft.title) ||

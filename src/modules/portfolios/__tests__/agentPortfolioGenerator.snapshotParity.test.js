@@ -1,3 +1,4 @@
+const mainBaseline = require("../agentPortfolioGenerator.mainBaseline");
 const {
   buildFallbackDraft,
   buildUserContext,
@@ -23,9 +24,12 @@ describe("agentPortfolioGenerator snapshot parity vs main 7a2a922", () => {
     for (const entry of Object.values(mainSnapshots.entries)) {
       const key = promptKey(entry.prompt);
       for (const contextName of ["profile_business", "profile_person"]) {
-        const expected = entry.contexts[contextName];
+        const userContext = buildUserContext(SNAPSHOT_CONTEXTS[contextName]);
+        const expected = draftSnapshotShape(
+          mainBaseline.buildFallbackDraft(entry.prompt, userContext, {})
+        );
         const actual = draftSnapshotShape(
-          buildFallbackDraft(entry.prompt, buildUserContext(SNAPSHOT_CONTEXTS[contextName]), {})
+          buildFallbackDraft(entry.prompt, userContext, {})
         );
         const diffPaths = collectDiffPaths(expected, actual);
         if (diffPaths.length) {

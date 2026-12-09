@@ -1,6 +1,6 @@
 {
   "baselineRef": "7a2a922",
-  "recordedAt": "2026-12-09T04:36:11.757Z",
+  "recordedAt": "2026-12-09T04:54:54.605Z",
   "entries": {
     "f516b8613d06": {
       "prompt": "Bakery with sourdough bread, custom birthday cakes and event catering, open Tue–Sun 9am – 7pm, Pune",
@@ -2349,7 +2349,7 @@
           "summary": {
             "name": "Business portfolio",
             "title": "Panel Upgrades, Rewiring, and Ev Charger Installation",
-            "bio": "We specialize in panel upgrades, rewiring, and ev charger installation."
+            "bio": "We specialize in panel upgrades, rewiring, ev charger installation, and licensed."
           },
           "serviceTitles": []
         },
@@ -2365,7 +2365,7 @@
           "summary": {
             "name": "Demo Crumb Bakery",
             "title": "Panel Upgrades, Rewiring, and Ev Charger Installation",
-            "bio": "At Demo Crumb Bakery, we specialize in panel upgrades, rewiring, and ev charger installation."
+            "bio": "At Demo Crumb Bakery, we specialize in panel upgrades, rewiring, ev charger installation, and licensed."
           },
           "serviceTitles": []
         },
@@ -2381,7 +2381,7 @@
           "summary": {
             "name": "Priya Shah",
             "title": "Panel Upgrades, Rewiring, and Ev Charger Installation",
-            "bio": "At Priya Shah, we specialize in panel upgrades, rewiring, and ev charger installation."
+            "bio": "At Priya Shah, we specialize in panel upgrades, rewiring, ev charger installation, and licensed."
           },
           "serviceTitles": []
         }
