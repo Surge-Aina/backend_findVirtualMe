@@ -6,6 +6,9 @@ const Account = require("../../account-teams/models/Account");
 const AccountMembership = require("../../account-teams/models/AccountMembership");
 const User = require("../../../shared/models/User");
 const SharedAdminOrder = require("../models/SharedAdminOrder");
+const {
+  SharedAdminOrderCompleteIdempotency,
+} = require("../models/SharedAdminOrderCompleteIdempotency");
 const sharedAdminRoutes = require("../sharedAdmin.routes");
 const { redactPiiForLog } = require("../sharedAdminPii");
 const ordersService = require("../orders.service");
@@ -203,17 +206,6 @@ describe("shared-admin orders API", () => {
       lineItems: [{ name: "Item", quantity: 1, unitPriceCents: 100, lineTotalCents: 100 }],
       subtotalCents: 100,
       totalCents: 100,
-      completeIdempotencyKey: "stored-key",
-      completeIdempotencyResponse: ordersService.formatOrder({
-        _id: new mongoose.Types.ObjectId(),
-        orderNumber: "X",
-        status: "completed",
-        subtotalCents: 100,
-        totalCents: 100,
-        lineItems: [],
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      }),
     });
     const wrongKey = await request(app)
       .post(`/api/admin/orgs/${account._id}/orders/${completed._id}/complete`)
@@ -221,6 +213,81 @@ describe("shared-admin orders API", () => {
       .set("Idempotency-Key", "other-key");
     expect(wrongKey.status).toBe(409);
     expect(wrongKey.body.code).toBe("illegal_transition");
+  });
+
+  it("returns illegal_transition for PATCH on terminal orders including completed→completed", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const completed = await SharedAdminOrder.create({
+      org: account._id,
+      orderNumber: `ORD-${nonce()}`,
+      status: "completed",
+      lineItems: [{ name: "Item", quantity: 1, unitPriceCents: 100, lineTotalCents: 100 }],
+      subtotalCents: 100,
+      totalCents: 100,
+    });
+    const patchCompleted = await request(app)
+      .patch(`/api/admin/orgs/${account._id}/orders/${completed._id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ status: "completed" });
+    expect(patchCompleted.status).toBe(409);
+    expect(patchCompleted.body.code).toBe("illegal_transition");
+
+    const cancelled = await SharedAdminOrder.create({
+      org: account._id,
+      orderNumber: `ORD-${nonce()}`,
+      status: "cancelled",
+      lineItems: [{ name: "Item", quantity: 1, unitPriceCents: 100, lineTotalCents: 100 }],
+      subtotalCents: 100,
+      totalCents: 100,
+    });
+    const patchCancelled = await request(app)
+      .patch(`/api/admin/orgs/${account._id}/orders/${cancelled._id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ status: "open" });
+    expect(patchCancelled.status).toBe(409);
+    expect(patchCancelled.body.code).toBe("illegal_transition");
+  });
+
+  it("returns idempotency_key_reused when the same key completes a different order", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const orderA = await SharedAdminOrder.create({
+      org: account._id,
+      orderNumber: `ORD-A-${nonce()}`,
+      status: "open",
+      lineItems: [{ name: "Item", quantity: 1, unitPriceCents: 100, lineTotalCents: 100 }],
+      subtotalCents: 100,
+      totalCents: 100,
+    });
+    const orderB = await SharedAdminOrder.create({
+      org: account._id,
+      orderNumber: `ORD-B-${nonce()}`,
+      status: "open",
+      lineItems: [{ name: "Item", quantity: 1, unitPriceCents: 200, lineTotalCents: 200 }],
+      subtotalCents: 200,
+      totalCents: 200,
+    });
+    const idemKey = `shared-complete-${nonce()}`;
+
+    const first = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders/${orderA._id}/complete`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", idemKey);
+    expect(first.status).toBe(200);
+
+    const second = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders/${orderB._id}/complete`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", idemKey);
+    expect(second.status).toBe(422);
+    expect(second.body.code).toBe("idempotency_key_reused");
+
+    const stored = await SharedAdminOrderCompleteIdempotency.findOne({
+      org: account._id,
+      idempotencyKey: idemKey,
+    }).lean();
+    expect(String(stored.orderId)).toBe(String(orderA._id));
+    const orderBAfter = await SharedAdminOrder.findById(orderB._id).lean();
+    expect(orderBAfter.status).toBe("open");
   });
 
   it("patches draft to open, blocks terminal PATCH, and restricts cancel to admins", async () => {
@@ -289,6 +356,7 @@ describe("shared-admin orders API", () => {
       .patch(`/api/admin/orgs/${adminAccount._id}/orders/${openOrder._id}`)
       .set("Authorization", `Bearer ${adminToken}`)
       .send({ status: "completed" });
-    expect(patchToCompleted.status).toBe(400);
+    expect(patchToCompleted.status).toBe(409);
+    expect(patchToCompleted.body.code).toBe("illegal_transition");
   });
 });

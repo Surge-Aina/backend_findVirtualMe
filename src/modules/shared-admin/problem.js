@@ -30,6 +30,12 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
     const title = code === "illegal_transition" ? "Illegal transition" : "Conflict";
     return sendProblem(res, { status: 409, title, detail: err.message, code });
   }
+  if (status === 422) {
+    const code = err.code === "idempotency_key_reused" ? "idempotency_key_reused" : "unprocessable_entity";
+    const title =
+      code === "idempotency_key_reused" ? "Idempotency key reused" : "Unprocessable entity";
+    return sendProblem(res, { status: 422, title, detail: err.message, code });
+  }
   if (status === 501) {
     return sendProblem(res, {
       status: 501,

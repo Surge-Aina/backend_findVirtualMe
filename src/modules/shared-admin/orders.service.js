@@ -1,5 +1,9 @@
 const mongoose = require("mongoose");
 const SharedAdminOrder = require("./models/SharedAdminOrder");
+const {
+  SharedAdminOrderCompleteIdempotency,
+  COMPLETE_OPERATION,
+} = require("./models/SharedAdminOrderCompleteIdempotency");
 const usersRolesService = require("./usersRoles.service");
 const { PERMISSION, permissionsForRole } = require("./permissionsCatalog");
 
@@ -17,6 +21,13 @@ function illegalTransition(detail = "Illegal status transition") {
   const err = new Error(detail);
   err.status = 409;
   err.code = "illegal_transition";
+  return err;
+}
+
+function idempotencyKeyReused(detail = "Idempotency-Key was already used for another order") {
+  const err = new Error(detail);
+  err.status = 422;
+  err.code = "idempotency_key_reused";
   return err;
 }
 
@@ -128,14 +139,40 @@ function canPatchTransition(fromStatus, toStatus) {
   return false;
 }
 
-function idempotencyKeyMatches(doc, idempotencyKey) {
+async function findCompleteIdempotencyRecord(orgId, idempotencyKey) {
   const key = cleanString(idempotencyKey);
-  if (!key || !doc.completeIdempotencyKey) return false;
-  return doc.completeIdempotencyKey === key && doc.completeIdempotencyResponse != null;
+  if (!key) return null;
+  return SharedAdminOrderCompleteIdempotency.findOne({
+    org: orgId,
+    operation: COMPLETE_OPERATION,
+    idempotencyKey: key,
+  }).lean();
 }
 
-function replayCompleteResponse(doc) {
-  return { ...doc.completeIdempotencyResponse };
+function replayStoredCompleteResponse(record) {
+  return JSON.parse(JSON.stringify(record.responseBody));
+}
+
+async function persistCompleteIdempotency(orgId, orderId, idempotencyKey, responseBody) {
+  const key = cleanString(idempotencyKey);
+  if (!key) return;
+  try {
+    await SharedAdminOrderCompleteIdempotency.create({
+      org: orgId,
+      operation: COMPLETE_OPERATION,
+      idempotencyKey: key,
+      orderId,
+      responseBody: JSON.parse(JSON.stringify(responseBody)),
+    });
+  } catch (err) {
+    if (err.code === 11000) {
+      const existing = await findCompleteIdempotencyRecord(orgId, key);
+      if (existing && String(existing.orderId) !== String(orderId)) {
+        throw idempotencyKeyReused();
+      }
+    }
+    throw err;
+  }
 }
 
 function applyListFilters(filter, query = {}) {
@@ -223,7 +260,20 @@ async function getOrder(orgId, actor, orderId) {
 }
 
 async function updateOrderStatus(orgId, actor, orderId, body = {}) {
+  await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_UPDATE);
+  const doc = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
+  if (!doc) {
+    const err = new Error("Not found");
+    err.status = 404;
+    throw err;
+  }
+  if (TERMINAL_STATUSES.has(doc.status)) {
+    throw illegalTransition();
+  }
   const status = cleanString(body.status).toLowerCase();
+  if (status === "cancelled") {
+    await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_CANCEL);
+  }
   if (!PATCH_TARGET_STATUSES.includes(status)) {
     const err = new Error("status must be a valid order status");
     err.status = 400;
@@ -233,19 +283,6 @@ async function updateOrderStatus(orgId, actor, orderId, body = {}) {
     const err = new Error("Use POST /orders/{orderId}/complete to complete an order");
     err.status = 400;
     throw err;
-  }
-  await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_UPDATE);
-  if (status === "cancelled") {
-    await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_CANCEL);
-  }
-  const doc = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
-  if (!doc) {
-    const err = new Error("Not found");
-    err.status = 404;
-    throw err;
-  }
-  if (TERMINAL_STATUSES.has(doc.status)) {
-    throw illegalTransition();
   }
   if (!canPatchTransition(doc.status, status)) {
     throw illegalTransition();
@@ -266,10 +303,17 @@ async function completeOrder(orgId, actor, orderId, idempotencyKey) {
     err.status = 404;
     throw err;
   }
-  if (existing.status === "completed" || existing.status === "cancelled") {
-    if (idempotencyKeyMatches(existing, idempotencyKey)) {
-      return replayCompleteResponse(existing);
+  const key = cleanString(idempotencyKey);
+  if (key) {
+    const idem = await findCompleteIdempotencyRecord(orgId, key);
+    if (idem) {
+      if (String(idem.orderId) !== String(orderId)) {
+        throw idempotencyKeyReused();
+      }
+      return replayStoredCompleteResponse(idem);
     }
+  }
+  if (existing.status === "completed" || existing.status === "cancelled") {
     throw illegalTransition("Order cannot be completed from its current status");
   }
   if (existing.status !== "open") {
@@ -278,10 +322,10 @@ async function completeOrder(orgId, actor, orderId, idempotencyKey) {
   existing.status = "completed";
   await existing.save();
   const body = formatOrder(existing);
-  const key = cleanString(idempotencyKey);
   if (key) {
+    await persistCompleteIdempotency(orgId, existing._id, key, body);
     existing.completeIdempotencyKey = key;
-    existing.completeIdempotencyResponse = body;
+    existing.completeIdempotencyResponse = JSON.parse(JSON.stringify(body));
     await existing.save();
   }
   return body;
