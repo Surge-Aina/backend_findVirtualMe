@@ -437,15 +437,76 @@ function resolvePublicBusinessName(userContext = {}) {
   return "";
 }
 
+function profileAndPromptShareIndustryFamily(prompt = "", userContext = {}) {
+  const profileBiz = cleanString(userContext.businessName).toLowerCase();
+  const industry = cleanString(userContext.industry).toLowerCase();
+  const lower = cleanString(prompt).toLowerCase();
+  const profileFood =
+    industry.includes("bakery") ||
+    industry.includes("food") ||
+    industry.includes("restaurant") ||
+    /(bakery|bake|bread|cake)/.test(profileBiz);
+  if (profileFood) {
+    return /(bakery|bread|cake|bake|cater|pastry|cupcake|sourdough)/.test(lower);
+  }
+  const promptTag = inferIndustryTaglineFromPrompt(prompt);
+  const profileTag =
+    humanizeIndustry(userContext.industry) || inferIndustryTaglineFromPrompt(profileBiz);
+  if (promptTag && profileTag) {
+    return promptTag.toLowerCase() === profileTag.toLowerCase();
+  }
+  return false;
+}
+
+function offeringTitlesSafeWhenProfileBusinessDiffers(offerings = [], prompt = "", profileBiz = "") {
+  const blocked = new Set(
+    [
+      extractPromptBusinessName(prompt),
+      extractBusinessHintFromPrompt(prompt),
+    ]
+      .map((value) => cleanString(value).toLowerCase())
+      .filter(Boolean)
+  );
+  if (!blocked.size) return offerings;
+  return offerings.filter((title) => {
+    const lower = cleanString(title).toLowerCase();
+    if (!lower) return false;
+    for (const name of blocked) {
+      if (lower === name || lower.includes(name)) return false;
+    }
+    return true;
+  });
+}
+
 function buildSpecialtyTaglineFromPrompt(prompt = "", userContext = {}) {
+  const profileBiz = cleanString(userContext.businessName);
   const offerings = runOfferingExtractionPipeline(prompt);
+  if (profileBiz) {
+    const promptNamedBiz = cleanString(extractPromptBusinessName(prompt));
+  const promptMatchesProfileBiz =
+    promptNamedBiz && promptNamedBiz.toLowerCase() === profileBiz.toLowerCase();
+    const safeOfferings =
+      promptMatchesProfileBiz || profileAndPromptShareIndustryFamily(prompt, userContext)
+      ? offeringTitlesSafeWhenProfileBusinessDiffers(offerings, prompt, profileBiz)
+      : [];
+    if (safeOfferings.length) {
+      const slice = safeOfferings.slice(0, 3);
+      if (slice.length === 1) return slice[0];
+      if (slice.length === 2) return `${slice[0]} and ${slice[1]}`;
+      return `${slice.slice(0, -1).join(", ")}, and ${slice[slice.length - 1]}`;
+    }
+    const tag =
+      inferIndustryTaglineFromPrompt(prompt) || humanizeIndustry(userContext.industry);
+    if (tag) return tag;
+    return "";
+  }
   if (offerings.length) {
     const slice = offerings.slice(0, 3);
     if (slice.length === 1) return slice[0];
     if (slice.length === 2) return `${slice[0]} and ${slice[1]}`;
     return `${slice.slice(0, -1).join(", ")}, and ${slice[slice.length - 1]}`;
   }
-  const industryLabel = inferIndustryLabelFromPrompt(prompt);
+  const industryLabel = inferIndustryTaglineFromPrompt(prompt);
   if (
     industryLabel &&
     isLocalBusinessPrompt(prompt) &&
@@ -488,7 +549,9 @@ function marketingOfferingsFromPrompt(prompt = "") {
 }
 
 function buildLocalBusinessHeroDescription(prompt = "", userContext = {}) {
+  const profileBiz = cleanString(userContext.businessName);
   const biz =
+    profileBiz ||
     resolvePublicBusinessName(userContext) ||
     extractPromptBusinessName(prompt) ||
     extractBusinessHintFromPrompt(prompt);
@@ -716,31 +779,6 @@ function promptDerivedSiteLabel(prompt = "", userContext = {}) {
   return fallbackPortfolioTitleFromContext(userContext);
 }
 
-function industryTitleShouldOverrideOwner(industryTitle, personalName) {
-  const industry = cleanString(industryTitle);
-  const owner = cleanString(personalName);
-  if (!industry) return false;
-  if (!owner || isPlaceholderOwnerName(owner)) return true;
-  const industryWords = industry.split(/\s+/).filter(Boolean).length;
-  const ownerWords = owner.split(/\s+/).filter(Boolean).length;
-  if (industryWords >= 2) return true;
-  if (ownerWords >= 2 && industryWords === 1) {
-    if (owner.toLowerCase().includes(industry.toLowerCase())) return false;
-    if (!/\b(owner|founder|manager)\b/i.test(owner)) return false;
-  }
-  return true;
-}
-
-function normalizeSiteDisplayTitle(title) {
-  const v = cleanString(title);
-  if (!v) return v;
-  const lower = v.toLowerCase();
-  if (/\bhair\s+salon\b/.test(lower)) return "Hair Salon";
-  if (/\bnail\s+salon\b/.test(lower)) return "Nail Salon";
-  if (/\byoga\s+studio\b/.test(lower)) return "Yoga Studio";
-  return v;
-}
-
 function promptNamesExplicitBusiness(prompt) {
   const text = cleanString(prompt);
   if (!text) return false;
@@ -750,23 +788,16 @@ function promptNamesExplicitBusiness(prompt) {
 
 function resolveSiteDisplayName(prompt = "", userContext = {}) {
   const fromUserBusiness = cleanString(userContext.businessName);
-  if (fromUserBusiness) return normalizeSiteDisplayTitle(fromUserBusiness);
+  if (fromUserBusiness) return fromUserBusiness;
   const fromPromptBiz = extractBusinessHintFromPrompt(prompt);
-  if (fromPromptBiz) return normalizeSiteDisplayTitle(fromPromptBiz);
+  if (fromPromptBiz) return fromPromptBiz;
   const personalName = cleanString(userContext.name);
-  const meaningfulOwner =
-    personalName && !isPlaceholderOwnerName(personalName) ? personalName : "";
+  if (personalName && !isPlaceholderOwnerName(personalName)) return personalName;
   if (isLocalBusinessPrompt(prompt) && !promptNamesExplicitBusiness(prompt)) {
-    const industryTitle = inferIndustryLabelFromPrompt(prompt);
-    if (industryTitle) {
-      const normalized = normalizeSiteDisplayTitle(industryTitle);
-      if (!meaningfulOwner || industryTitleShouldOverrideOwner(normalized, meaningfulOwner)) {
-        return normalized;
-      }
-    }
+    const industryTitle = inferIndustrySiteTitleFromPrompt(prompt);
+    if (industryTitle) return industryTitle;
   }
-  if (meaningfulOwner) return meaningfulOwner;
-  return normalizeSiteDisplayTitle(promptDerivedSiteLabel(prompt, userContext));
+  return promptDerivedSiteLabel(prompt, userContext);
 }
 
 function portfolioTitleFromUserContext(userContext = {}, prompt = "") {
@@ -838,8 +869,31 @@ function formatOfferingsListForProse(offerings = []) {
   return `${lower.slice(0, -1).join(", ")}, and ${lower[lower.length - 1]}`;
 }
 
-function inferIndustryLabelFromPrompt(prompt) {
+function inferIndustryTaglineFromPrompt(prompt) {
   const lower = cleanString(prompt).toLowerCase();
+  if (/(dog\s+groom|pet\s+groom|grooming\s+studio|pet\s+care)/.test(lower)) return "Pet grooming";
+  if (/(salon|barber|hair|spa|beauty|nail)/.test(lower)) return "Salon";
+  if (/(restaurant|cafe|café|diner|bistro|eatery)/.test(lower)) return "Restaurant";
+  if (/(landscap|lawn|garden|yard\s+care)/.test(lower)) return "Landscaping";
+  if (/(bakery|bread|pastry|cake|bake)/.test(lower)) return "Bakery";
+  if (/(wedding\s+photographer|wedding\s+photograph|photographer|photograph)/.test(lower))
+    return "Photography";
+  if (/(personal\s+trainer|fitness)/.test(lower)) return "Personal training";
+  if (/(physio|physiotherapy)/.test(lower)) return "Physiotherapy";
+  if (/(coffee\s+shop|coffee\s+house)/.test(lower)) return "Coffee shop";
+  if (/(florist|bouquet)/.test(lower)) return "Florist";
+  if (/(tutor|tutoring)/.test(lower)) return "Tutoring";
+  if (/\bplumber\b/.test(lower)) return "Plumbing";
+  if (/\belectrician\b/.test(lower)) return "Electrical";
+  if (/\breal\s+estate\b/.test(lower)) return "Real estate";
+  if (/\baccountant\b|\bcpa\b/.test(lower)) return "Accounting";
+  if (/\bwedding\s+planner\b/.test(lower)) return "Wedding planning";
+  return "";
+}
+
+function inferIndustrySiteTitleFromPrompt(prompt) {
+  const lower = cleanString(prompt).toLowerCase();
+  if (/(dog\s+groom|pet\s+groom|grooming\s+studio|pet\s+care)/.test(lower)) return "Pet grooming";
   if (/\byoga\s+studio\b/.test(lower)) return "Yoga Studio";
   if (/\bnail\s+salon\b/.test(lower)) return "Nail Salon";
   if (/\bhair\s+salon\b/.test(lower)) return "Hair Salon";
@@ -863,6 +917,10 @@ function inferIndustryLabelFromPrompt(prompt) {
   if (/(florist|bouquet)/.test(lower)) return "Florist";
   if (/(tutor|tutoring)/.test(lower)) return "Tutoring";
   return "";
+}
+
+function inferIndustryLabelFromPrompt(prompt) {
+  return inferIndustrySiteTitleFromPrompt(prompt) || inferIndustryTaglineFromPrompt(prompt);
 }
 
 function hashStringForIndex(input = "") {
@@ -1229,8 +1287,16 @@ const LOCAL_BUSINESS_DENIED_SECTION_TYPES = new Set([
   "caseStudy",
 ]);
 
+function shouldDenyShowcaseSectionsForLocalPrompt(prompt = "") {
+  if (!isLocalBusinessPrompt(prompt)) return false;
+  const lower = cleanString(prompt).toLowerCase();
+  if (/\byoga\b/.test(lower)) return false;
+  if (/\breal\s+estate\b/.test(lower)) return false;
+  return true;
+}
+
 function filterSectionsForLocalBusiness(sections = [], prompt = "") {
-  if (!isLocalBusinessPrompt(prompt)) return sections;
+  if (!shouldDenyShowcaseSectionsForLocalPrompt(prompt)) return sections;
   return sections.filter(
     (section) => !LOCAL_BUSINESS_DENIED_SECTION_TYPES.has(cleanString(section?.type))
   );
@@ -1711,8 +1777,7 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
     /(certif|credential|licensed|license|accredit|board[- ]certified|pmp|scrum|aws certification)/.test(lower);
   const wantsLanguages =
     /(language|languages|bilingual|multilingual|english|spanish|french|german|arabic|portuguese)/.test(lower);
-  const wantsTeam =
-    !/\byoga\s+studio\b/.test(lower) && /(agency|studio|collective|team|crew)/.test(lower);
+  const wantsTeam = /(agency|studio|collective|team|crew)/.test(lower);
   const wantsVideo =
     /(video|reel|showreel|demo|walkthrough|youtube|vimeo|loom|talk)/.test(lower);
 
@@ -1735,7 +1800,9 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
   if (wantsLanguages) sections.push(createLanguagesSection());
   if (wantsVideo && !localBusiness) sections.push(createVideoEmbedSection());
 
-  if (!localBusiness) sections.push(createProjectsSection(prompt));
+  if (!localBusiness || !shouldDenyShowcaseSectionsForLocalPrompt(prompt)) {
+    sections.push(createProjectsSection(prompt));
+  }
   if (!looksLikeService && userContext.skills.length) sections.push(createSkillsSection(userContext));
   sections.push(createContactSection(userContext));
 
