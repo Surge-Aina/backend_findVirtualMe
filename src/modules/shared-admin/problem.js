@@ -26,7 +26,15 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
     return sendProblem(res, { status: 400, title: "Bad request", detail: err.message, code: "bad_request" });
   }
   if (status === 409) {
-    return sendProblem(res, { status: 409, title: "Conflict", detail: err.message, code: "conflict" });
+    const code = err.code === "illegal_transition" ? "illegal_transition" : "conflict";
+    const title = code === "illegal_transition" ? "Illegal transition" : "Conflict";
+    return sendProblem(res, { status: 409, title, detail: err.message, code });
+  }
+  if (status === 422) {
+    const code = err.code === "idempotency_key_reused" ? "idempotency_key_reused" : "unprocessable_entity";
+    const title =
+      code === "idempotency_key_reused" ? "Idempotency key reused" : "Unprocessable entity";
+    return sendProblem(res, { status: 422, title, detail: err.message, code });
   }
   if (status === 501) {
     return sendProblem(res, {

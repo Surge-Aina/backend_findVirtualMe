@@ -2,6 +2,7 @@ const { isSharedAdminApiEnabled } = require("../../shared/config/sharedAdminApi"
 const {
   isSharedAdminCustomersModuleEnabled,
 } = require("../../shared/config/sharedAdminCustomers");
+const { isSharedAdminOrdersModuleEnabled } = require("../../shared/config/sharedAdminOrders");
 const { sendProblem } = require("./problem");
 
 function sharedAdminApiGate(req, res, next) {
@@ -28,7 +29,20 @@ function sharedAdminCustomersModuleGate(req, res, next) {
   return next();
 }
 
+function sharedAdminOrdersModuleGate(req, res, next) {
+  if (!isSharedAdminOrdersModuleEnabled()) {
+    return sendProblem(res, {
+      status: 503,
+      title: "Service unavailable",
+      detail: "Shared admin orders module is disabled",
+      code: "module_disabled",
+    });
+  }
+  return next();
+}
+
 module.exports = {
   sharedAdminApiGate,
   sharedAdminCustomersModuleGate,
+  sharedAdminOrdersModuleGate,
 };

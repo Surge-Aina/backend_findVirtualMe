@@ -1,0 +1,75 @@
+const mongoose = require("mongoose");
+
+const lineItemSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 200 },
+    quantity: { type: Number, required: true, min: 0 },
+    unitPriceCents: { type: Number, required: true, min: 0 },
+    lineTotalCents: { type: Number, required: true, min: 0 },
+  },
+  { _id: false }
+);
+
+const sharedAdminOrderSchema = new mongoose.Schema(
+  {
+    org: { type: mongoose.Schema.Types.ObjectId, ref: "Account", required: true, index: true },
+    orderNumber: { type: String, required: true, trim: true, maxlength: 40 },
+    status: {
+      type: String,
+      enum: ["draft", "open", "completed", "cancelled"],
+      default: "draft",
+      index: true,
+    },
+    currency: { type: String, default: "USD", maxlength: 3 },
+    lineItems: { type: [lineItemSchema], default: [] },
+    subtotalCents: { type: Number, required: true, min: 0 },
+    taxCents: { type: Number, default: 0, min: 0 },
+    totalCents: { type: Number, required: true, min: 0 },
+    customerId: { type: mongoose.Schema.Types.ObjectId, ref: "SharedAdminCustomer", default: null },
+    customerFirstName: { type: String, default: "", trim: true, maxlength: 80 },
+    customerLastName: { type: String, default: "", trim: true, maxlength: 80 },
+    customerEmail: { type: String, default: "", trim: true, lowercase: true, maxlength: 320 },
+    customerPhone: { type: String, default: "", trim: true, maxlength: 40 },
+    shippingAddress: {
+      line1: { type: String, default: "", trim: true, maxlength: 120 },
+      line2: { type: String, default: "", trim: true, maxlength: 120 },
+      city: { type: String, default: "", trim: true, maxlength: 80 },
+      state: { type: String, default: "", trim: true, maxlength: 40 },
+      postalCode: { type: String, default: "", trim: true, maxlength: 20 },
+      country: { type: String, default: "", trim: true, maxlength: 2 },
+    },
+    searchTokens: { type: [String], default: [], index: true, select: false },
+    completeIdempotencyKey: { type: String, default: null, maxlength: 128 },
+    completeIdempotencyResponse: { type: mongoose.Schema.Types.Mixed, default: null },
+  },
+  { timestamps: true }
+);
+
+sharedAdminOrderSchema.index({ org: 1, orderNumber: 1 }, { unique: true });
+sharedAdminOrderSchema.index({ org: 1, createdAt: -1 });
+sharedAdminOrderSchema.index({ org: 1, customerEmail: 1 });
+
+function tokenizeCustomerSearch(doc) {
+  const text = [
+    doc.customerFirstName,
+    doc.customerLastName,
+    doc.customerEmail,
+    doc.customerPhone,
+  ]
+    .map((v) => (v == null ? "" : String(v).trim().toLowerCase()))
+    .filter(Boolean)
+    .join(" ");
+  if (!text) {
+    doc.searchTokens = [];
+    return;
+  }
+  doc.searchTokens = [...new Set(text.split(/\s+/).filter((t) => t.length >= 2))];
+}
+
+sharedAdminOrderSchema.pre("save", function assignSearchTokens() {
+  tokenizeCustomerSearch(this);
+});
+
+module.exports =
+  mongoose.models.SharedAdminOrder ||
+  mongoose.model("SharedAdminOrder", sharedAdminOrderSchema);

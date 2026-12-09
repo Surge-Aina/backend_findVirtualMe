@@ -1,0 +1,83 @@
+const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
+const ordersService = require("./orders.service");
+const { fromServiceError, sendProblem } = require("./problem");
+
+function cleanString(value) {
+  return value == null ? "" : String(value).trim();
+}
+
+function teamsUnavailable(res) {
+  return sendProblem(res, {
+    status: 404,
+    title: "Not found",
+    detail: "Account teams are not enabled",
+    code: "not_found",
+  });
+}
+
+exports.searchOrders = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const page = await ordersService.searchOrdersPage(
+      req.params.orgId,
+      req.user,
+      req.body || {},
+      req.query
+    );
+    res.json(page);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+  }
+};
+
+exports.listOrders = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const page = await ordersService.listOrdersPage(req.params.orgId, req.user, req.query);
+    res.json(page);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+  }
+};
+
+exports.getOrder = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const order = await ordersService.getOrder(req.params.orgId, req.user, req.params.orderId);
+    res.json(order);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Order not found" });
+  }
+};
+
+exports.completeOrder = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const idempotencyKey =
+      cleanString(req.get("Idempotency-Key")) || cleanString(req.get("idempotency-key"));
+    const order = await ordersService.completeOrder(
+      req.params.orgId,
+      req.user,
+      req.params.orderId,
+      idempotencyKey || undefined
+    );
+    res.json(order);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Order not found", req });
+  }
+};
+
+exports.updateOrderStatus = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const order = await ordersService.updateOrderStatus(
+      req.params.orgId,
+      req.user,
+      req.params.orderId,
+      req.body || {}
+    );
+    res.json(order);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Order not found" });
+  }
+};
