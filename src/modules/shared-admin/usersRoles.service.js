@@ -126,7 +126,7 @@ function listRoles() {
 async function getMyPermissions(orgId, actor) {
   const org = await getOrg(orgId, actor);
   const role = org.callerRole;
-  return { items: permissionsForRole(role) };
+  return { permissions: permissionsForRole(role) };
 }
 
 async function updateOrg(orgId, actor, body = {}) {

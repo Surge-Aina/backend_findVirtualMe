@@ -11,6 +11,21 @@ function teamsUnavailable(res) {
   });
 }
 
+exports.searchCustomers = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const page = await customersService.searchCustomersPage(
+      req.params.orgId,
+      req.user,
+      req.body || {},
+      req.query
+    );
+    res.json(page);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+  }
+};
+
 exports.listCustomers = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);

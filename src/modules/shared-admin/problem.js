@@ -24,6 +24,9 @@ function fromServiceError(res, err, { notFoundTitle = "Not found" } = {}) {
   if (status === 400) {
     return sendProblem(res, { status: 400, title: "Bad request", detail: err.message, code: "bad_request" });
   }
+  if (status === 409) {
+    return sendProblem(res, { status: 409, title: "Conflict", detail: err.message, code: "conflict" });
+  }
   if (status === 501) {
     return sendProblem(res, {
       status: 501,

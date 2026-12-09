@@ -8,6 +8,11 @@ info:
 
     All paths are relative to `<FVM_API_BASE>/api/admin` (see servers).
 
+    `GET .../me/permissions` returns `{ permissions: string[] }`.
+
+    Destructive deletes for integrations, partner-keys, and webhooks require built-in role
+    `account_admin` (documented on those modules when present).
+
     Permission strings match `AGREED_USERS_ROLES_PERMISSIONS` in uppointme/shared-admin:
     `org:read`, `org:update`, `members:read`, `members:invite`, `members:update_role`,
     `members:remove`, `roles:read`, `invites:read`, `invites:revoke`,
@@ -507,9 +512,9 @@ components:
             $ref: "#/components/schemas/Role"
     PermissionList:
       type: object
-      required: [items]
+      required: [permissions]
       properties:
-        items:
+        permissions:
           type: array
           items:
             type: string
