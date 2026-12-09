@@ -99,7 +99,46 @@ function escapeRegex(value) {
 async function listCustomersPage(orgId, actor, query = {}) {
   await assertOrgPermission(orgId, actor, PERMISSION.CUSTOMERS_READ);
   const lim = Math.min(Math.max(Number(query.limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
-  const filter = buildSearchFilter(orgId, query.search);
+  const filter = { org: orgId };
+  const status = cleanString(query.status).toLowerCase();
+  if (status && ["active", "archived"].includes(status)) filter.status = status;
+  const afterId = decodeCursor(query.cursor);
+  if (afterId) {
+    const anchor = await SharedAdminCustomer.findOne({ _id: afterId, org: orgId }).lean();
+    if (anchor) {
+      const cursorClause = {
+        $or: [
+          { updatedAt: { $lt: anchor.updatedAt } },
+          { updatedAt: anchor.updatedAt, _id: { $lt: anchor._id } },
+        ],
+      };
+      if (filter.$and) filter.$and.push(cursorClause);
+      else filter.$and = [cursorClause];
+    }
+  }
+  const rows = await SharedAdminCustomer.find(filter)
+    .sort({ updatedAt: -1, _id: -1 })
+    .limit(lim + 1)
+    .lean();
+  const hasMore = rows.length > lim;
+  const items = hasMore ? rows.slice(0, lim) : rows;
+  const nextCursor =
+    hasMore && items.length ? encodeCursor(items[items.length - 1]._id) : null;
+  return { items: items.map(formatCustomer), nextCursor };
+}
+
+async function searchCustomersPage(orgId, actor, body = {}, query = {}) {
+  await assertOrgPermission(orgId, actor, PERMISSION.CUSTOMERS_READ);
+  const q = cleanString(body.q);
+  if (!q) {
+    const err = new Error("q is required");
+    err.status = 400;
+    throw err;
+  }
+  const lim = Math.min(Math.max(Number(query.limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
+  const filter = buildSearchFilter(orgId, q);
+  const status = cleanString(query.status).toLowerCase();
+  if (status && ["active", "archived"].includes(status)) filter.status = status;
   const afterId = decodeCursor(query.cursor);
   if (afterId) {
     const anchor = await SharedAdminCustomer.findOne({ _id: afterId, org: orgId }).lean();
@@ -186,6 +225,7 @@ async function deleteCustomer(orgId, actor, customerId) {
 
 module.exports = {
   listCustomersPage,
+  searchCustomersPage,
   getCustomer,
   createCustomer,
   updateCustomer,

@@ -49,6 +49,12 @@ orgsRouter.get(
   customersCtrl.listCustomers
 );
 orgsRouter.post(
+  "/:orgId/customers/search",
+  sharedAdminCustomersModuleGate,
+  validateOrgIdParam,
+  customersCtrl.searchCustomers
+);
+orgsRouter.post(
   "/:orgId/customers",
   sharedAdminCustomersModuleGate,
   validateOrgIdParam,
