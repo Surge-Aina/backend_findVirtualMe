@@ -1,11 +1,13 @@
 const express = require("express");
 const auth = require("../../shared/middleware/auth");
-const { sharedAdminApiGate } = require("./sharedAdminApi.gate");
+const { sharedAdminApiGate, sharedAdminCustomersModuleGate } = require("./sharedAdminApi.gate");
 const ctrl = require("./usersRoles.controller");
+const customersCtrl = require("./customers.controller");
 const {
   validateOrgIdParam,
   validateMemberIdParam,
   validateInviteIdParam,
+  validateCustomerIdParam,
 } = require("./validateOrgParams.middleware");
 
 const router = express.Router();
@@ -39,6 +41,40 @@ orgsRouter.delete(
   ctrl.deleteMember
 );
 orgsRouter.get("/:orgId/roles", validateOrgIdParam, ctrl.listRoles);
+
+orgsRouter.get(
+  "/:orgId/customers",
+  sharedAdminCustomersModuleGate,
+  validateOrgIdParam,
+  customersCtrl.listCustomers
+);
+orgsRouter.post(
+  "/:orgId/customers",
+  sharedAdminCustomersModuleGate,
+  validateOrgIdParam,
+  customersCtrl.createCustomer
+);
+orgsRouter.get(
+  "/:orgId/customers/:customerId",
+  sharedAdminCustomersModuleGate,
+  validateOrgIdParam,
+  validateCustomerIdParam,
+  customersCtrl.getCustomer
+);
+orgsRouter.patch(
+  "/:orgId/customers/:customerId",
+  sharedAdminCustomersModuleGate,
+  validateOrgIdParam,
+  validateCustomerIdParam,
+  customersCtrl.updateCustomer
+);
+orgsRouter.delete(
+  "/:orgId/customers/:customerId",
+  sharedAdminCustomersModuleGate,
+  validateOrgIdParam,
+  validateCustomerIdParam,
+  customersCtrl.deleteCustomer
+);
 
 router.use("/orgs", orgsRouter);
 

@@ -27,6 +27,19 @@ function validateMemberIdParam(req, res, next) {
   return next();
 }
 
+function validateCustomerIdParam(req, res, next) {
+  const { customerId } = req.params;
+  if (!mongoose.isValidObjectId(customerId)) {
+    return sendProblem(res, {
+      status: 400,
+      title: "Bad request",
+      detail: "Invalid customerId",
+      code: "invalid_customer_id",
+    });
+  }
+  return next();
+}
+
 function validateInviteIdParam(req, res, next) {
   const { inviteId } = req.params;
   if (!mongoose.isValidObjectId(inviteId)) {
@@ -44,4 +57,5 @@ module.exports = {
   validateOrgIdParam,
   validateMemberIdParam,
   validateInviteIdParam,
+  validateCustomerIdParam,
 };

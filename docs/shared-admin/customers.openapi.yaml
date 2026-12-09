@@ -1,0 +1,153 @@
+openapi: 3.1.0
+info:
+  title: FindVirtualMe Shared Admin — Customers
+  version: 0.1.0
+  description: |
+    Org-scoped CRM customers for shared-admin consumers (FM-20 adapter v0.1).
+    Fields mirror UppointMe customer records: name, email, phone, company, notes, status.
+    Paths are relative to `<FVM_API_BASE>/api/admin`.
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+servers:
+  - url: /api/admin
+paths:
+  /orgs/{orgId}/customers:
+    get:
+      operationId: listCustomers
+      summary: List customers
+      x-permission: customers:read
+      tags: [Customers]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Customer page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerList"
+    post:
+      operationId: createCustomer
+      summary: Create customer
+      x-permission: customers:create
+      tags: [Customers]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerWrite"
+      responses:
+        "201":
+          description: Created customer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Customer"
+  /orgs/{orgId}/customers/{customerId}:
+    get:
+      operationId: getCustomer
+      summary: Get customer
+      x-permission: customers:read
+      tags: [Customers]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/customerId"
+      responses:
+        "200":
+          description: Customer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Customer"
+    patch:
+      operationId: updateCustomer
+      summary: Update customer
+      x-permission: customers:update
+      tags: [Customers]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/customerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerWrite"
+      responses:
+        "200":
+          description: Updated customer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Customer"
+    delete:
+      operationId: deleteCustomer
+      summary: Delete customer
+      x-permission: customers:delete
+      tags: [Customers]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/customerId"
+      responses:
+        "204":
+          description: Deleted
+components:
+  parameters:
+    orgId:
+      name: orgId
+      in: path
+      required: true
+      schema: { type: string }
+    customerId:
+      name: customerId
+      in: path
+      required: true
+      schema: { type: string }
+  schemas:
+    Customer:
+      type: object
+      required: [id, firstName, lastName, email, phone, company, notes, status]
+      properties:
+        id: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        email: { type: string, format: email }
+        phone: { type: string }
+        company: { type: string }
+        notes: { type: string }
+        status: { type: string, enum: [active, archived] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CustomerWrite:
+      type: object
+      required: [firstName]
+      properties:
+        firstName: { type: string, minLength: 1 }
+        lastName: { type: string }
+        email: { type: string, format: email }
+        phone: { type: string }
+        company: { type: string }
+        notes: { type: string }
+        status: { type: string, enum: [active, archived] }
+    CustomerList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Customer"
+        nextCursor:
+          type: string
+          nullable: true
