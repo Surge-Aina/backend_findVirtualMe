@@ -298,6 +298,9 @@ function isScheduleOrLocationFragment(phrase) {
   if (/^and$/i.test(lower)) return true;
   if (/^wi[- ]?fi$/i.test(lower)) return true;
   if (/^open\s+daily$/i.test(lower)) return true;
+  if (/^(?:licensed|insured|bonded)(?:\s+and\s+(?:licensed|insured|bonded))*$/i.test(lower)) {
+    return true;
+  }
   return false;
 }
 

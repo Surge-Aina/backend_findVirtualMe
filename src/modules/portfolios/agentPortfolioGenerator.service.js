@@ -539,9 +539,13 @@ function stripBusinessNameMetaPhrase(text) {
     .trim();
 }
 
+const GENERIC_INDUSTRY_DESCRIPTOR_NAME_RE =
+  /^(?:local\s+)?(?:yoga|nail|hair|neighborhood|family|wedding|mobile)\s+(?:studio|salon|restaurant|shop)|^(?:cpa|real\s+estate)\s+(?:firm|agent)|^wedding\s+planner$|^family\s+dentist$|^electrician$|^plumber$|^neighborhood\s+restaurant$/i;
+
 function isUnusableExtractedBusinessName(name) {
   const v = cleanString(name);
   if (!v) return true;
+  if (GENERIC_INDUSTRY_DESCRIPTOR_NAME_RE.test(v)) return true;
   if (isPlaceholderOwnerName(v)) return true;
   if (v.length > 48) return true;
   if (BUSINESS_NAME_META_PREFIX_RE.test(v) || BUSINESS_NAME_INLINE_META_RE.test(v)) return true;
@@ -1231,7 +1235,7 @@ function finalizeAgentDraft(draft, prompt = "", userContext = {}) {
 
 function isLocalBusinessPrompt(prompt) {
   const lower = cleanString(prompt).toLowerCase();
-  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|café|coffee shop|restaurant|bistro|diner|eatery|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|car detail|detailing|ceramic coating|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|event catering|catering for|florist|bouquet|wedding flowers|plant delivery|tutor|tutoring|personal trainer|\bfitness\b|physio|physiotherapy|wedding photograph|photographer|dentist|dental|teeth whitening)/.test(
+  return /(local business|handyman|cleaning|plumber|electrician|salon|nail salon|barber|cafe|café|coffee shop|restaurant|neighborhood restaurant|bistro|diner|eatery|bakery|artisan bread|cupcakes?|landscap|hvac|roofing|contractor|home service|repair service|auto detail|car detail|detailing|ceramic coating|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|wedding cake|event catering|catering for|florist|bouquet|wedding flowers|plant delivery|tutor|tutoring|personal trainer|\byoga\b|yoga studio|cpa|accountant|bookkeeping|tax prep|real estate|wedding planner|\bfitness\b|physio|physiotherapy|wedding photograph|photographer|dentist|dental|teeth whitening)/.test(
     lower
   );
 }
@@ -1635,7 +1639,7 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
   const localBusiness = isLocalBusinessPrompt(prompt);
   const looksLikeService =
     localBusiness ||
-    /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business|florist|tutor|tutoring|cleaning|detailing|trainer|physio|photographer|coffee)/.test(
+    /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business|florist|tutor|tutoring|cleaning|detailing|trainer|physio|photographer|coffee|electrician|plumber|accountant|cpa|real estate|wedding planner|yoga|nail salon|restaurant|bakery)/.test(
       lower
     );
   const looksLikeData =

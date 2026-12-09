@@ -352,6 +352,86 @@ const FIXTURES = [
       subtitle: "Teeth whitening",
     },
   },
+  {
+    name: "SMB fixture plumber emergency list",
+    prompt:
+      "Local plumber for burst pipes, drain clearing and water heater installs, Mon-Sat 7am–8pm, Phoenix",
+    industry: "home-services",
+    expectedServices: ["Burst Pipes", "Drain Clearing", "Water Heater Installs"],
+    hours: { weekdaysLabel: "Mon-Sat", weekdays: "7am – 8pm" },
+    descriptorPhrase: "local plumber",
+  },
+  {
+    name: "SMB fixture electrician panel and wiring",
+    prompt:
+      "Electrician for panel upgrades, rewiring and EV charger installation, licensed and insured",
+    industry: "home-services",
+    expectedServices: ["Panel Upgrades", "Rewiring", "Ev Charger Installation"],
+    descriptorPhrase: "electrician",
+  },
+  {
+    name: "SMB fixture yoga studio classes and schedule",
+    prompt:
+      "Yoga studio with beginner flow, power yoga and meditation, Mon-Fri 6am-9pm, Portland",
+    industry: "health-fitness",
+    expectedServices: ["Beginner Flow", "Power Yoga", "Meditation"],
+    hours: { weekdaysLabel: "Mon-Fri", weekdays: "6am – 9pm" },
+    descriptorPhrase: "yoga studio",
+  },
+  {
+    name: "SMB fixture nail salon services",
+    prompt: "Nail salon offering manicures, pedicures, gel nails and nail art",
+    industry: "beauty-wellness",
+    expectedServices: ["Manicures", "Pedicures", "Gel Nails", "Nail Art"],
+    descriptorPhrase: "nail salon",
+  },
+  {
+    name: "SMB fixture bakery without name comma list",
+    prompt: "Artisan breads, cupcakes and custom wedding cakes, Wed-Sun 8am-3pm, Seattle",
+    industry: "food-bakery",
+    expectedServices: ["Artisan Breads", "Cupcakes", "Custom Wedding Cakes"],
+    hours: { weekdaysLabel: "Wed-Sun", weekdays: "8am – 3pm" },
+  },
+  {
+    name: "SMB fixture accountant tax and payroll",
+    prompt: "CPA firm for tax preparation, bookkeeping and payroll support",
+    industry: "other",
+    expectedServices: ["Tax Preparation", "Bookkeeping", "Payroll Support"],
+    descriptorPhrase: "cpa firm",
+  },
+  {
+    name: "SMB fixture real estate agent listings",
+    prompt:
+      "Real estate agent helping buyers and sellers with home valuations and buyer tours",
+    industry: "other",
+    expectedServices: ["Home Valuations", "Buyer Tours"],
+    descriptorPhrase: "real estate agent",
+  },
+  {
+    name: "SMB fixture wedding planner coordination",
+    prompt:
+      "Wedding planner for full coordination, day-of management and vendor referrals",
+    industry: "other",
+    expectedServices: ["Full Coordination", "Day-of Management", "Vendor Referrals"],
+    descriptorPhrase: "wedding planner",
+  },
+  {
+    name: "SMB fixture dentist cleanings and exams",
+    prompt: "Family dentist for routine cleanings, exams and fillings",
+    industry: "health-fitness",
+    expectedServices: ["Routine Cleanings", "Exams", "Fillings"],
+    descriptorPhrase: "family dentist",
+  },
+  {
+    name: "SMB fixture restaurant dine-in hours",
+    prompt:
+      "Neighborhood restaurant with pasta, wood-fired pizza and weekend brunch, open Tue-Sun 11am-10pm",
+    industry: "restaurant-cafe",
+    expectedServices: ["Pasta", "Wood-fired Pizza", "Weekend brunch"],
+    hours: { weekdaysLabel: "Tue-Sun", weekdays: "11am – 10pm" },
+    heroMustNotMatch: /\bopen\b/i,
+    descriptorPhrase: "neighborhood restaurant",
+  },
 ];
 
 describe("prompt offering extraction fixtures", () => {
