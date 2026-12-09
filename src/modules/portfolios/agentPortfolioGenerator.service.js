@@ -824,10 +824,12 @@ function resolveSiteDisplayName(prompt = "", userContext = {}) {
   if (fromPromptBiz) return fromPromptBiz;
   const personalName = cleanString(userContext.name);
   if (personalName && !isPlaceholderOwnerName(personalName)) return personalName;
-  if (isLocalBusinessPrompt(prompt) && !promptNamesExplicitBusiness(prompt)) {
+  if (!profileHasNamedIdentity(userContext) && !promptNamesExplicitBusiness(prompt)) {
     const industryTitle = inferIndustrySiteTitleFromPrompt(prompt);
     if (industryTitle) return industryTitle;
-    if (!profileHasNamedIdentity(userContext)) return "Local Business";
+    if (isLocalBusinessPrompt(prompt) || /^local business website$/i.test(cleanString(prompt))) {
+      return "Local Business";
+    }
   }
   return promptDerivedSiteLabel(prompt, userContext);
 }
@@ -1396,9 +1398,18 @@ function finalizeAgentDraftAnonymous(draft, prompt = "", userContext = {}) {
 
 function isLocalBusinessPrompt(prompt) {
   const lower = cleanString(prompt).toLowerCase();
-  return /(local business|handyman|cleaning|plumber|electrician|salon|nail salon|barber|cafe|café|coffee shop|restaurant|neighborhood restaurant|bistro|diner|eatery|bakery|artisan bread|cupcakes?|landscap|hvac|roofing|contractor|home service|repair service|auto detail|car detail|detailing|ceramic coating|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|wedding cake|event catering|catering for|florist|bouquet|wedding flowers|plant delivery|tutor|tutoring|personal trainer|\byoga\b|yoga studio|cpa|accountant|bookkeeping|tax prep|real estate|wedding planner|\bfitness\b|physio|physiotherapy|wedding photograph|photographer|dentist|dental|teeth whitening)/.test(
+  return /(local business|handyman|cleaning|plumber|salon|barber|cafe|café|coffee shop|restaurant|bistro|diner|eatery|bakery|landscap|hvac|roofing|contractor|home service|repair service|auto detail|car detail|detailing|ceramic coating|pet groom|dog groom|grooming studio|pet care|dine[- ]in|takeout|brunch|sourdough|birthday cake|custom cake|event catering|catering for|florist|bouquet|wedding flowers|plant delivery|tutor|tutoring|personal trainer|\bfitness\b|physio|physiotherapy|wedding photograph|photographer|dentist|dental|teeth whitening)/.test(
     lower
   );
+}
+
+/** Anonymous-only hero/services uplift (main 7a2a922 had summary-only for these). */
+function noNamePromptWantsAddedHeroServices(prompt) {
+  const lower = cleanString(prompt).toLowerCase();
+  if (/\bcpa\s+firm\b/.test(lower) || /\baccountant\b/.test(lower)) return true;
+  if (/\belectrician\b/.test(lower)) return true;
+  if (/\bwedding\s+planner\b/.test(lower)) return true;
+  return false;
 }
 
 function normalizeThemeId(themeId) {
@@ -1804,9 +1815,10 @@ function buildFallbackDraftAnonymous(prompt, userContext, payload = {}) {
   const localBusiness = isLocalBusinessPrompt(prompt);
   const looksLikeService =
     localBusiness ||
-    /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business|florist|tutor|tutoring|cleaning|detailing|trainer|physio|photographer|coffee|electrician|plumber|accountant|cpa|real estate|wedding planner|yoga|nail salon|restaurant|bakery)/.test(
+    /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business|florist|tutor|tutoring|cleaning|detailing|trainer|physio|photographer|coffee)/.test(
       lower
     );
+  const includeHeroServices = looksLikeService || noNamePromptWantsAddedHeroServices(prompt);
   const looksLikeData =
     /(data|dashboard|analytics|machine learning|ml|ai|insight|experiment|model)/.test(lower);
   const looksLikeNarrative =
@@ -1824,10 +1836,10 @@ function buildFallbackDraftAnonymous(prompt, userContext, payload = {}) {
     /(video|reel|showreel|demo|walkthrough|youtube|vimeo|loom|talk)/.test(lower);
 
   const sections = [];
-  if (looksLikeService) sections.push(createHeroSection(prompt, userContext));
+  if (includeHeroServices) sections.push(createHeroSection(prompt, userContext));
   sections.push(createSummarySection(prompt, userContext));
 
-  if (looksLikeService) sections.push(createServicesSection(prompt, userContext));
+  if (includeHeroServices) sections.push(createServicesSection(prompt, userContext));
   const hoursSection = createHoursSectionFromPrompt(prompt);
   if (hoursSection) sections.push(hoursSection);
   if (wantsFaq) sections.push(createFaqSection());
@@ -1842,9 +1854,7 @@ function buildFallbackDraftAnonymous(prompt, userContext, payload = {}) {
   if (wantsLanguages) sections.push(createLanguagesSection());
   if (wantsVideo && !localBusiness) sections.push(createVideoEmbedSection());
 
-  if (looksLikeService) {
-    sections.push(createProjectsSection(prompt));
-  }
+  if (!localBusiness) sections.push(createProjectsSection(prompt));
   if (!looksLikeService && userContext.skills.length) sections.push(createSkillsSection(userContext));
   sections.push(createContactSection(userContext));
 
