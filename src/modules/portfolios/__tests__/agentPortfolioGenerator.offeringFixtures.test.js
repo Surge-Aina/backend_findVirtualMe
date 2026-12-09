@@ -14,7 +14,11 @@ const BASE_USER = {
 const NO_OWNER_PROFILE = { firstName: "", lastName: "", email: "" };
 
 function buildDraft(prompt, overrides = {}) {
-  return buildFallbackDraft(prompt, buildUserContext({ ...BASE_USER, ...overrides }), {});
+  return buildFallbackDraft(
+    prompt,
+    buildUserContext({ ...BASE_USER, ...NO_OWNER_PROFILE, ...overrides }),
+    {}
+  );
 }
 
 function serviceTitles(draft) {
@@ -292,7 +296,7 @@ const FIXTURES = [
     expectedServices: ["Wedding photography", "Engagement shoots", "Photo albums"],
     useDefaults: true,
     descriptorPhrase: "wedding photographer",
-    expectedSummaryTitle: "Photography",
+    expectedSummaryTitle: "Wedding photography",
   },
   {
     name: "physiotherapy clinic for injury list",

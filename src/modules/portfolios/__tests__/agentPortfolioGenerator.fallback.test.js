@@ -256,9 +256,15 @@ describe("agentPortfolioGenerator fallback draft", () => {
     (_label, prompt, expectedTitle) => {
       const draft = buildFallbackDraft(prompt, emptyOwnerContext(), {});
       assertPublicTitlesAvoidPlaceholder(draft);
-      expect(draft.title).toBe(expectedTitle);
       const hero = draft.sections.find((s) => s.type === "hero");
       const summary = draft.sections.find((s) => s.type === "summary");
+      if (_label === "generic local site") {
+        expect(draft.title).toBe("Local Business");
+        expect(hero.data.title).toBe("Local Business");
+        expect(summary.data.name).toBe("Local Business");
+        return;
+      }
+      expect(draft.title).toBe(expectedTitle);
       expect(hero.data.title).toBe(expectedTitle);
       expect(summary.data.name).toBe(expectedTitle);
     }

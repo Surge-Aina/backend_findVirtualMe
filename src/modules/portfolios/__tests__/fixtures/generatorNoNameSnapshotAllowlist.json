@@ -1,0 +1,97 @@
+{
+  "description": "no_profile snapshot paths allowed to differ from main 7a2a922 (intended anonymous-owner improvements only)",
+  "pathsByPromptKey": {
+    "718b36bd5633": [
+      "title",
+      "hero.title",
+      "summary.name"
+    ],
+    "8825c4ca9e72": [
+      "title",
+      "hero.title",
+      "summary.name"
+    ],
+    "81f68faf1a76": [
+      "title",
+      "hero.title",
+      "summary.name"
+    ],
+    "17493fba0365": [
+      "title",
+      "hero.title",
+      "summary.name"
+    ],
+    "bd25104d600b": [
+      "title",
+      "hero.title",
+      "summary.name"
+    ],
+    "9fe67155f2f5": [
+      "hero.subtitle",
+      "summary.title"
+    ],
+    "fcd8112bdd19": [
+      "title",
+      "hero.title",
+      "summary.name"
+    ],
+    "22d7dc973301": [
+      "title",
+      "sectionTypes[0]",
+      "sectionTypes[1]",
+      "sectionTypes[2]",
+      "sectionTypes[3]",
+      "sectionTypes[4]",
+      "hero",
+      "summary.name",
+      "serviceTitles[0]",
+      "serviceTitles[1]",
+      "serviceTitles[2]"
+    ],
+    "96a445917c64": [
+      "sectionTypes[0]",
+      "sectionTypes[1]",
+      "sectionTypes[2]",
+      "sectionTypes[3]",
+      "sectionTypes[4]",
+      "hero",
+      "serviceTitles[0]",
+      "serviceTitles[1]",
+      "serviceTitles[2]"
+    ],
+    "4b8106a5a419": [
+      "title",
+      "sectionTypes[0]",
+      "sectionTypes[1]",
+      "sectionTypes[2]",
+      "sectionTypes[3]",
+      "hero",
+      "summary.name",
+      "serviceTitles[0]",
+      "serviceTitles[1]",
+      "serviceTitles[2]"
+    ],
+    "4318f89bc6a9": [
+      "title",
+      "hero.title",
+      "summary.name"
+    ],
+    "d5f0ae559392": [
+      "title",
+      "sectionTypes[0]",
+      "sectionTypes[1]",
+      "sectionTypes[2]",
+      "sectionTypes[3]",
+      "hero",
+      "summary.name",
+      "serviceTitles[0]",
+      "serviceTitles[1]",
+      "serviceTitles[2]"
+    ],
+    "b6eeeecda8c4": [
+      "title",
+      "hero.title",
+      "summary.name"
+    ]
+  }
+}

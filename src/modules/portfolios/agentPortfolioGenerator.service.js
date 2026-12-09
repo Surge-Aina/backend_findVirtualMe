@@ -14,6 +14,7 @@ const {
   PortfolioValidationError,
   getClosestKnownBlocks,
 } = require("./portfolio.service");
+const mainBaseline = require("./agentPortfolioGenerator.mainBaseline");
 
 const OPENAI_MODEL = "gpt-4o-mini";
 const GENERATION_VERSION = "2026-03-25";
@@ -368,6 +369,15 @@ function cleanString(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** Main-parity path when the profile has a business or person name. */
+function profileHasNamedIdentity(userContext = {}) {
+  if (cleanString(userContext.businessName)) return true;
+  if (cleanString(userContext.firstName) || cleanString(userContext.lastName)) return true;
+  const displayName = cleanString(userContext.name);
+  if (displayName && !/^your name$/i.test(displayName)) return true;
+  return false;
+}
+
 function isPlainObject(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
@@ -478,6 +488,18 @@ function offeringTitlesSafeWhenProfileBusinessDiffers(offerings = [], prompt = "
   });
 }
 
+function distinctTaglineFromSiteTitle(tagline, prompt = "", userContext = {}) {
+  const value = cleanString(tagline);
+  if (!value) return "";
+  const site = cleanString(resolveSiteDisplayName(prompt, userContext));
+  if (site && value.toLowerCase() === site.toLowerCase()) {
+    const alt = inferIndustryTaglineFromPrompt(prompt);
+    if (alt && alt.toLowerCase() !== site.toLowerCase()) return alt;
+    return "";
+  }
+  return value;
+}
+
 function buildSpecialtyTaglineFromPrompt(prompt = "", userContext = {}) {
   const profileBiz = cleanString(userContext.businessName);
   const offerings = runOfferingExtractionPipeline(prompt);
@@ -502,22 +524,23 @@ function buildSpecialtyTaglineFromPrompt(prompt = "", userContext = {}) {
   }
   if (offerings.length) {
     const slice = offerings.slice(0, 3);
-    if (slice.length === 1) return slice[0];
-    if (slice.length === 2) return `${slice[0]} and ${slice[1]}`;
-    return `${slice.slice(0, -1).join(", ")}, and ${slice[slice.length - 1]}`;
+    if (slice.length === 1) return distinctTaglineFromSiteTitle(slice[0], prompt, userContext);
+    if (slice.length === 2) {
+      return distinctTaglineFromSiteTitle(`${slice[0]} and ${slice[1]}`, prompt, userContext);
+    }
+    return distinctTaglineFromSiteTitle(
+      `${slice.slice(0, -1).join(", ")}, and ${slice[slice.length - 1]}`,
+      prompt,
+      userContext
+    );
   }
   const industryLabel = inferIndustryTaglineFromPrompt(prompt);
-  if (
-    industryLabel &&
-    isLocalBusinessPrompt(prompt) &&
-    !extractBusinessHintFromPrompt(prompt) &&
-    !promptNamesExplicitBusiness(prompt)
-  ) {
-    return industryLabel;
+  if (industryLabel && isLocalBusinessPrompt(prompt) && !promptNamesExplicitBusiness(prompt)) {
+    return distinctTaglineFromSiteTitle(industryLabel, prompt, userContext);
   }
   const skills = (userContext.skills || []).filter(Boolean).slice(0, 3);
   if (skills.length) {
-    return `Specializing in ${skills.join(", ")}.`;
+    return distinctTaglineFromSiteTitle(`Specializing in ${skills.join(", ")}.`, prompt, userContext);
   }
   return "";
 }
@@ -527,15 +550,23 @@ function buildSummaryTagline(userContext = {}, prompt = "") {
   if (tagline && !isPromptLeakText(tagline)) return tagline;
   const specialtyTagline = buildSpecialtyTaglineFromPrompt(prompt, userContext);
   if (specialtyTagline) return specialtyTagline;
+  const promptIndustryTag = inferIndustryTaglineFromPrompt(prompt);
+  if (promptIndustryTag && isLocalBusinessPrompt(prompt)) {
+    return distinctTaglineFromSiteTitle(promptIndustryTag, prompt, userContext);
+  }
   const industryLabel = humanizeIndustry(userContext.industry);
   const profileBiz = resolvePublicBusinessName(userContext);
   const promptBiz = extractBusinessHintFromPrompt(prompt);
   if (promptBiz && industryLabel && !profileBiz) {
     return `${promptBiz} — ${industryLabel}`;
   }
-  if (industryLabel && isLocalBusinessPrompt(prompt)) return industryLabel;
-  if (industryLabel && !profileBiz) return industryLabel;
-  if (promptBiz) return promptBiz;
+  if (industryLabel && isLocalBusinessPrompt(prompt)) {
+    return distinctTaglineFromSiteTitle(industryLabel, prompt, userContext);
+  }
+  if (industryLabel && !profileBiz) {
+    return distinctTaglineFromSiteTitle(industryLabel, prompt, userContext);
+  }
+  if (promptBiz) return distinctTaglineFromSiteTitle(promptBiz, prompt, userContext);
   return "";
 }
 
@@ -796,6 +827,7 @@ function resolveSiteDisplayName(prompt = "", userContext = {}) {
   if (isLocalBusinessPrompt(prompt) && !promptNamesExplicitBusiness(prompt)) {
     const industryTitle = inferIndustrySiteTitleFromPrompt(prompt);
     if (industryTitle) return industryTitle;
+    if (!profileHasNamedIdentity(userContext)) return "Local Business";
   }
   return promptDerivedSiteLabel(prompt, userContext);
 }
@@ -876,6 +908,7 @@ function inferIndustryTaglineFromPrompt(prompt) {
   if (/(restaurant|cafe|café|diner|bistro|eatery)/.test(lower)) return "Restaurant";
   if (/(landscap|lawn|garden|yard\s+care)/.test(lower)) return "Landscaping";
   if (/(bakery|bread|pastry|cake|bake)/.test(lower)) return "Bakery";
+  if (/\bwedding\s+photographer\b/.test(lower)) return "Wedding photography";
   if (/(wedding\s+photographer|wedding\s+photograph|photographer|photograph)/.test(lower))
     return "Photography";
   if (/(personal\s+trainer|fitness)/.test(lower)) return "Personal training";
@@ -1311,7 +1344,13 @@ function applyBusinessBrandingToSections(sections = [], prompt = "", userContext
     const data = isPlainObject(section.data) ? { ...section.data } : {};
     if (type === "summary" && siteName) {
       data.name = siteName;
-      if (tagline && !isPromptLeakText(tagline, prompt)) data.title = tagline;
+      if (
+        tagline &&
+        !isPromptLeakText(tagline, prompt) &&
+        tagline.toLowerCase() !== siteName.toLowerCase()
+      ) {
+        data.title = tagline;
+      }
       if (!cleanString(data.bio) || isPromptLeakText(data.bio, prompt)) {
         data.bio = buildSummaryBlurb(userContext, prompt);
       }
@@ -1324,7 +1363,7 @@ function applyBusinessBrandingToSections(sections = [], prompt = "", userContext
       const heroTagline =
         buildSpecialtyTaglineFromPrompt(prompt, userContext) ||
         (tagline && !isPromptLeakText(tagline, prompt) ? tagline : "");
-      if (heroTagline) {
+      if (heroTagline && heroTagline.toLowerCase() !== siteName.toLowerCase()) {
         data.subtitle = heroTagline;
         data.tagline = heroTagline;
       }
@@ -1473,7 +1512,11 @@ function createSummarySection(prompt, userContext) {
     type: "summary",
     data: {
       name: siteName,
-      title: tagline || humanizeIndustry(userContext.industry) || "Welcome",
+      title:
+        tagline ||
+        inferIndustryTaglineFromPrompt(prompt) ||
+        humanizeIndustry(userContext.industry) ||
+        "Welcome",
       bio: buildSummaryBlurb(userContext, prompt),
       summary: buildSummaryBlurb(userContext, prompt),
       email,
@@ -1757,7 +1800,7 @@ function createTableSection() {
   };
 }
 
-function buildFallbackDraft(prompt, userContext, payload = {}) {
+function buildFallbackDraftAnonymous(prompt, userContext, payload = {}) {
   const lower = cleanString(prompt).toLowerCase();
   const localBusiness = isLocalBusinessPrompt(prompt);
   const looksLikeService =
@@ -1820,7 +1863,7 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
   );
 }
 
-function normalizeGeneratedDraft(draft, prompt, userContext, payload = {}) {
+function normalizeGeneratedDraftAnonymous(draft, prompt, userContext, payload = {}) {
   if (!isPlainObject(draft)) {
     return buildFallbackDraft(prompt, userContext, payload);
   }
@@ -2158,7 +2201,7 @@ async function generateEditDraftWithOpenAI(instruction, userContext, currentPort
   };
 }
 
-async function proposeAgentPortfolioEdit(user = {}, savedPortfolio = {}, payload = {}) {
+async function proposeAgentPortfolioEditAnonymous(user = {}, savedPortfolio = {}, payload = {}) {
   const instruction = cleanString(payload.instruction);
   if (!instruction) {
     throw new PortfolioValidationError("instruction is required", {
@@ -2265,7 +2308,7 @@ async function generateDraftWithOpenAI(prompt, userContext, payload = {}) {
   };
 }
 
-async function generateAgentPortfolioFromPrompt(ownerId, user = {}, payload = {}) {
+async function generateAgentPortfolioFromPromptAnonymous(ownerId, user = {}, payload = {}) {
   const prompt = cleanString(payload.prompt);
   if (!prompt) {
     throw new PortfolioValidationError("prompt is required", {
@@ -2319,6 +2362,36 @@ async function generateAgentPortfolioFromPrompt(ownerId, user = {}, payload = {}
   };
 }
 
+function buildFallbackDraft(prompt, userContext, payload = {}) {
+  if (profileHasNamedIdentity(userContext)) {
+    return mainBaseline.buildFallbackDraft(prompt, userContext, payload);
+  }
+  return buildFallbackDraftAnonymous(prompt, userContext, payload);
+}
+
+function normalizeGeneratedDraft(draft, prompt, userContext, payload = {}) {
+  if (profileHasNamedIdentity(userContext)) {
+    return mainBaseline.normalizeGeneratedDraft(draft, prompt, userContext, payload);
+  }
+  return normalizeGeneratedDraftAnonymous(draft, prompt, userContext, payload);
+}
+
+async function proposeAgentPortfolioEdit(user = {}, savedPortfolio = {}, payload = {}) {
+  const userContext = buildUserContext(user, payload);
+  if (profileHasNamedIdentity(userContext)) {
+    return mainBaseline.proposeAgentPortfolioEdit(user, savedPortfolio, payload);
+  }
+  return proposeAgentPortfolioEditAnonymous(user, savedPortfolio, payload);
+}
+
+async function generateAgentPortfolioFromPrompt(ownerId, user = {}, payload = {}) {
+  const userContext = buildUserContext(user, payload);
+  if (profileHasNamedIdentity(userContext)) {
+    return mainBaseline.generateAgentPortfolioFromPrompt(ownerId, user, payload);
+  }
+  return generateAgentPortfolioFromPromptAnonymous(ownerId, user, payload);
+}
+
 module.exports = {
   ALLOWED_THEMES,
   GENERATION_VERSION,
@@ -2328,4 +2401,5 @@ module.exports = {
   buildFallbackDraft,
   buildUserContext,
   normalizeGeneratedDraft,
+  profileHasNamedIdentity,
 };
