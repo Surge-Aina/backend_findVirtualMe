@@ -1,4 +1,5 @@
 const PROBLEM_BASE = "https://findvirtual.me/problems";
+const { redactPiiForLog } = require("./sharedAdminPii");
 
 function sendProblem(res, { status, title, detail, code = "error" }) {
   res
@@ -13,7 +14,7 @@ function sendProblem(res, { status, title, detail, code = "error" }) {
     });
 }
 
-function fromServiceError(res, err, { notFoundTitle = "Not found" } = {}) {
+function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
   const status = err.status || 500;
   if (status === 403) {
     return sendProblem(res, { status: 403, title: "Forbidden", detail: err.message, code: "forbidden" });
@@ -35,7 +36,15 @@ function fromServiceError(res, err, { notFoundTitle = "Not found" } = {}) {
       code: "not_implemented",
     });
   }
-  console.error("shared_admin_error", { name: err.name, code: err.code });
+  console.error(
+    "shared_admin_error",
+    redactPiiForLog({
+      name: err.name,
+      code: err.code,
+      path: req?.path,
+      body: req?.body,
+    })
+  );
   return sendProblem(res, {
     status: 500,
     title: "Internal server error",

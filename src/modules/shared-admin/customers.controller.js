@@ -22,7 +22,7 @@ exports.searchCustomers = async (req, res) => {
     );
     res.json(page);
   } catch (err) {
-    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+    fromServiceError(res, err, { notFoundTitle: "Organization not found", req });
   }
 };
 
