@@ -388,6 +388,7 @@ const FIXTURES = [
       "Electrician for panel upgrades, rewiring and EV charger installation, licensed and insured",
     industry: "home-services",
     expectedServices: ["Panel Upgrades", "Rewiring", "Ev Charger Installation", "Licensed"],
+    expectedDraftServices: ["Panel Upgrades", "Rewiring", "Ev Charger Installation"],
     descriptorPhrase: "electrician",
   },
   {

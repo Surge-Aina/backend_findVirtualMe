@@ -2,6 +2,7 @@ const mainBaseline = require("../agentPortfolioGenerator.mainBaseline");
 const {
   buildFallbackDraft,
   buildUserContext,
+  isBareCredentialQualifier,
 } = require("../agentPortfolioGenerator.service");
 const allowlistDoc = require("./fixtures/generatorNoNameSnapshotAllowlist.json");
 const {
@@ -53,6 +54,21 @@ describe("agentPortfolioGenerator snapshot parity vs main 7a2a922", () => {
       }
     }
     expect(failures).toEqual([]);
+  });
+
+  it("no_profile service items are never bare credential qualifiers", () => {
+    for (const prompt of SNAPSHOT_PROMPTS) {
+      const draft = buildFallbackDraft(
+        prompt,
+        buildUserContext(SNAPSHOT_CONTEXTS.no_profile),
+        {}
+      );
+      const services = draft.sections.find((section) => section.type === "services");
+      if (!services || !Array.isArray(services.data?.items)) continue;
+      for (const item of services.data.items) {
+        expect(isBareCredentialQualifier(item?.title)).toBe(false);
+      }
+    }
   });
 
   it("taglines do not repeat site title on no_profile drafts", () => {

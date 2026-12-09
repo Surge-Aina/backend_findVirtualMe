@@ -1412,6 +1412,56 @@ function noNamePromptWantsAddedHeroServices(prompt) {
   return false;
 }
 
+const CREDENTIAL_QUALIFIER_WORD =
+  "(?:licensed|insured|bonded|certified|accredited|registered)";
+
+function isBareCredentialQualifier(text) {
+  const normalized = cleanString(text).toLowerCase().replace(/\./g, "");
+  if (!normalized) return false;
+  return new RegExp(
+    `^${CREDENTIAL_QUALIFIER_WORD}(?:\\s+and\\s+${CREDENTIAL_QUALIFIER_WORD})*$`,
+    "i"
+  ).test(normalized);
+}
+
+function filterCredentialQualifierTitles(titles = []) {
+  return titles.filter((title) => !isBareCredentialQualifier(title));
+}
+
+function buildAnonymousUpliftHeroDescription(prompt = "", userContext = {}) {
+  const offerings = filterCredentialQualifierTitles(marketingOfferingsFromPrompt(prompt));
+  const proseList = formatOfferingsListForProse(offerings);
+  if (proseList) {
+    return `We specialize in ${proseList}.`;
+  }
+  return buildLocalBusinessHeroDescription(prompt, userContext);
+}
+
+function sanitizeAnonymousUpliftHeroSection(section, prompt, userContext) {
+  if (!section || section.type !== "hero" || !isPlainObject(section.data)) return section;
+  return {
+    ...section,
+    data: {
+      ...section.data,
+      description: buildAnonymousUpliftHeroDescription(prompt, userContext),
+    },
+  };
+}
+
+function sanitizeAnonymousUpliftServicesSection(section) {
+  if (!section || section.type !== "services" || !isPlainObject(section.data)) return section;
+  const items = Array.isArray(section.data.items)
+    ? section.data.items.filter((item) => !isBareCredentialQualifier(item?.title))
+    : section.data.items;
+  return {
+    ...section,
+    data: {
+      ...section.data,
+      items,
+    },
+  };
+}
+
 function normalizeThemeId(themeId) {
   const cleaned = cleanString(themeId).toLowerCase();
   return ALLOWED_THEMES.includes(cleaned) ? cleaned : DEFAULT_THEME;
@@ -1818,6 +1868,8 @@ function buildFallbackDraftAnonymous(prompt, userContext, payload = {}) {
     /(agency|studio|service|consult|freelance|repair|home|clinic|brand|business|florist|tutor|tutoring|cleaning|detailing|trainer|physio|photographer|coffee)/.test(
       lower
     );
+  const upliftHeroServices =
+    noNamePromptWantsAddedHeroServices(prompt) && !looksLikeService;
   const includeHeroServices = looksLikeService || noNamePromptWantsAddedHeroServices(prompt);
   const looksLikeData =
     /(data|dashboard|analytics|machine learning|ml|ai|insight|experiment|model)/.test(lower);
@@ -1836,10 +1888,22 @@ function buildFallbackDraftAnonymous(prompt, userContext, payload = {}) {
     /(video|reel|showreel|demo|walkthrough|youtube|vimeo|loom|talk)/.test(lower);
 
   const sections = [];
-  if (includeHeroServices) sections.push(createHeroSection(prompt, userContext));
+  if (includeHeroServices) {
+    let heroSection = createHeroSection(prompt, userContext);
+    if (upliftHeroServices) {
+      heroSection = sanitizeAnonymousUpliftHeroSection(heroSection, prompt, userContext);
+    }
+    sections.push(heroSection);
+  }
   sections.push(createSummarySection(prompt, userContext));
 
-  if (includeHeroServices) sections.push(createServicesSection(prompt, userContext));
+  if (includeHeroServices) {
+    let servicesSection = createServicesSection(prompt, userContext);
+    if (upliftHeroServices) {
+      servicesSection = sanitizeAnonymousUpliftServicesSection(servicesSection);
+    }
+    sections.push(servicesSection);
+  }
   const hoursSection = createHoursSectionFromPrompt(prompt);
   if (hoursSection) sections.push(hoursSection);
   if (wantsFaq) sections.push(createFaqSection());
@@ -2411,4 +2475,5 @@ module.exports = {
   buildUserContext,
   normalizeGeneratedDraft,
   profileHasNamedIdentity,
+  isBareCredentialQualifier,
 };
