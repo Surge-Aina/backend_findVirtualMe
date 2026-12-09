@@ -716,6 +716,21 @@ function promptDerivedSiteLabel(prompt = "", userContext = {}) {
   return fallbackPortfolioTitleFromContext(userContext);
 }
 
+function industryTitleShouldOverrideOwner(industryTitle, personalName) {
+  const industry = cleanString(industryTitle);
+  const owner = cleanString(personalName);
+  if (!industry) return false;
+  if (!owner || isPlaceholderOwnerName(owner)) return true;
+  const industryWords = industry.split(/\s+/).filter(Boolean).length;
+  const ownerWords = owner.split(/\s+/).filter(Boolean).length;
+  if (industryWords >= 2) return true;
+  if (ownerWords >= 2 && industryWords === 1) {
+    if (owner.toLowerCase().includes(industry.toLowerCase())) return false;
+    if (!/\b(owner|founder|manager)\b/i.test(owner)) return false;
+  }
+  return true;
+}
+
 function normalizeSiteDisplayTitle(title) {
   const v = cleanString(title);
   if (!v) return v;
@@ -738,12 +753,19 @@ function resolveSiteDisplayName(prompt = "", userContext = {}) {
   if (fromUserBusiness) return normalizeSiteDisplayTitle(fromUserBusiness);
   const fromPromptBiz = extractBusinessHintFromPrompt(prompt);
   if (fromPromptBiz) return normalizeSiteDisplayTitle(fromPromptBiz);
+  const personalName = cleanString(userContext.name);
+  const meaningfulOwner =
+    personalName && !isPlaceholderOwnerName(personalName) ? personalName : "";
   if (isLocalBusinessPrompt(prompt) && !promptNamesExplicitBusiness(prompt)) {
     const industryTitle = inferIndustryLabelFromPrompt(prompt);
-    if (industryTitle) return normalizeSiteDisplayTitle(industryTitle);
+    if (industryTitle) {
+      const normalized = normalizeSiteDisplayTitle(industryTitle);
+      if (!meaningfulOwner || industryTitleShouldOverrideOwner(normalized, meaningfulOwner)) {
+        return normalized;
+      }
+    }
   }
-  const personalName = cleanString(userContext.name);
-  if (personalName && !isPlaceholderOwnerName(personalName)) return personalName;
+  if (meaningfulOwner) return meaningfulOwner;
   return normalizeSiteDisplayTitle(promptDerivedSiteLabel(prompt, userContext));
 }
 

@@ -271,7 +271,7 @@ describe("agentPortfolioGenerator fallback draft", () => {
     assertPublicTitlesAvoidPlaceholder(draft);
     const blob = JSON.stringify(draft);
     expect(blob).not.toMatch(/For A Local Hair Salon/i);
-    expect(draft.title).toBe("Salon");
+    expect(draft.title).toBe("Hair Salon");
   });
 
   it("omits placeholder Your Name from service copy when profile name is missing", () => {
