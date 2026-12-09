@@ -1,0 +1,255 @@
+const mongoose = require("mongoose");
+const SharedAdminOrder = require("./models/SharedAdminOrder");
+const usersRolesService = require("./usersRoles.service");
+const { PERMISSION, permissionsForRole } = require("./permissionsCatalog");
+
+const DEFAULT_LIMIT = 25;
+const MAX_LIMIT = 100;
+const STATUSES = ["pending", "confirmed", "processing", "completed", "cancelled"];
+const OPEN_STATUSES = ["pending", "confirmed", "processing"];
+
+function cleanString(value) {
+  return value == null ? "" : String(value).trim();
+}
+
+function encodeCursor(id) {
+  return Buffer.from(String(id), "utf8").toString("base64url");
+}
+
+function decodeCursor(cursor) {
+  if (!cursor || typeof cursor !== "string") return null;
+  try {
+    const raw = Buffer.from(cursor, "base64url").toString("utf8");
+    return mongoose.isValidObjectId(raw) ? raw : null;
+  } catch (_err) {
+    return null;
+  }
+}
+
+function parseDateBound(value, endOfDay = false) {
+  const raw = cleanString(value);
+  if (!raw) return null;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) {
+    const err = new Error("Invalid date filter");
+    err.status = 400;
+    throw err;
+  }
+  if (endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    d.setUTCHours(23, 59, 59, 999);
+  }
+  return d;
+}
+
+function buildSearchTokens(q) {
+  const text = cleanString(q).toLowerCase();
+  if (!text) return [];
+  return [...new Set(text.split(/\s+/).filter((t) => t.length >= 2))];
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function assertOrgPermission(orgId, actor, permission) {
+  const org = await usersRolesService.getOrg(orgId, actor);
+  const allowed = permissionsForRole(org.callerRole);
+  if (!allowed.includes(permission)) {
+    const err = new Error("Forbidden");
+    err.status = 403;
+    throw err;
+  }
+  return org;
+}
+
+function formatShippingAddress(addr) {
+  if (!addr || typeof addr !== "object") {
+    return {
+      line1: "",
+      line2: "",
+      city: "",
+      state: "",
+      postalCode: "",
+      country: "",
+    };
+  }
+  return {
+    line1: addr.line1 || "",
+    line2: addr.line2 || "",
+    city: addr.city || "",
+    state: addr.state || "",
+    postalCode: addr.postalCode || "",
+    country: addr.country || "",
+  };
+}
+
+function formatLineItem(item) {
+  return {
+    name: item.name,
+    quantity: item.quantity,
+    unitPriceCents: item.unitPriceCents,
+    lineTotalCents: item.lineTotalCents,
+  };
+}
+
+function formatOrder(doc) {
+  return {
+    id: String(doc._id),
+    orderNumber: doc.orderNumber,
+    status: doc.status,
+    currency: doc.currency || "USD",
+    lineItems: Array.isArray(doc.lineItems) ? doc.lineItems.map(formatLineItem) : [],
+    subtotalCents: doc.subtotalCents,
+    taxCents: doc.taxCents ?? 0,
+    totalCents: doc.totalCents,
+    customerId: doc.customerId ? String(doc.customerId) : null,
+    customerFirstName: doc.customerFirstName || "",
+    customerLastName: doc.customerLastName || "",
+    customerEmail: doc.customerEmail || "",
+    customerPhone: doc.customerPhone || "",
+    shippingAddress: formatShippingAddress(doc.shippingAddress),
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+function applyListFilters(filter, query = {}) {
+  const status = cleanString(query.status).toLowerCase();
+  if (status && STATUSES.includes(status)) filter.status = status;
+  const createdFrom = parseDateBound(query.createdFrom || query.createdAfter);
+  const createdTo = parseDateBound(query.createdTo || query.createdBefore, true);
+  if (createdFrom || createdTo) {
+    filter.createdAt = {};
+    if (createdFrom) filter.createdAt.$gte = createdFrom;
+    if (createdTo) filter.createdAt.$lte = createdTo;
+  }
+}
+
+async function listOrdersPage(orgId, actor, query = {}) {
+  await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_READ);
+  const limit = Math.min(Math.max(parseInt(query.limit, 10) || DEFAULT_LIMIT, 1), MAX_LIMIT);
+  const cursorId = decodeCursor(query.cursor);
+  const filter = { org: orgId };
+  applyListFilters(filter, query);
+  if (cursorId) filter._id = { $lt: new mongoose.Types.ObjectId(cursorId) };
+
+  const docs = await SharedAdminOrder.find(filter)
+    .sort({ _id: -1 })
+    .limit(limit + 1)
+    .lean();
+  const hasMore = docs.length > limit;
+  const items = hasMore ? docs.slice(0, limit) : docs;
+  const nextCursor = hasMore ? encodeCursor(items[items.length - 1]._id) : null;
+  return {
+    items: items.map(formatOrder),
+    nextCursor,
+  };
+}
+
+async function searchOrdersPage(orgId, actor, body = {}, query = {}) {
+  await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_READ);
+  const q = cleanString(body.q);
+  if (!q) {
+    const err = new Error("q is required");
+    err.status = 400;
+    throw err;
+  }
+  const limit = Math.min(Math.max(parseInt(query.limit, 10) || DEFAULT_LIMIT, 1), MAX_LIMIT);
+  const cursorId = decodeCursor(query.cursor);
+  const filter = { org: orgId };
+  applyListFilters(filter, query);
+  const tokens = buildSearchTokens(q);
+  if (tokens.length) {
+    filter.$and = tokens.map((token) => ({
+      $or: [
+        { customerEmail: new RegExp(escapeRegex(token), "i") },
+        { customerFirstName: new RegExp(escapeRegex(token), "i") },
+        { customerLastName: new RegExp(escapeRegex(token), "i") },
+        { customerPhone: new RegExp(escapeRegex(token), "i") },
+        { searchTokens: token },
+      ],
+    }));
+  }
+  if (cursorId) filter._id = { $lt: new mongoose.Types.ObjectId(cursorId) };
+
+  const docs = await SharedAdminOrder.find(filter)
+    .sort({ _id: -1 })
+    .limit(limit + 1)
+    .lean();
+  const hasMore = docs.length > limit;
+  const items = hasMore ? docs.slice(0, limit) : docs;
+  const nextCursor = hasMore ? encodeCursor(items[items.length - 1]._id) : null;
+  return {
+    items: items.map(formatOrder),
+    nextCursor,
+  };
+}
+
+async function getOrder(orgId, actor, orderId) {
+  await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_READ);
+  const doc = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
+  if (!doc) {
+    const err = new Error("Not found");
+    err.status = 404;
+    throw err;
+  }
+  return formatOrder(doc);
+}
+
+async function updateOrderStatus(orgId, actor, orderId, body = {}) {
+  await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_UPDATE);
+  const status = cleanString(body.status).toLowerCase();
+  if (!STATUSES.includes(status)) {
+    const err = new Error("status must be a valid order status");
+    err.status = 400;
+    throw err;
+  }
+  if (status === "completed") {
+    const err = new Error("Use POST /orders/{orderId}/complete to complete an order");
+    err.status = 400;
+    throw err;
+  }
+  const doc = await SharedAdminOrder.findOneAndUpdate(
+    { _id: orderId, org: orgId },
+    { $set: { status } },
+    { new: true }
+  );
+  if (!doc) {
+    const err = new Error("Not found");
+    err.status = 404;
+    throw err;
+  }
+  return formatOrder(doc);
+}
+
+async function completeOrder(orgId, actor, orderId) {
+  await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_UPDATE);
+  const existing = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
+  if (!existing) {
+    const err = new Error("Not found");
+    err.status = 404;
+    throw err;
+  }
+  if (existing.status === "completed") {
+    return formatOrder(existing);
+  }
+  if (!OPEN_STATUSES.includes(existing.status)) {
+    const err = new Error("Order cannot be completed from its current status");
+    err.status = 409;
+    throw err;
+  }
+  existing.status = "completed";
+  await existing.save();
+  return formatOrder(existing);
+}
+
+module.exports = {
+  listOrdersPage,
+  searchOrdersPage,
+  getOrder,
+  updateOrderStatus,
+  completeOrder,
+  STATUSES,
+  OPEN_STATUSES,
+  buildSearchTokens,
+};
