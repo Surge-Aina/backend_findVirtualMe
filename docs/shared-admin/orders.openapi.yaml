@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FindVirtualMe Shared Admin — Orders
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Org-scoped orders for shared-admin consumers (FM-20 adapter v0.1).
     PII (customer name/email/phone, shipping address, search `q`) is marked `x-pii` and must not appear in logs.
@@ -23,7 +23,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [pending, confirmed, processing, completed, cancelled]
+            enum: [draft, open, completed, cancelled]
         - name: createdFrom
           in: query
           description: ISO-8601 date or date-time (inclusive)
@@ -57,7 +57,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [pending, confirmed, processing, completed, cancelled]
+            enum: [draft, open, completed, cancelled]
         - name: createdFrom
           in: query
           schema: { type: string, format: date-time }
@@ -102,6 +102,9 @@ paths:
     patch:
       operationId: updateOrderStatus
       summary: Update order status (not for completion)
+      description: |
+        Updates status for `draft` or `open` orders only. Setting `cancelled` requires `orders:cancel`
+        (account administrators). `completed` and `cancelled` orders cannot be modified.
       x-permission: orders:update
       tags: [Orders]
       parameters:
@@ -120,13 +123,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Order"
+        "403":
+          description: Missing permission (for example cancelling without orders:cancel)
+        "409":
+          description: Illegal status transition (`illegal_transition`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /orgs/{orgId}/orders/{orderId}/complete:
     post:
       operationId: completeOrder
-      summary: Mark order completed (idempotent)
+      summary: Mark order completed
       description: |
-        Completes an open order (`pending`, `confirmed`, or `processing`).
-        No-op when already `completed`. Returns 409 when status is `cancelled`.
+        Completes an `open` order. Returns `409` with code `illegal_transition` when status is
+        `completed` or `cancelled`, unless the request repeats the same `Idempotency-Key` as the
+        original successful completion, in which case the stored response is replayed.
       x-permission: orders:update
       tags: [Orders]
       parameters:
@@ -141,7 +153,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Order"
         "409":
-          description: Order cannot be completed from its current status
+          description: Order cannot be completed from its current status (`illegal_transition`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
   parameters:
     orgId:
@@ -161,6 +177,16 @@ components:
       required: true
       schema: { type: string }
   schemas:
+    Problem:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          enum: [illegal_transition, forbidden, not_found, bad_request]
     OrderSearchRequest:
       type: object
       required: [q]
@@ -195,7 +221,7 @@ components:
         orderNumber: { type: string }
         status:
           type: string
-          enum: [pending, confirmed, processing, completed, cancelled]
+          enum: [draft, open, completed, cancelled]
         currency: { type: string }
         lineItems:
           type: array
@@ -219,7 +245,7 @@ components:
       properties:
         status:
           type: string
-          enum: [pending, confirmed, processing, cancelled]
+          enum: [draft, open, cancelled]
     OrderList:
       type: object
       required: [items]

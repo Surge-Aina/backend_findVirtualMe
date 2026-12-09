@@ -16,8 +16,8 @@ const sharedAdminOrderSchema = new mongoose.Schema(
     orderNumber: { type: String, required: true, trim: true, maxlength: 40 },
     status: {
       type: String,
-      enum: ["pending", "confirmed", "processing", "completed", "cancelled"],
-      default: "pending",
+      enum: ["draft", "open", "completed", "cancelled"],
+      default: "draft",
       index: true,
     },
     currency: { type: String, default: "USD", maxlength: 3 },
@@ -38,7 +38,9 @@ const sharedAdminOrderSchema = new mongoose.Schema(
       postalCode: { type: String, default: "", trim: true, maxlength: 20 },
       country: { type: String, default: "", trim: true, maxlength: 2 },
     },
-    searchTokens: { type: [String], default: [], index: true },
+    searchTokens: { type: [String], default: [], index: true, select: false },
+    completeIdempotencyKey: { type: String, default: null, maxlength: 128 },
+    completeIdempotencyResponse: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   { timestamps: true }
 );

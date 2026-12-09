@@ -2,6 +2,10 @@ const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
 const ordersService = require("./orders.service");
 const { fromServiceError, sendProblem } = require("./problem");
 
+function cleanString(value) {
+  return value == null ? "" : String(value).trim();
+}
+
 function teamsUnavailable(res) {
   return sendProblem(res, {
     status: 404,
@@ -49,14 +53,17 @@ exports.getOrder = async (req, res) => {
 exports.completeOrder = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const idempotencyKey =
+      cleanString(req.get("Idempotency-Key")) || cleanString(req.get("idempotency-key"));
     const order = await ordersService.completeOrder(
       req.params.orgId,
       req.user,
-      req.params.orderId
+      req.params.orderId,
+      idempotencyKey || undefined
     );
     res.json(order);
   } catch (err) {
-    fromServiceError(res, err, { notFoundTitle: "Order not found" });
+    fromServiceError(res, err, { notFoundTitle: "Order not found", req });
   }
 };
 

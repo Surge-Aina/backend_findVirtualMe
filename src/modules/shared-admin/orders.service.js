@@ -5,11 +5,19 @@ const { PERMISSION, permissionsForRole } = require("./permissionsCatalog");
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
-const STATUSES = ["pending", "confirmed", "processing", "completed", "cancelled"];
-const OPEN_STATUSES = ["pending", "confirmed", "processing"];
+const STATUSES = ["draft", "open", "completed", "cancelled"];
+const TERMINAL_STATUSES = new Set(["completed", "cancelled"]);
+const PATCH_TARGET_STATUSES = ["draft", "open", "cancelled"];
 
 function cleanString(value) {
   return value == null ? "" : String(value).trim();
+}
+
+function illegalTransition(detail = "Illegal status transition") {
+  const err = new Error(detail);
+  err.status = 409;
+  err.code = "illegal_transition";
+  return err;
 }
 
 function encodeCursor(id) {
@@ -113,6 +121,23 @@ function formatOrder(doc) {
   };
 }
 
+function canPatchTransition(fromStatus, toStatus) {
+  if (fromStatus === toStatus) return true;
+  if (fromStatus === "draft" && (toStatus === "open" || toStatus === "cancelled")) return true;
+  if (fromStatus === "open" && toStatus === "cancelled") return true;
+  return false;
+}
+
+function idempotencyKeyMatches(doc, idempotencyKey) {
+  const key = cleanString(idempotencyKey);
+  if (!key || !doc.completeIdempotencyKey) return false;
+  return doc.completeIdempotencyKey === key && doc.completeIdempotencyResponse != null;
+}
+
+function replayCompleteResponse(doc) {
+  return { ...doc.completeIdempotencyResponse };
+}
+
 function applyListFilters(filter, query = {}) {
   const status = cleanString(query.status).toLowerCase();
   if (status && STATUSES.includes(status)) filter.status = status;
@@ -173,6 +198,7 @@ async function searchOrdersPage(orgId, actor, body = {}, query = {}) {
   if (cursorId) filter._id = { $lt: new mongoose.Types.ObjectId(cursorId) };
 
   const docs = await SharedAdminOrder.find(filter)
+    .select("+searchTokens")
     .sort({ _id: -1 })
     .limit(limit + 1)
     .lean();
@@ -197,9 +223,8 @@ async function getOrder(orgId, actor, orderId) {
 }
 
 async function updateOrderStatus(orgId, actor, orderId, body = {}) {
-  await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_UPDATE);
   const status = cleanString(body.status).toLowerCase();
-  if (!STATUSES.includes(status)) {
+  if (!PATCH_TARGET_STATUSES.includes(status)) {
     const err = new Error("status must be a valid order status");
     err.status = 400;
     throw err;
@@ -209,20 +234,31 @@ async function updateOrderStatus(orgId, actor, orderId, body = {}) {
     err.status = 400;
     throw err;
   }
-  const doc = await SharedAdminOrder.findOneAndUpdate(
-    { _id: orderId, org: orgId },
-    { $set: { status } },
-    { new: true }
-  );
+  await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_UPDATE);
+  if (status === "cancelled") {
+    await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_CANCEL);
+  }
+  const doc = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
   if (!doc) {
     const err = new Error("Not found");
     err.status = 404;
     throw err;
   }
+  if (TERMINAL_STATUSES.has(doc.status)) {
+    throw illegalTransition();
+  }
+  if (!canPatchTransition(doc.status, status)) {
+    throw illegalTransition();
+  }
+  if (doc.status === status) {
+    return formatOrder(doc);
+  }
+  doc.status = status;
+  await doc.save();
   return formatOrder(doc);
 }
 
-async function completeOrder(orgId, actor, orderId) {
+async function completeOrder(orgId, actor, orderId, idempotencyKey) {
   await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_UPDATE);
   const existing = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
   if (!existing) {
@@ -230,17 +266,25 @@ async function completeOrder(orgId, actor, orderId) {
     err.status = 404;
     throw err;
   }
-  if (existing.status === "completed") {
-    return formatOrder(existing);
+  if (existing.status === "completed" || existing.status === "cancelled") {
+    if (idempotencyKeyMatches(existing, idempotencyKey)) {
+      return replayCompleteResponse(existing);
+    }
+    throw illegalTransition("Order cannot be completed from its current status");
   }
-  if (!OPEN_STATUSES.includes(existing.status)) {
-    const err = new Error("Order cannot be completed from its current status");
-    err.status = 409;
-    throw err;
+  if (existing.status !== "open") {
+    throw illegalTransition("Order cannot be completed from its current status");
   }
   existing.status = "completed";
   await existing.save();
-  return formatOrder(existing);
+  const body = formatOrder(existing);
+  const key = cleanString(idempotencyKey);
+  if (key) {
+    existing.completeIdempotencyKey = key;
+    existing.completeIdempotencyResponse = body;
+    await existing.save();
+  }
+  return body;
 }
 
 module.exports = {
@@ -250,6 +294,8 @@ module.exports = {
   updateOrderStatus,
   completeOrder,
   STATUSES,
-  OPEN_STATUSES,
+  TERMINAL_STATUSES,
   buildSearchTokens,
+  formatOrder,
+  illegalTransition,
 };

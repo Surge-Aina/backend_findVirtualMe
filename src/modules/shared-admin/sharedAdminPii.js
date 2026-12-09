@@ -9,6 +9,7 @@ const PII_ROOT_KEYS = new Set([
   "customerName",
   "customerEmail",
   "customerPhone",
+  "searchTokens",
 ]);
 
 function redactPiiValue(key, value) {
