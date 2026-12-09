@@ -112,8 +112,9 @@ describe("shared-admin customers API", () => {
     expect(create.body.company).toBe("North Studio");
 
     const list = await request(app)
-      .get(`/api/admin/orgs/${account._id}/customers?search=Jane`)
-      .set("Authorization", `Bearer ${token}`);
+      .post(`/api/admin/orgs/${account._id}/customers/search`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ q: "Jane" });
     expect(list.status).toBe(200);
     expect(list.body.items).toHaveLength(1);
 

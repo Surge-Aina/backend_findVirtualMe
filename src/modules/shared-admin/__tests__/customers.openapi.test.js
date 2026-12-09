@@ -10,6 +10,8 @@ describe("customers OpenAPI spec", () => {
     const api = await SwaggerParser.validate(specPath);
     expect(api.openapi).toMatch(/^3\.1\./);
     expect(api.paths["/orgs/{orgId}/customers"].get["x-permission"]).toBe("customers:read");
+    expect(api.paths["/orgs/{orgId}/customers/search"].post["x-permission"]).toBe("customers:read");
+    expect(api.components.schemas.CustomerSearchRequest.properties.q["x-pii"]).toBe(true);
     expect(api.paths["/orgs/{orgId}/customers"].post["x-permission"]).toBe("customers:create");
     expect(api.paths["/orgs/{orgId}/customers/{customerId}"].patch["x-permission"]).toBe(
       "customers:update"

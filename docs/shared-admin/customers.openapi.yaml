@@ -1,10 +1,12 @@
 openapi: 3.1.0
 info:
   title: FindVirtualMe Shared Admin — Customers
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Org-scoped CRM customers for shared-admin consumers (FM-20 adapter v0.1).
-    Fields mirror UppointMe customer records: name, email, phone, company, notes, status.
+    Customer name, email, and phone are marked `x-pii` and must not appear in logs.
+    `POST .../customers/search` is used for name/email lookup; `GET .../customers` accepts
+    only non-PII filters (status, paging).
     Paths are relative to `<FVM_API_BASE>/api/admin`.
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 servers:
@@ -13,14 +15,14 @@ paths:
   /orgs/{orgId}/customers:
     get:
       operationId: listCustomers
-      summary: List customers
+      summary: List customers (non-PII filters only)
       x-permission: customers:read
       tags: [Customers]
       parameters:
         - $ref: "#/components/parameters/orgId"
-        - name: search
+        - name: status
           in: query
-          schema: { type: string }
+          schema: { type: string, enum: [active, archived] }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
@@ -54,6 +56,36 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Customer"
+  /orgs/{orgId}/customers/search:
+    post:
+      operationId: searchCustomers
+      summary: Search customers by name, email, or phone
+      x-permission: customers:read
+      tags: [Customers]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, archived] }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerSearchRequest"
+      responses:
+        "200":
+          description: Matching customers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerList"
   /orgs/{orgId}/customers/{customerId}:
     get:
       operationId: getCustomer
@@ -115,15 +147,24 @@ components:
       required: true
       schema: { type: string }
   schemas:
+    CustomerSearchRequest:
+      type: object
+      required: [q]
+      properties:
+        q:
+          type: string
+          minLength: 1
+          description: Name, email, company, or phone fragment
+          x-pii: true
     Customer:
       type: object
       required: [id, firstName, lastName, email, phone, company, notes, status]
       properties:
         id: { type: string }
-        firstName: { type: string }
-        lastName: { type: string }
-        email: { type: string, format: email }
-        phone: { type: string }
+        firstName: { type: string, x-pii: true }
+        lastName: { type: string, x-pii: true }
+        email: { type: string, format: email, x-pii: true }
+        phone: { type: string, x-pii: true }
         company: { type: string }
         notes: { type: string }
         status: { type: string, enum: [active, archived] }

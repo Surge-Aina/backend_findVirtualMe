@@ -198,17 +198,17 @@ describe("shared-admin users & roles API", () => {
       .get(`/api/admin/orgs/${account._id}/me/permissions`)
       .set("Authorization", `Bearer ${tokenFor(viewerId)}`);
     expect(viewerRes.status).toBe(200);
-    expect(viewerRes.body.items).toEqual(
+    expect(viewerRes.body.permissions).toEqual(
       expect.arrayContaining(["org:read", "members:read", "roles:read", "orders:read"])
     );
-    expect(viewerRes.body.items).not.toContain("members:invite");
-    expect(viewerRes.body.items).not.toContain("orders:create");
+    expect(viewerRes.body.permissions).not.toContain("members:invite");
+    expect(viewerRes.body.permissions).not.toContain("orders:create");
 
     const adminRes = await request(app)
       .get(`/api/admin/orgs/${account._id}/me/permissions`)
       .set("Authorization", `Bearer ${tokenFor(ownerId)}`);
     expect(adminRes.status).toBe(200);
-    expect(adminRes.body.items).toEqual(
+    expect(adminRes.body.permissions).toEqual(
       expect.arrayContaining([
         "org:read",
         "org:update",
