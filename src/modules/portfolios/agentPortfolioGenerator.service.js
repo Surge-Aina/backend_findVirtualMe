@@ -446,7 +446,14 @@ function buildSpecialtyTaglineFromPrompt(prompt = "", userContext = {}) {
     return `${slice.slice(0, -1).join(", ")}, and ${slice[slice.length - 1]}`;
   }
   const industryLabel = inferIndustryLabelFromPrompt(prompt);
-  if (industryLabel && isLocalBusinessPrompt(prompt)) return industryLabel;
+  if (
+    industryLabel &&
+    isLocalBusinessPrompt(prompt) &&
+    !extractBusinessHintFromPrompt(prompt) &&
+    !promptNamesExplicitBusiness(prompt)
+  ) {
+    return industryLabel;
+  }
   const skills = (userContext.skills || []).filter(Boolean).slice(0, 3);
   if (skills.length) {
     return `Specializing in ${skills.join(", ")}.`;
@@ -539,13 +546,9 @@ function stripBusinessNameMetaPhrase(text) {
     .trim();
 }
 
-const GENERIC_INDUSTRY_DESCRIPTOR_NAME_RE =
-  /^(?:local\s+)?(?:yoga|nail|hair|neighborhood|family|wedding|mobile)\s+(?:studio|salon|restaurant|shop)|^(?:cpa|real\s+estate)\s+(?:firm|agent)|^wedding\s+planner$|^family\s+dentist$|^electrician$|^plumber$|^neighborhood\s+restaurant$/i;
-
 function isUnusableExtractedBusinessName(name) {
   const v = cleanString(name);
   if (!v) return true;
-  if (GENERIC_INDUSTRY_DESCRIPTOR_NAME_RE.test(v)) return true;
   if (isPlaceholderOwnerName(v)) return true;
   if (v.length > 48) return true;
   if (BUSINESS_NAME_META_PREFIX_RE.test(v) || BUSINESS_NAME_INLINE_META_RE.test(v)) return true;
@@ -713,14 +716,35 @@ function promptDerivedSiteLabel(prompt = "", userContext = {}) {
   return fallbackPortfolioTitleFromContext(userContext);
 }
 
+function normalizeSiteDisplayTitle(title) {
+  const v = cleanString(title);
+  if (!v) return v;
+  const lower = v.toLowerCase();
+  if (/\bhair\s+salon\b/.test(lower)) return "Hair Salon";
+  if (/\bnail\s+salon\b/.test(lower)) return "Nail Salon";
+  if (/\byoga\s+studio\b/.test(lower)) return "Yoga Studio";
+  return v;
+}
+
+function promptNamesExplicitBusiness(prompt) {
+  const text = cleanString(prompt);
+  if (!text) return false;
+  if (/\b(?:called|named)\b/i.test(text)) return true;
+  return Boolean(extractPromptBusinessName(prompt));
+}
+
 function resolveSiteDisplayName(prompt = "", userContext = {}) {
   const fromUserBusiness = cleanString(userContext.businessName);
-  if (fromUserBusiness) return fromUserBusiness;
+  if (fromUserBusiness) return normalizeSiteDisplayTitle(fromUserBusiness);
   const fromPromptBiz = extractBusinessHintFromPrompt(prompt);
-  if (fromPromptBiz) return fromPromptBiz;
+  if (fromPromptBiz) return normalizeSiteDisplayTitle(fromPromptBiz);
+  if (isLocalBusinessPrompt(prompt) && !promptNamesExplicitBusiness(prompt)) {
+    const industryTitle = inferIndustryLabelFromPrompt(prompt);
+    if (industryTitle) return normalizeSiteDisplayTitle(industryTitle);
+  }
   const personalName = cleanString(userContext.name);
   if (personalName && !isPlaceholderOwnerName(personalName)) return personalName;
-  return promptDerivedSiteLabel(prompt, userContext);
+  return normalizeSiteDisplayTitle(promptDerivedSiteLabel(prompt, userContext));
 }
 
 function portfolioTitleFromUserContext(userContext = {}, prompt = "") {
@@ -794,6 +818,17 @@ function formatOfferingsListForProse(offerings = []) {
 
 function inferIndustryLabelFromPrompt(prompt) {
   const lower = cleanString(prompt).toLowerCase();
+  if (/\byoga\s+studio\b/.test(lower)) return "Yoga Studio";
+  if (/\bnail\s+salon\b/.test(lower)) return "Nail Salon";
+  if (/\bhair\s+salon\b/.test(lower)) return "Hair Salon";
+  if (/\bplumber\b/.test(lower)) return "Plumbing Services";
+  if (/\belectrician\b/.test(lower)) return "Electrical Services";
+  if (/\breal\s+estate\s+agent\b/.test(lower)) return "Real Estate Agent";
+  if (/\bcpa\s+firm\b/.test(lower)) return "Accounting Services";
+  if (/\baccountant\b/.test(lower)) return "Accounting Services";
+  if (/\bfamily\s+dentist\b/.test(lower)) return "Family Dentistry";
+  if (/\bdentist\b|\bdental\b/.test(lower)) return "Dentistry";
+  if (/\bwedding\s+planner\b/.test(lower)) return "Wedding Planning";
   if (/(salon|barber|hair|spa|beauty|nail)/.test(lower)) return "Salon";
   if (/(restaurant|cafe|café|diner|bistro|eatery)/.test(lower)) return "Restaurant";
   if (/(landscap|lawn|garden|yard\s+care)/.test(lower)) return "Landscaping";
@@ -1655,7 +1690,7 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
   const wantsLanguages =
     /(language|languages|bilingual|multilingual|english|spanish|french|german|arabic|portuguese)/.test(lower);
   const wantsTeam =
-    /(agency|studio|collective|team|crew)/.test(lower);
+    !/\byoga\s+studio\b/.test(lower) && /(agency|studio|collective|team|crew)/.test(lower);
   const wantsVideo =
     /(video|reel|showreel|demo|walkthrough|youtube|vimeo|loom|talk)/.test(lower);
 

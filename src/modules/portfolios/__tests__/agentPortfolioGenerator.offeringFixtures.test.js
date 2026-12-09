@@ -78,14 +78,21 @@ function assertNoOfferingLeak(draft, fixture) {
 
   for (const blob of blobs) {
     expect(blob).not.toMatch(OFFERING_LEAK_RE);
-    if (fixture.descriptorPhrase) {
-      expect(blob).not.toContain(String(fixture.descriptorPhrase).toLowerCase());
-    }
     if (fixture.localIndustryLabel) {
       expect(blob).not.toMatch(
         new RegExp(`local\\s+${fixture.localIndustryLabel}`, "i")
       );
     }
+  }
+
+  expect(offeringCopy).not.toMatch(OFFERING_LEAK_RE);
+  if (fixture.descriptorPhrase) {
+    expect(offeringCopy).not.toContain(String(fixture.descriptorPhrase).toLowerCase());
+  }
+  if (fixture.localIndustryLabel) {
+    expect(offeringCopy).not.toMatch(
+      new RegExp(`local\\s+${fixture.localIndustryLabel}`, "i")
+    );
   }
 
   if (fixture.businessName) {
@@ -127,6 +134,8 @@ const FIXTURES = [
     prompt: "Website for my downtown hair salon — cuts, color, and styling.",
     industry: "beauty-wellness",
     expectedServices: ["Haircuts", "Hair color", "Styling"],
+    expectedSiteName: "Hair Salon",
+    expectHeroAndServices: true,
   },
   {
     name: "salon offering list with nails",
@@ -178,6 +187,8 @@ const FIXTURES = [
       "Yoga studio offering hatha, vinyasa and prenatal classes, Mon-Sat 7am – 9pm, Denver",
     industry: "health-fitness",
     expectedServices: ["Hatha classes", "Vinyasa classes", "Prenatal classes"],
+    expectedSiteName: "Yoga Studio",
+    expectHeroAndServices: true,
   },
   {
     name: "photography studio offering list",
@@ -359,6 +370,7 @@ const FIXTURES = [
     industry: "home-services",
     expectedServices: ["Burst Pipes", "Drain Clearing", "Water Heater Installs"],
     hours: { weekdaysLabel: "Mon-Sat", weekdays: "7am – 8pm" },
+    expectedSiteName: "Plumbing Services",
     descriptorPhrase: "local plumber",
   },
   {
@@ -376,6 +388,8 @@ const FIXTURES = [
     industry: "health-fitness",
     expectedServices: ["Beginner Flow", "Power Yoga", "Meditation"],
     hours: { weekdaysLabel: "Mon-Fri", weekdays: "6am – 9pm" },
+    expectedSiteName: "Yoga Studio",
+    expectHeroAndServices: true,
     descriptorPhrase: "yoga studio",
   },
   {
@@ -383,6 +397,8 @@ const FIXTURES = [
     prompt: "Nail salon offering manicures, pedicures, gel nails and nail art",
     industry: "beauty-wellness",
     expectedServices: ["Manicures", "Pedicures", "Gel Nails", "Nail Art"],
+    expectedSiteName: "Nail Salon",
+    expectHeroAndServices: true,
     descriptorPhrase: "nail salon",
   },
   {
@@ -397,6 +413,7 @@ const FIXTURES = [
     prompt: "CPA firm for tax preparation, bookkeeping and payroll support",
     industry: "other",
     expectedServices: ["Tax Preparation", "Bookkeeping", "Payroll Support"],
+    expectedSiteName: "Accounting Services",
     descriptorPhrase: "cpa firm",
   },
   {
@@ -405,6 +422,7 @@ const FIXTURES = [
       "Real estate agent helping buyers and sellers with home valuations and buyer tours",
     industry: "other",
     expectedServices: ["Home Valuations", "Buyer Tours"],
+    expectedSiteName: "Real Estate Agent",
     descriptorPhrase: "real estate agent",
   },
   {
@@ -420,6 +438,7 @@ const FIXTURES = [
     prompt: "Family dentist for routine cleanings, exams and fillings",
     industry: "health-fitness",
     expectedServices: ["Routine Cleanings", "Exams", "Fillings"],
+    expectedSiteName: "Family Dentistry",
     descriptorPhrase: "family dentist",
   },
   {
@@ -429,6 +448,7 @@ const FIXTURES = [
     industry: "restaurant-cafe",
     expectedServices: ["Pasta", "Wood-fired Pizza", "Weekend brunch"],
     hours: { weekdaysLabel: "Tue-Sun", weekdays: "11am – 10pm" },
+    expectedSiteName: "Neighborhood Restaurant",
     heroMustNotMatch: /\bopen\b/i,
     descriptorPhrase: "neighborhood restaurant",
   },
