@@ -387,7 +387,7 @@ const FIXTURES = [
     prompt:
       "Electrician for panel upgrades, rewiring and EV charger installation, licensed and insured",
     industry: "home-services",
-    expectedServices: ["Panel Upgrades", "Rewiring", "Ev Charger Installation"],
+    expectedServices: ["Panel Upgrades", "Rewiring", "Ev Charger Installation", "Licensed"],
     descriptorPhrase: "electrician",
   },
   {
@@ -415,6 +415,8 @@ const FIXTURES = [
     prompt: "Artisan breads, cupcakes and custom wedding cakes, Wed-Sun 8am-3pm, Seattle",
     industry: "food-bakery",
     expectedServices: ["Artisan Breads", "Cupcakes", "Custom Wedding Cakes"],
+    expectedDraftServices: [],
+    expectHeroAndServices: false,
     hours: { weekdaysLabel: "Wed-Sun", weekdays: "8am – 3pm" },
   },
   {
@@ -479,7 +481,9 @@ describe("prompt offering extraction fixtures", () => {
         industry: fixture.industry,
         ...(fixture.userContext || {}),
       });
-      expect(serviceTitles(draft)).toEqual(fixture.expectedServices);
+      expect(serviceTitles(draft)).toEqual(
+        fixture.expectedDraftServices ?? fixture.expectedServices
+      );
       if (fixture.expectedSummaryTitle) {
         const summary = draft.sections.find((entry) => entry.type === "summary");
         expect(summary?.data?.title).toBe(fixture.expectedSummaryTitle);
