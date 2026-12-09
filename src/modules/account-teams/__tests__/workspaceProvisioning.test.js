@@ -50,7 +50,7 @@ describe("workspaceProvisioning", () => {
     expect(accountId).toBeTruthy();
 
     const account = await Account.findById(accountId).lean();
-    expect(account.name).toBe("Workspace");
+    expect(account.name).toMatch(/'s workspace$/);
     expect(String(account.createdFromOwner)).toBe(OWNER_ID);
 
     const membership = await AccountMembership.findOne({
@@ -59,6 +59,16 @@ describe("workspaceProvisioning", () => {
     }).lean();
     expect(membership.role).toBe("account_admin");
     expect(membership.status).toBe("active");
+  });
+
+  it("uses business name for new workspaces when set on the owner", async () => {
+    await User.findByIdAndUpdate(OWNER_ID, { businessName: "Demo Crumb Bakery" });
+    await AccountMembership.deleteMany({ user: OWNER_ID });
+    await Account.deleteMany({ createdFromOwner: OWNER_ID });
+
+    const accountId = await ensureOwnerWorkspaceAccount(OWNER_ID);
+    const account = await Account.findById(accountId).lean();
+    expect(account.name).toBe("Demo Crumb Bakery");
   });
 
   it("is idempotent when called repeatedly", async () => {

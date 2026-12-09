@@ -4,7 +4,7 @@ const AccountMembership = require("./models/AccountMembership");
 const User = require("../../shared/models/User");
 const Portfolio = require("../portfolios/models/Portfolio");
 const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
-const { normalizeEmail } = require("./accounts.service");
+const { normalizeEmail, defaultWorkspaceNameForUser } = require("./accounts.service");
 
 function logProvisionFailure(ownerId, portfolioId, err) {
   console.error(
@@ -40,7 +40,9 @@ async function ensureOwnerWorkspaceAccount(ownerId) {
   const existingId = await findOwnerPersonalWorkspaceAccountId(ownerObjectId);
   if (existingId) return existingId;
 
-  const user = await User.findById(ownerObjectId).select("email businessName displayName").lean();
+  const user = await User.findById(ownerObjectId)
+    .select("email businessName firstName lastName name displayName username")
+    .lean();
   if (!user?.email) return null;
 
   let account;
@@ -49,7 +51,7 @@ async function ensureOwnerWorkspaceAccount(ownerId) {
       { createdFromOwner: ownerObjectId },
       {
         $setOnInsert: {
-          name: String(user?.businessName || "").trim() || "Workspace",
+          name: defaultWorkspaceNameForUser(user),
           createdFromOwner: ownerObjectId,
           createdBy: ownerObjectId,
         },
