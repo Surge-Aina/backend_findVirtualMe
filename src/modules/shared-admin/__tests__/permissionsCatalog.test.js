@@ -19,7 +19,7 @@ describe("permissionsCatalog", () => {
       ])
     );
     expect(ALL_ORG_PERMISSIONS).toEqual(AGREED_USERS_ROLES_PERMISSIONS);
-    expect(ALL_ORG_PERMISSIONS).toHaveLength(14);
+    expect(ALL_ORG_PERMISSIONS).toHaveLength(18);
     expect(ALL_ORG_PERMISSIONS).toEqual(
       expect.arrayContaining([
         "org:update",
@@ -30,6 +30,10 @@ describe("permissionsCatalog", () => {
         "orders:update",
         "orders:cancel",
         "orders:refund",
+        "customers:read",
+        "customers:create",
+        "customers:update",
+        "customers:delete",
       ])
     );
   });
@@ -41,14 +45,18 @@ describe("permissionsCatalog", () => {
       PERMISSION.MEMBERS_READ,
       PERMISSION.ROLES_READ,
       PERMISSION.ORDERS_READ,
+      PERMISSION.CUSTOMERS_READ,
       PERMISSION.ORDERS_CREATE,
       PERMISSION.ORDERS_UPDATE,
+      PERMISSION.CUSTOMERS_CREATE,
+      PERMISSION.CUSTOMERS_UPDATE,
     ]);
     expect(permissionsForRole("viewer")).toEqual([
       PERMISSION.ORG_READ,
       PERMISSION.MEMBERS_READ,
       PERMISSION.ROLES_READ,
       PERMISSION.ORDERS_READ,
+      PERMISSION.CUSTOMERS_READ,
     ]);
   });
 
