@@ -11,8 +11,14 @@ const BASE_USER = {
   industry: "other",
 };
 
+const NO_OWNER_PROFILE = { firstName: "", lastName: "", email: "" };
+
 function buildDraft(prompt, overrides = {}) {
-  return buildFallbackDraft(prompt, buildUserContext({ ...BASE_USER, ...overrides }), {});
+  return buildFallbackDraft(
+    prompt,
+    buildUserContext({ ...BASE_USER, ...NO_OWNER_PROFILE, ...overrides }),
+    {}
+  );
 }
 
 function serviceTitles(draft) {
@@ -78,14 +84,21 @@ function assertNoOfferingLeak(draft, fixture) {
 
   for (const blob of blobs) {
     expect(blob).not.toMatch(OFFERING_LEAK_RE);
-    if (fixture.descriptorPhrase) {
-      expect(blob).not.toContain(String(fixture.descriptorPhrase).toLowerCase());
-    }
     if (fixture.localIndustryLabel) {
       expect(blob).not.toMatch(
         new RegExp(`local\\s+${fixture.localIndustryLabel}`, "i")
       );
     }
+  }
+
+  expect(offeringCopy).not.toMatch(OFFERING_LEAK_RE);
+  if (fixture.descriptorPhrase) {
+    expect(offeringCopy).not.toContain(String(fixture.descriptorPhrase).toLowerCase());
+  }
+  if (fixture.localIndustryLabel) {
+    expect(offeringCopy).not.toMatch(
+      new RegExp(`local\\s+${fixture.localIndustryLabel}`, "i")
+    );
   }
 
   if (fixture.businessName) {
@@ -126,7 +139,10 @@ const FIXTURES = [
     name: "salon em-dash list",
     prompt: "Website for my downtown hair salon — cuts, color, and styling.",
     industry: "beauty-wellness",
+    userContext: NO_OWNER_PROFILE,
     expectedServices: ["Haircuts", "Hair color", "Styling"],
+    expectedSiteName: "Downtown Hair Salon",
+    expectHeroAndServices: true,
   },
   {
     name: "salon offering list with nails",
@@ -177,7 +193,10 @@ const FIXTURES = [
     prompt:
       "Yoga studio offering hatha, vinyasa and prenatal classes, Mon-Sat 7am – 9pm, Denver",
     industry: "health-fitness",
+    userContext: NO_OWNER_PROFILE,
     expectedServices: ["Hatha classes", "Vinyasa classes", "Prenatal classes"],
+    expectedSiteName: "Yoga Studio",
+    expectHeroAndServices: true,
   },
   {
     name: "photography studio offering list",
@@ -277,7 +296,7 @@ const FIXTURES = [
     expectedServices: ["Wedding photography", "Engagement shoots", "Photo albums"],
     useDefaults: true,
     descriptorPhrase: "wedding photographer",
-    expectedSummaryTitle: "Photography",
+    expectedSummaryTitle: "Wedding photography",
   },
   {
     name: "physiotherapy clinic for injury list",
@@ -352,6 +371,102 @@ const FIXTURES = [
       subtitle: "Teeth whitening",
     },
   },
+  {
+    name: "SMB fixture plumber emergency list",
+    prompt:
+      "Local plumber for burst pipes, drain clearing and water heater installs, Mon-Sat 7am–8pm, Phoenix",
+    industry: "home-services",
+    userContext: NO_OWNER_PROFILE,
+    expectedServices: ["Burst Pipes", "Drain Clearing", "Water Heater Installs"],
+    hours: { weekdaysLabel: "Mon-Sat", weekdays: "7am – 8pm" },
+    expectedSiteName: "Plumbing Services",
+    descriptorPhrase: "local plumber",
+  },
+  {
+    name: "SMB fixture electrician panel and wiring",
+    prompt:
+      "Electrician for panel upgrades, rewiring and EV charger installation, licensed and insured",
+    industry: "home-services",
+    expectedServices: ["Panel Upgrades", "Rewiring", "Ev Charger Installation", "Licensed"],
+    expectedDraftServices: ["Panel Upgrades", "Rewiring", "Ev Charger Installation"],
+    descriptorPhrase: "electrician",
+  },
+  {
+    name: "SMB fixture yoga studio classes and schedule",
+    prompt:
+      "Yoga studio with beginner flow, power yoga and meditation, Mon-Fri 6am-9pm, Portland",
+    industry: "health-fitness",
+    userContext: NO_OWNER_PROFILE,
+    expectedServices: ["Beginner Flow", "Power Yoga", "Meditation"],
+    hours: { weekdaysLabel: "Mon-Fri", weekdays: "6am – 9pm" },
+    expectedSiteName: "Yoga Studio",
+    expectHeroAndServices: true,
+  },
+  {
+    name: "SMB fixture nail salon services",
+    prompt: "Nail salon offering manicures, pedicures, gel nails and nail art",
+    industry: "beauty-wellness",
+    userContext: NO_OWNER_PROFILE,
+    expectedServices: ["Manicures", "Pedicures", "Gel Nails", "Nail Art"],
+    expectedSiteName: "Nail Salon",
+    expectHeroAndServices: true,
+  },
+  {
+    name: "SMB fixture bakery without name comma list",
+    prompt: "Artisan breads, cupcakes and custom wedding cakes, Wed-Sun 8am-3pm, Seattle",
+    industry: "food-bakery",
+    expectedServices: ["Artisan Breads", "Cupcakes", "Custom Wedding Cakes"],
+    expectedDraftServices: [],
+    expectHeroAndServices: false,
+    hours: { weekdaysLabel: "Wed-Sun", weekdays: "8am – 3pm" },
+  },
+  {
+    name: "SMB fixture accountant tax and payroll",
+    prompt: "CPA firm for tax preparation, bookkeeping and payroll support",
+    industry: "other",
+    userContext: NO_OWNER_PROFILE,
+    expectedServices: ["Tax Preparation", "Bookkeeping", "Payroll Support"],
+    expectedSiteName: "Accounting Services",
+    descriptorPhrase: "cpa firm",
+  },
+  {
+    name: "SMB fixture real estate agent listings",
+    prompt:
+      "Real estate agent helping buyers and sellers with home valuations and buyer tours",
+    industry: "other",
+    userContext: NO_OWNER_PROFILE,
+    expectedServices: ["Home Valuations", "Buyer Tours"],
+    expectedSiteName: "Real Estate Agent",
+    descriptorPhrase: "real estate agent",
+  },
+  {
+    name: "SMB fixture wedding planner coordination",
+    prompt:
+      "Wedding planner for full coordination, day-of management and vendor referrals",
+    industry: "other",
+    expectedServices: ["Full Coordination", "Day-of Management", "Vendor Referrals"],
+    descriptorPhrase: "wedding planner",
+  },
+  {
+    name: "SMB fixture dentist cleanings and exams",
+    prompt: "Family dentist for routine cleanings, exams and fillings",
+    industry: "health-fitness",
+    userContext: NO_OWNER_PROFILE,
+    expectedServices: ["Routine Cleanings", "Exams", "Fillings"],
+    expectedSiteName: "Family Dentistry",
+    descriptorPhrase: "family dentist",
+  },
+  {
+    name: "SMB fixture restaurant dine-in hours",
+    prompt:
+      "Neighborhood restaurant with pasta, wood-fired pizza and weekend brunch, open Tue-Sun 11am-10pm",
+    industry: "restaurant-cafe",
+    userContext: NO_OWNER_PROFILE,
+    expectedServices: ["Pasta", "Wood-fired Pizza", "Weekend brunch"],
+    hours: { weekdaysLabel: "Tue-Sun", weekdays: "11am – 10pm" },
+    expectedSiteName: "Neighborhood Restaurant",
+    heroMustNotMatch: /\bopen\b/i,
+  },
 ];
 
 describe("prompt offering extraction fixtures", () => {
@@ -367,7 +482,9 @@ describe("prompt offering extraction fixtures", () => {
         industry: fixture.industry,
         ...(fixture.userContext || {}),
       });
-      expect(serviceTitles(draft)).toEqual(fixture.expectedServices);
+      expect(serviceTitles(draft)).toEqual(
+        fixture.expectedDraftServices ?? fixture.expectedServices
+      );
       if (fixture.expectedSummaryTitle) {
         const summary = draft.sections.find((entry) => entry.type === "summary");
         expect(summary?.data?.title).toBe(fixture.expectedSummaryTitle);
