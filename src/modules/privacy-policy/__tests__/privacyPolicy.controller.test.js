@@ -1,3 +1,7 @@
+jest.mock("../../legal/legalPortfolioAuth", () => ({
+  assertLegalWriteForPortfolios: jest.fn().mockResolvedValue({ ok: true }),
+}));
+
 jest.mock("../privacyPolicy.service", () => ({
   privacyPolicyService: {
     getByOwner: jest.fn(),
@@ -64,7 +68,7 @@ describe("privacyPolicy.controller", () => {
 
   it("updatePrivacyPolicy 404", async () => {
     mockReq = { params: { id: "x" }, user: { id: "u1" }, body: {} };
-    privacyPolicyService.update.mockResolvedValue(null);
+    privacyPolicyService.getById.mockResolvedValue(null);
 
     await controller.updatePrivacyPolicy(mockReq, mockRes);
 
@@ -73,6 +77,7 @@ describe("privacyPolicy.controller", () => {
 
   it("deletePrivacyPolicy success", async () => {
     mockReq = { params: { id: "x" }, user: { id: "u1" } };
+    privacyPolicyService.getById.mockResolvedValue({ portfolios: [] });
     privacyPolicyService.remove.mockResolvedValue({ _id: "x" });
 
     await controller.deletePrivacyPolicy(mockReq, mockRes);
@@ -108,22 +113,30 @@ describe("privacyPolicy.controller", () => {
     expect(mockRes.status).toHaveBeenCalledWith(500);
   });
 
-  it("getPublicPrivacyPolicyByPortfolio success", async () => {
+  it("getPublicPrivacyPolicyByPortfolio success with custom payload", async () => {
     mockReq = { query: { portfolioId: "p", type: "t" } };
-    privacyPolicyService.getPublicByPortfolio.mockResolvedValue({ _id: "1" });
+    privacyPolicyService.getPublicByPortfolio.mockResolvedValue({
+      name: "Policy",
+      privacyPolicyText: "Custom",
+    });
 
     await controller.getPublicPrivacyPolicyByPortfolio(mockReq, mockRes);
 
-    expect(mockRes.json).toHaveBeenCalledWith({ _id: "1" });
+    expect(mockRes.json).toHaveBeenCalledWith({
+      source: "custom",
+      name: "Policy",
+      privacyPolicyText: "Custom",
+    });
   });
 
-  it("getPublicPrivacyPolicyByPortfolio 404", async () => {
+  it("getPublicPrivacyPolicyByPortfolio returns platform signal when missing", async () => {
     mockReq = { query: { portfolioId: "p", type: "t" } };
     privacyPolicyService.getPublicByPortfolio.mockResolvedValue(null);
 
     await controller.getPublicPrivacyPolicyByPortfolio(mockReq, mockRes);
 
-    expect(mockRes.status).toHaveBeenCalledWith(404);
+    expect(mockRes.json).toHaveBeenCalledWith({ source: "platform" });
+    expect(mockRes.status).not.toHaveBeenCalled();
   });
 
   it("getPublicPrivacyPolicyByPortfolio 500", async () => {
@@ -146,6 +159,7 @@ describe("privacyPolicy.controller", () => {
 
   it("updatePrivacyPolicy success", async () => {
     mockReq = { params: { id: "1" }, user: { id: "u1" }, body: { name: "n" } };
+    privacyPolicyService.getById.mockResolvedValue({ portfolios: [] });
     privacyPolicyService.update.mockResolvedValue({ _id: "1" });
 
     await controller.updatePrivacyPolicy(mockReq, mockRes);
@@ -155,6 +169,7 @@ describe("privacyPolicy.controller", () => {
 
   it("updatePrivacyPolicy 400", async () => {
     mockReq = { params: { id: "1" }, user: { id: "u1" }, body: {} };
+    privacyPolicyService.getById.mockResolvedValue({ portfolios: [] });
     privacyPolicyService.update.mockRejectedValue(new Error("bad"));
 
     await controller.updatePrivacyPolicy(mockReq, mockRes);
@@ -164,7 +179,7 @@ describe("privacyPolicy.controller", () => {
 
   it("deletePrivacyPolicy 404", async () => {
     mockReq = { params: { id: "x" }, user: { id: "u1" } };
-    privacyPolicyService.remove.mockResolvedValue(null);
+    privacyPolicyService.getById.mockResolvedValue(null);
 
     await controller.deletePrivacyPolicy(mockReq, mockRes);
 
@@ -173,6 +188,7 @@ describe("privacyPolicy.controller", () => {
 
   it("deletePrivacyPolicy 500", async () => {
     mockReq = { params: { id: "x" }, user: { id: "u1" } };
+    privacyPolicyService.getById.mockResolvedValue({ portfolios: [] });
     privacyPolicyService.remove.mockRejectedValue(new Error("db"));
 
     await controller.deletePrivacyPolicy(mockReq, mockRes);

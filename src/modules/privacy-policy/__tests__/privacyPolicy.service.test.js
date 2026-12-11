@@ -83,6 +83,55 @@ describe("privacyPolicy.service", () => {
     expect(PrivacyPolicy.updateMany).not.toHaveBeenCalled();
   });
 
+  it("upsertForPortfolio updates policy regardless of original owner", async () => {
+    const ref = { id: "507f1f77bcf86cd799439011", type: "Portfolio" };
+    const existing = {
+      _id: "policy-admin",
+      ownerId: "admin-1",
+      portfolios: [ref],
+      save: jest.fn().mockResolvedValue({
+        _id: "policy-admin",
+        ownerId: "admin-1",
+        portfolios: [ref],
+      }),
+    };
+    PrivacyPolicy.findOne.mockResolvedValue(existing);
+
+    await privacyPolicyService.upsertForPortfolio(
+      ref,
+      { name: "Team policy", privacyPolicyText: "Updated" },
+      "editor-1",
+    );
+
+    expect(existing.privacyPolicyText).toBe("Updated");
+    expect(existing.save).toHaveBeenCalled();
+    expect(PrivacyPolicy.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: "admin-1" }),
+      expect.any(Object),
+    );
+  });
+
+  it("clearForPortfolio removes portfolio link from admin-owned policy for editor actor", async () => {
+    const ref = { id: "507f1f77bcf86cd799439011", type: "ProjectManagerPortfolio" };
+    PrivacyPolicy.findOne.mockResolvedValue({
+      _id: "policy-admin",
+      ownerId: "admin-1",
+      portfolios: [ref],
+    });
+    PrivacyPolicy.findOneAndDelete.mockResolvedValue({ _id: "policy-admin" });
+
+    const result = await privacyPolicyService.clearForPortfolio(ref, "editor-1");
+
+    expect(result).toEqual({ cleared: true });
+    expect(PrivacyPolicy.findOne).toHaveBeenCalledWith({
+      "portfolios.id": expect.anything(),
+      "portfolios.type": "ProjectManagerPortfolio",
+    });
+    expect(PrivacyPolicy.findOneAndDelete).toHaveBeenCalledWith({
+      _id: "policy-admin",
+    });
+  });
+
   it("remove", async () => {
     PrivacyPolicy.findOneAndDelete.mockResolvedValue({ _id: "1" });
 
