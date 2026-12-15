@@ -43,6 +43,15 @@ const SNAPSHOT_PROMPTS = [
   "Dog grooming studio offering baths, haircuts and nail trims",
 ];
 
+/** Generic services block titles from non-local-business createServicesSection (never on uplift). */
+const GENERIC_SERVICE_PLACEHOLDER_TITLES = ["Consulting", "Advisory"];
+
+const SNAPSHOT_NO_NAME_GOAL_VARIANTS = [
+  { label: "missing_goal", goal: "" },
+  { label: "grow_business", goal: "grow-business" },
+  { label: "find_job", goal: "find-job" },
+];
+
 const SNAPSHOT_CONTEXTS = {
   no_profile: {
     firstName: "",
@@ -125,9 +134,29 @@ function collectDiffPaths(expected, actual, prefix = "", out = []) {
   return out;
 }
 
+function noProfileContextForGoal(goal) {
+  return {
+    ...SNAPSHOT_CONTEXTS.no_profile,
+    goal,
+  };
+}
+
+/** Matches agentPortfolioGenerator noNamePromptWantsAddedHeroServices (parity tests only). */
+function snapshotPromptWantsAnonymousUplift(prompt) {
+  const lower = String(prompt || "").toLowerCase();
+  if (/\bcpa\s+firm\b/.test(lower) || /\baccountant\b/.test(lower)) return true;
+  if (/\belectrician\b/.test(lower)) return true;
+  if (/\bwedding\s+planner\b/.test(lower)) return true;
+  return false;
+}
+
 module.exports = {
   SNAPSHOT_PROMPTS,
   SNAPSHOT_CONTEXTS,
+  SNAPSHOT_NO_NAME_GOAL_VARIANTS,
+  GENERIC_SERVICE_PLACEHOLDER_TITLES,
+  noProfileContextForGoal,
+  snapshotPromptWantsAnonymousUplift,
   promptKey,
   draftSnapshotShape,
   collectDiffPaths,

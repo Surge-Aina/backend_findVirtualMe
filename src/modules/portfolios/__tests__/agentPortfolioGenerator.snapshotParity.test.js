@@ -8,6 +8,10 @@ const allowlistDoc = require("./fixtures/generatorNoNameSnapshotAllowlist.json")
 const {
   SNAPSHOT_PROMPTS,
   SNAPSHOT_CONTEXTS,
+  SNAPSHOT_NO_NAME_GOAL_VARIANTS,
+  GENERIC_SERVICE_PLACEHOLDER_TITLES,
+  noProfileContextForGoal,
+  snapshotPromptWantsAnonymousUplift,
   promptKey,
   draftSnapshotShape,
   collectDiffPaths,
@@ -43,14 +47,18 @@ describe("agentPortfolioGenerator snapshot parity vs main 7a2a922", () => {
     const failures = [];
     for (const prompt of SNAPSHOT_PROMPTS) {
       const key = promptKey(prompt);
-      const userContext = buildUserContext(SNAPSHOT_CONTEXTS.no_profile);
-      const expected = draftSnapshotShape(mainBaseline.buildFallbackDraft(prompt, userContext, {}));
-      const actual = draftSnapshotShape(buildFallbackDraft(prompt, userContext, {}));
-      const diffPaths = collectDiffPaths(expected, actual);
-      const allowed = new Set(allowedNoNamePaths(key));
-      const unexpected = diffPaths.filter((path) => !allowed.has(path));
-      if (unexpected.length) {
-        failures.push({ key, prompt, unexpected, diffPaths });
+      for (const { label, goal } of SNAPSHOT_NO_NAME_GOAL_VARIANTS) {
+        const userContext = buildUserContext(noProfileContextForGoal(goal));
+        const expected = draftSnapshotShape(
+          mainBaseline.buildFallbackDraft(prompt, userContext, {})
+        );
+        const actual = draftSnapshotShape(buildFallbackDraft(prompt, userContext, {}));
+        const diffPaths = collectDiffPaths(expected, actual);
+        const allowed = new Set(allowedNoNamePaths(key));
+        const unexpected = diffPaths.filter((path) => !allowed.has(path));
+        if (unexpected.length) {
+          failures.push({ key, goalVariant: label, prompt, unexpected, diffPaths });
+        }
       }
     }
     expect(failures).toEqual([]);
@@ -58,15 +66,39 @@ describe("agentPortfolioGenerator snapshot parity vs main 7a2a922", () => {
 
   it("no_profile service items are never bare credential qualifiers", () => {
     for (const prompt of SNAPSHOT_PROMPTS) {
-      const draft = buildFallbackDraft(
-        prompt,
-        buildUserContext(SNAPSHOT_CONTEXTS.no_profile),
-        {}
-      );
-      const services = draft.sections.find((section) => section.type === "services");
-      if (!services || !Array.isArray(services.data?.items)) continue;
-      for (const item of services.data.items) {
-        expect(isBareCredentialQualifier(item?.title)).toBe(false);
+      for (const { goal } of SNAPSHOT_NO_NAME_GOAL_VARIANTS) {
+        const draft = buildFallbackDraft(
+          prompt,
+          buildUserContext(noProfileContextForGoal(goal)),
+          {}
+        );
+        const services = draft.sections.find((section) => section.type === "services");
+        if (!services || !Array.isArray(services.data?.items)) continue;
+        for (const item of services.data.items) {
+          expect(isBareCredentialQualifier(item?.title)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("anonymous uplift prompts never add generic consulting placeholder services", () => {
+    const forbidden = new Set(GENERIC_SERVICE_PLACEHOLDER_TITLES);
+    for (const prompt of SNAPSHOT_PROMPTS) {
+      if (!snapshotPromptWantsAnonymousUplift(prompt)) continue;
+      for (const { label, goal } of SNAPSHOT_NO_NAME_GOAL_VARIANTS) {
+        const draft = buildFallbackDraft(
+          prompt,
+          buildUserContext(noProfileContextForGoal(goal)),
+          {}
+        );
+        const shape = draftSnapshotShape(draft);
+        for (const title of shape.serviceTitles || []) {
+          if (forbidden.has(title)) {
+            throw new Error(
+              `Generic placeholder service "${title}" for prompt (${label}): ${prompt}`
+            );
+          }
+        }
       }
     }
   });

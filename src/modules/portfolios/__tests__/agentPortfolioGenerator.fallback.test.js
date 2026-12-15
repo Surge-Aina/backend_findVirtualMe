@@ -400,4 +400,27 @@ describe("agentPortfolioGenerator fallback draft", () => {
     expect(JSON.stringify(services.data)).not.toMatch(/inspired by/i);
     expect(services.data.items[0].title).toMatch(/bread/i);
   });
+
+  it("uses prompt offerings for anonymous electrician uplift when goal is not grow-business", () => {
+    const prompt =
+      "Electrician for panel upgrades, rewiring and EV charger installation, licensed and insured";
+    const userContext = buildUserContext({
+      firstName: "",
+      lastName: "",
+      email: "",
+      goal: "find-job",
+      industry: "other",
+    });
+    const draft = buildFallbackDraft(prompt, userContext, {});
+    const services = draft.sections.find((s) => s.type === "services");
+    const titles = services.data.items.map((item) => item.title);
+    expect(titles).toEqual(
+      expect.arrayContaining(["Panel Upgrades", "Rewiring", "Ev Charger Installation"])
+    );
+    expect(titles).not.toContain("Consulting");
+    expect(titles).not.toContain("Advisory");
+    const summary = draft.sections.find((s) => s.type === "summary");
+    expect(summary.data.bio).toMatch(/panel upgrades/i);
+    expect(summary.data.bio).not.toMatch(/Welcome — explore our services/i);
+  });
 });
