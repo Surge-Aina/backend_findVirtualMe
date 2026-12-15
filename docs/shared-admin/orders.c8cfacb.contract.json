@@ -1,0 +1,31 @@
+{
+  "commit": "c8cfacb",
+  "paths": {
+    "/orgs/{orgId}/orders/{orderId}/payments": {
+      "get": { "operationId": "listOrderPayments", "x-permission": "orders:read" },
+      "post": { "operationId": "createOrderPayment", "x-permission": "orders:update" }
+    },
+    "/orgs/{orgId}/orders/{orderId}/payments/{paymentId}/void": {
+      "post": { "operationId": "voidOrderPayment", "x-permission": "orders:delete" }
+    }
+  },
+  "problemCodes": [
+    "idempotency_key_required",
+    "idempotency_key_reused",
+    "order_cancelled",
+    "illegal_transition",
+    "payment_exceeds_balance",
+    "void_exceeds_refundable",
+    "balance_not_refunded"
+  ],
+  "paymentMethods": ["cash", "card_present", "bank_transfer", "other"],
+  "paymentStatuses": [
+    "notPaid",
+    "awaiting",
+    "partiallyPaid",
+    "paid",
+    "partiallyRefunded",
+    "refunded",
+    "cancelled"
+  ]
+}

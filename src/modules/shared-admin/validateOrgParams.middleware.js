@@ -66,10 +66,24 @@ function validateOrderIdParam(req, res, next) {
   return next();
 }
 
+function validatePaymentIdParam(req, res, next) {
+  const { paymentId } = req.params;
+  if (!mongoose.isValidObjectId(paymentId)) {
+    return sendProblem(res, {
+      status: 400,
+      title: "Bad request",
+      detail: "Invalid paymentId",
+      code: "invalid_payment_id",
+    });
+  }
+  return next();
+}
+
 module.exports = {
   validateOrgIdParam,
   validateMemberIdParam,
   validateInviteIdParam,
   validateCustomerIdParam,
   validateOrderIdParam,
+  validatePaymentIdParam,
 };

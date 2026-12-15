@@ -224,6 +224,7 @@ describe("shared-admin users & roles API", () => {
         "orders:update",
         "orders:cancel",
         "orders:refund",
+        "orders:delete",
       ])
     );
   });

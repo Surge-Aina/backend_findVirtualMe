@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FindVirtualMe Shared Admin — Orders
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Org-scoped orders for shared-admin consumers (FM-20 adapter v0.1).
     PII (customer name/email/phone, shipping address, search `q`) is marked `x-pii` and must not appear in logs.
@@ -158,6 +158,68 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /orgs/{orgId}/orders/{orderId}/payments:
+    get:
+      operationId: listOrderPayments
+      summary: List payments for an order
+      x-permission: orders:read
+      tags: [Orders, Payments]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/orderId"
+      responses:
+        "200":
+          description: Payment ledger (newest first)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentList"
+    post:
+      operationId: createOrderPayment
+      summary: Record a manual payment
+      x-permission: orders:update
+      tags: [Orders, Payments]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/orderId"
+        - $ref: "#/components/parameters/idempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentCreate"
+      responses:
+        "201":
+          description: Recorded payment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "400":
+          description: Missing Idempotency-Key (`idempotency_key_required`)
+        "409":
+          description: order_cancelled, illegal_transition, or payment_exceeds_balance
+  /orgs/{orgId}/orders/{orderId}/payments/{paymentId}/void:
+    post:
+      operationId: voidOrderPayment
+      summary: Void a payment entry
+      x-permission: orders:delete
+      tags: [Orders, Payments]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/orderId"
+        - $ref: "#/components/parameters/paymentId"
+        - $ref: "#/components/parameters/idempotencyKey"
+      responses:
+        "200":
+          description: Voided payment (idempotent if already voided)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "409":
+          description: order_cancelled or void_exceeds_refundable
 components:
   parameters:
     orgId:
@@ -170,7 +232,17 @@ components:
       in: header
       required: false
       schema: { type: string, maxLength: 128 }
-      description: Optional idempotency token for safe retries of completion.
+      description: Optional idempotency token for safe retries.
+    idempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, maxLength: 128 }
+    paymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema: { type: string }
     orderId:
       name: orderId
       in: path
@@ -186,7 +258,23 @@ components:
         detail: { type: string }
         code:
           type: string
-          enum: [illegal_transition, forbidden, not_found, bad_request]
+          enum:
+            - illegal_transition
+            - forbidden
+            - not_found
+            - bad_request
+            - idempotency_key_required
+            - idempotency_key_reused
+            - order_cancelled
+            - payment_exceeds_balance
+            - void_exceeds_refundable
+            - balance_not_refunded
+        balanceDue:
+          type: integer
+          minimum: 0
+        refundableAmount:
+          type: integer
+          minimum: 0
     OrderSearchRequest:
       type: object
       required: [q]
@@ -213,15 +301,76 @@ components:
         state: { type: string, x-pii: true }
         postalCode: { type: string, x-pii: true }
         country: { type: string, x-pii: true }
+    PaymentMethod:
+      type: string
+      enum: [cash, card_present, bank_transfer, other]
+    PaymentStatus:
+      type: string
+      enum: [notPaid, awaiting, partiallyPaid, paid, partiallyRefunded, refunded, cancelled]
+    PaymentCreate:
+      type: object
+      required: [amount, method]
+      properties:
+        amount:
+          type: integer
+          minimum: 1
+          description: Minor units in the order currency
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+        note:
+          type: string
+          maxLength: 500
+          x-pii: true
+    Payment:
+      type: object
+      required: [id, orderId, amount, method, recordedBy, createdAt]
+      properties:
+        id: { type: string }
+        orderId: { type: string }
+        amount: { type: integer, minimum: 1 }
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+        note: { type: string, nullable: true, x-pii: true }
+        recordedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        voidedAt: { type: string, format: date-time, nullable: true }
+    PaymentList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Payment"
+        nextCursor:
+          type: string
+          nullable: true
     Order:
       type: object
-      required: [id, orderNumber, status, currency, lineItems, subtotalCents, taxCents, totalCents]
+      required:
+        - id
+        - orderNumber
+        - status
+        - currency
+        - lineItems
+        - subtotalCents
+        - taxCents
+        - totalCents
+        - paymentStatus
+        - paidTotal
+        - refundedTotal
+        - refundableAmount
       properties:
         id: { type: string }
         orderNumber: { type: string }
         status:
           type: string
           enum: [draft, open, completed, cancelled]
+        paymentStatus:
+          $ref: "#/components/schemas/PaymentStatus"
+        paidTotal: { type: integer, minimum: 0 }
+        refundedTotal: { type: integer, minimum: 0 }
+        refundableAmount: { type: integer, minimum: 0 }
         currency: { type: string }
         lineItems:
           type: array

@@ -19,7 +19,7 @@ describe("permissionsCatalog", () => {
       ])
     );
     expect(ALL_ORG_PERMISSIONS).toEqual(AGREED_USERS_ROLES_PERMISSIONS);
-    expect(ALL_ORG_PERMISSIONS).toHaveLength(18);
+    expect(ALL_ORG_PERMISSIONS).toHaveLength(19);
     expect(ALL_ORG_PERMISSIONS).toEqual(
       expect.arrayContaining([
         "org:update",
@@ -30,6 +30,7 @@ describe("permissionsCatalog", () => {
         "orders:update",
         "orders:cancel",
         "orders:refund",
+        "orders:delete",
         "customers:read",
         "customers:create",
         "customers:update",
@@ -40,6 +41,9 @@ describe("permissionsCatalog", () => {
 
   it("grants all org permissions to account_admin and read set to editor/viewer", () => {
     expect(permissionsForRole("account_admin")).toEqual(ALL_ORG_PERMISSIONS);
+    expect(permissionsForRole("account_admin")).toContain("orders:delete");
+    expect(permissionsForRole("editor")).not.toContain("orders:delete");
+    expect(permissionsForRole("super_admin")).not.toContain("orders:delete");
     expect(permissionsForRole("editor")).toEqual([
       PERMISSION.ORG_READ,
       PERMISSION.MEMBERS_READ,
