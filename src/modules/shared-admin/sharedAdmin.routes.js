@@ -14,6 +14,7 @@ const {
   validateInviteIdParam,
   validateCustomerIdParam,
   validateOrderIdParam,
+  validatePaymentIdParam,
 } = require("./validateOrgParams.middleware");
 
 const router = express.Router();
@@ -120,6 +121,28 @@ orgsRouter.patch(
   validateOrgIdParam,
   validateOrderIdParam,
   ordersCtrl.updateOrderStatus
+);
+orgsRouter.get(
+  "/:orgId/orders/:orderId/payments",
+  sharedAdminOrdersModuleGate,
+  validateOrgIdParam,
+  validateOrderIdParam,
+  ordersCtrl.listOrderPayments
+);
+orgsRouter.post(
+  "/:orgId/orders/:orderId/payments",
+  sharedAdminOrdersModuleGate,
+  validateOrgIdParam,
+  validateOrderIdParam,
+  ordersCtrl.createOrderPayment
+);
+orgsRouter.post(
+  "/:orgId/orders/:orderId/payments/:paymentId/void",
+  sharedAdminOrdersModuleGate,
+  validateOrgIdParam,
+  validateOrderIdParam,
+  validatePaymentIdParam,
+  ordersCtrl.voidOrderPayment
 );
 
 router.use("/orgs", orgsRouter);

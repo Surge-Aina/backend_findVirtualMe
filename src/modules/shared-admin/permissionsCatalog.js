@@ -14,6 +14,7 @@ const PERMISSION = {
   ORDERS_UPDATE: "orders:update",
   ORDERS_CANCEL: "orders:cancel",
   ORDERS_REFUND: "orders:refund",
+  ORDERS_DELETE: "orders:delete",
   CUSTOMERS_READ: "customers:read",
   CUSTOMERS_CREATE: "customers:create",
   CUSTOMERS_UPDATE: "customers:update",
@@ -36,6 +37,7 @@ const AGREED_USERS_ROLES_PERMISSIONS = [
   PERMISSION.ORDERS_UPDATE,
   PERMISSION.ORDERS_CANCEL,
   PERMISSION.ORDERS_REFUND,
+  PERMISSION.ORDERS_DELETE,
   PERMISSION.CUSTOMERS_READ,
   PERMISSION.CUSTOMERS_CREATE,
   PERMISSION.CUSTOMERS_UPDATE,
@@ -64,7 +66,7 @@ const PERMISSIONS_BY_ROLE = {
   account_admin: [...ALL_ORG_PERMISSIONS],
   editor: [...EDITOR_PERMISSIONS],
   viewer: [...READ_PERMISSIONS],
-  super_admin: [...ALL_ORG_PERMISSIONS],
+  super_admin: ALL_ORG_PERMISSIONS.filter((p) => p !== PERMISSION.ORDERS_DELETE),
 };
 
 function permissionsForRole(role) {

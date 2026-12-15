@@ -1,5 +1,6 @@
 const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
 const ordersService = require("./orders.service");
+const orderPaymentsService = require("./orderPayments.service");
 const { fromServiceError, sendProblem } = require("./problem");
 
 function cleanString(value) {
@@ -62,6 +63,57 @@ exports.completeOrder = async (req, res) => {
       idempotencyKey || undefined
     );
     res.json(order);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Order not found", req });
+  }
+};
+
+exports.listOrderPayments = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const page = await orderPaymentsService.listOrderPaymentsPage(
+      req.params.orgId,
+      req.user,
+      req.params.orderId,
+      req.query
+    );
+    res.json(page);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Order not found", req });
+  }
+};
+
+exports.createOrderPayment = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const idempotencyKey =
+      cleanString(req.get("Idempotency-Key")) || cleanString(req.get("idempotency-key"));
+    const payment = await orderPaymentsService.createOrderPayment(
+      req.params.orgId,
+      req.user,
+      req.params.orderId,
+      req.body || {},
+      idempotencyKey
+    );
+    res.status(201).json(payment);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Order not found", req });
+  }
+};
+
+exports.voidOrderPayment = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const idempotencyKey =
+      cleanString(req.get("Idempotency-Key")) || cleanString(req.get("idempotency-key"));
+    const payment = await orderPaymentsService.voidOrderPayment(
+      req.params.orgId,
+      req.user,
+      req.params.orderId,
+      req.params.paymentId,
+      idempotencyKey || undefined
+    );
+    res.json(payment);
   } catch (err) {
     fromServiceError(res, err, { notFoundTitle: "Order not found", req });
   }

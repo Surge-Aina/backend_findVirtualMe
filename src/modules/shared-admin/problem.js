@@ -1,7 +1,7 @@
 const PROBLEM_BASE = "https://findvirtual.me/problems";
 const { redactPiiForLog } = require("./sharedAdminPii");
 
-function sendProblem(res, { status, title, detail, code = "error" }) {
+function sendProblem(res, { status, title, detail, code = "error", ...extensions }) {
   res
     .status(status)
     .type("application/problem+json")
@@ -11,6 +11,7 @@ function sendProblem(res, { status, title, detail, code = "error" }) {
       status,
       ...(detail ? { detail } : {}),
       code,
+      ...extensions,
     });
 }
 
@@ -23,12 +24,43 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
     return sendProblem(res, { status: 404, title: notFoundTitle, detail: err.message, code: "not_found" });
   }
   if (status === 400) {
-    return sendProblem(res, { status: 400, title: "Bad request", detail: err.message, code: "bad_request" });
+    const code =
+      err.code === "idempotency_key_required" ? "idempotency_key_required" : "bad_request";
+    const title = code === "idempotency_key_required" ? "Idempotency key required" : "Bad request";
+    return sendProblem(res, { status: 400, title, detail: err.message, code });
   }
   if (status === 409) {
-    const code = err.code === "illegal_transition" ? "illegal_transition" : "conflict";
-    const title = code === "illegal_transition" ? "Illegal transition" : "Conflict";
-    return sendProblem(res, { status: 409, title, detail: err.message, code });
+    const known = new Set([
+      "illegal_transition",
+      "order_cancelled",
+      "payment_exceeds_balance",
+      "void_exceeds_refundable",
+      "balance_not_refunded",
+      "idempotency_in_progress",
+    ]);
+    const code = known.has(err.code) ? err.code : "conflict";
+    const title =
+      code === "illegal_transition"
+        ? "Illegal transition"
+        : code === "order_cancelled"
+          ? "Order cancelled"
+          : code === "payment_exceeds_balance"
+            ? "Payment exceeds balance"
+            : code === "void_exceeds_refundable"
+              ? "Void exceeds refundable"
+              : code === "balance_not_refunded"
+                ? "Balance not refunded"
+                : "Conflict";
+    const extensions = {};
+    if (err.balanceDue != null) extensions.balanceDue = err.balanceDue;
+    if (err.refundableAmount != null) extensions.refundableAmount = err.refundableAmount;
+    return sendProblem(res, {
+      status: 409,
+      title,
+      detail: err.message,
+      code,
+      ...extensions,
+    });
   }
   if (status === 422) {
     const code = err.code === "idempotency_key_reused" ? "idempotency_key_reused" : "unprocessable_entity";

@@ -6,6 +6,14 @@ const {
 } = require("./models/SharedAdminOrderCompleteIdempotency");
 const usersRolesService = require("./usersRoles.service");
 const { PERMISSION, permissionsForRole } = require("./permissionsCatalog");
+const {
+  formatOrder,
+  loadOrderPayments,
+  applyPaymentFieldsToOrder,
+  ensureOrderPaymentFields,
+  syncOrderPaymentState,
+} = require("./ordersPaymentFormat");
+const { recomputeOrderPaymentFields, serviceError } = require("./orderPaymentState");
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -111,25 +119,12 @@ function formatLineItem(item) {
   };
 }
 
-function formatOrder(doc) {
-  return {
-    id: String(doc._id),
-    orderNumber: doc.orderNumber,
-    status: doc.status,
-    currency: doc.currency || "USD",
-    lineItems: Array.isArray(doc.lineItems) ? doc.lineItems.map(formatLineItem) : [],
-    subtotalCents: doc.subtotalCents,
-    taxCents: doc.taxCents ?? 0,
-    totalCents: doc.totalCents,
-    customerId: doc.customerId ? String(doc.customerId) : null,
-    customerFirstName: doc.customerFirstName || "",
-    customerLastName: doc.customerLastName || "",
-    customerEmail: doc.customerEmail || "",
-    customerPhone: doc.customerPhone || "",
-    shippingAddress: formatShippingAddress(doc.shippingAddress),
-    createdAt: doc.createdAt,
-    updatedAt: doc.updatedAt,
-  };
+async function hydrateAndFormatOrder(doc, options) {
+  await ensureOrderPaymentFields(doc, options);
+  const formatted = formatOrder(doc);
+  formatted.shippingAddress = formatShippingAddress(doc.shippingAddress);
+  formatted.lineItems = Array.isArray(doc.lineItems) ? doc.lineItems.map(formatLineItem) : [];
+  return formatted;
 }
 
 function canPatchTransition(fromStatus, toStatus) {
@@ -203,7 +198,9 @@ async function listOrdersPage(orgId, actor, query = {}) {
   const items = hasMore ? docs.slice(0, limit) : docs;
   const nextCursor = hasMore ? encodeCursor(items[items.length - 1]._id) : null;
   return {
-    items: items.map(formatOrder),
+    items: await Promise.all(
+      items.map((doc) => hydrateAndFormatOrder(doc, { persist: false }))
+    ),
     nextCursor,
   };
 }
@@ -243,7 +240,9 @@ async function searchOrdersPage(orgId, actor, body = {}, query = {}) {
   const items = hasMore ? docs.slice(0, limit) : docs;
   const nextCursor = hasMore ? encodeCursor(items[items.length - 1]._id) : null;
   return {
-    items: items.map(formatOrder),
+    items: await Promise.all(
+      items.map((doc) => hydrateAndFormatOrder(doc, { persist: false }))
+    ),
     nextCursor,
   };
 }
@@ -256,7 +255,7 @@ async function getOrder(orgId, actor, orderId) {
     err.status = 404;
     throw err;
   }
-  return formatOrder(doc);
+  return await hydrateAndFormatOrder(doc, { persist: false });
 }
 
 async function updateOrderStatus(orgId, actor, orderId, body = {}) {
@@ -273,6 +272,16 @@ async function updateOrderStatus(orgId, actor, orderId, body = {}) {
   const status = cleanString(body.status).toLowerCase();
   if (status === "cancelled") {
     await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_CANCEL);
+    const payments = await loadOrderPayments(orgId, orderId);
+    await ensureOrderPaymentFields(doc);
+    const computed = recomputeOrderPaymentFields(doc, payments);
+    applyPaymentFieldsToOrder(doc, computed);
+    if (computed.paidTotalCents > computed.refundedTotalCents) {
+      throw serviceError("Refund received payments before cancelling", {
+        status: 409,
+        code: "balance_not_refunded",
+      });
+    }
   }
   if (!PATCH_TARGET_STATUSES.includes(status)) {
     const err = new Error("status must be a valid order status");
@@ -288,11 +297,15 @@ async function updateOrderStatus(orgId, actor, orderId, body = {}) {
     throw illegalTransition();
   }
   if (doc.status === status) {
-    return formatOrder(doc);
+    return hydrateAndFormatOrder(doc);
   }
   doc.status = status;
-  await doc.save();
-  return formatOrder(doc);
+  if (status === "cancelled") {
+    doc.paymentStatus = "cancelled";
+  }
+  const payments = await loadOrderPayments(orgId, orderId);
+  await syncOrderPaymentState(doc, payments);
+  return hydrateAndFormatOrder(doc);
 }
 
 async function completeOrder(orgId, actor, orderId, idempotencyKey) {
@@ -321,7 +334,8 @@ async function completeOrder(orgId, actor, orderId, idempotencyKey) {
   }
   existing.status = "completed";
   await existing.save();
-  const body = formatOrder(existing);
+  await syncOrderPaymentState(existing, await loadOrderPayments(orgId, orderId));
+  const body = await hydrateAndFormatOrder(existing);
   if (key) {
     await persistCompleteIdempotency(orgId, existing._id, key, body);
     existing.completeIdempotencyKey = key;
