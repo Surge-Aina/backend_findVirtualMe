@@ -1,0 +1,3042 @@
+{
+  "baselineRef": "7a2a922",
+  "recordedAt": "2026-12-09T04:54:54.605Z",
+  "entries": {
+    "f516b8613d06": {
+      "prompt": "Bakery with sourdough bread, custom birthday cakes and event catering, open Tue–Sun 9am – 7pm, Pune",
+      "contexts": {
+        "no_profile": {
+          "title": "Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Bakery",
+            "subtitle": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "description": "We specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "summary": {
+            "name": "Bakery",
+            "title": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "bio": "We specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "serviceTitles": [
+            "Sourdough bread",
+            "Custom birthday cakes",
+            "Event catering"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "description": "At Demo Crumb Bakery, we specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "bio": "At Demo Crumb Bakery, we specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "serviceTitles": [
+            "Sourdough bread",
+            "Custom birthday cakes",
+            "Event catering"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "description": "At Priya Shah, we specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "bio": "At Priya Shah, we specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "serviceTitles": [
+            "Sourdough bread",
+            "Custom birthday cakes",
+            "Event catering"
+          ]
+        }
+      }
+    },
+    "5f00ddf9a79d": {
+      "prompt": "sourdough bread, custom birthday cakes and event catering, Tue–Sun 9am – 7pm, Pune",
+      "contexts": {
+        "no_profile": {
+          "title": "Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Bakery",
+            "subtitle": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "description": "We specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "summary": {
+            "name": "Bakery",
+            "title": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "bio": "We specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "serviceTitles": [
+            "Sourdough bread",
+            "Custom birthday cakes",
+            "Event catering"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "description": "At Demo Crumb Bakery, we specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "bio": "At Demo Crumb Bakery, we specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "serviceTitles": [
+            "Sourdough bread",
+            "Custom birthday cakes",
+            "Event catering"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "description": "At Priya Shah, we specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Sourdough bread, Custom birthday cakes, and Event catering",
+            "bio": "At Priya Shah, we specialize in sourdough bread, custom birthday cakes, and event catering."
+          },
+          "serviceTitles": [
+            "Sourdough bread",
+            "Custom birthday cakes",
+            "Event catering"
+          ]
+        }
+      }
+    },
+    "3e2c9f26f60c": {
+      "prompt": "Landscaping company for lawn care, garden maintenance, and seasonal cleanups.",
+      "contexts": {
+        "no_profile": {
+          "title": "Landscaping",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Landscaping",
+            "subtitle": "Lawn care, Garden maintenance, and Seasonal cleanups",
+            "description": "We specialize in lawn care, garden maintenance, and seasonal cleanups."
+          },
+          "summary": {
+            "name": "Landscaping",
+            "title": "Lawn care, Garden maintenance, and Seasonal cleanups",
+            "bio": "We specialize in lawn care, garden maintenance, and seasonal cleanups."
+          },
+          "serviceTitles": [
+            "Lawn care",
+            "Garden maintenance",
+            "Seasonal cleanups"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Lawn care, Garden maintenance, and Seasonal cleanups",
+            "description": "At Demo Crumb Bakery, we specialize in lawn care, garden maintenance, and seasonal cleanups."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Lawn care, Garden maintenance, and Seasonal cleanups",
+            "bio": "At Demo Crumb Bakery, we specialize in lawn care, garden maintenance, and seasonal cleanups."
+          },
+          "serviceTitles": [
+            "Lawn care",
+            "Garden maintenance",
+            "Seasonal cleanups"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Lawn care, Garden maintenance, and Seasonal cleanups",
+            "description": "At Priya Shah, we specialize in lawn care, garden maintenance, and seasonal cleanups."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Lawn care, Garden maintenance, and Seasonal cleanups",
+            "bio": "At Priya Shah, we specialize in lawn care, garden maintenance, and seasonal cleanups."
+          },
+          "serviceTitles": [
+            "Lawn care",
+            "Garden maintenance",
+            "Seasonal cleanups"
+          ]
+        }
+      }
+    },
+    "e76ee1f7ab8a": {
+      "prompt": "Website for my downtown hair salon — cuts, color, and styling.",
+      "contexts": {
+        "no_profile": {
+          "title": "Downtown Hair Salon",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Downtown Hair Salon",
+            "subtitle": "Haircuts, Hair color, and Styling",
+            "description": "At Downtown Hair Salon, we specialize in haircuts, hair color, and styling."
+          },
+          "summary": {
+            "name": "Downtown Hair Salon",
+            "title": "Haircuts, Hair color, and Styling",
+            "bio": "At Downtown Hair Salon, we specialize in haircuts, hair color, and styling."
+          },
+          "serviceTitles": [
+            "Haircuts",
+            "Hair color",
+            "Styling"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Haircuts, Hair color, and Styling",
+            "description": "At Demo Crumb Bakery, we specialize in haircuts, hair color, and styling."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Haircuts, Hair color, and Styling",
+            "bio": "At Demo Crumb Bakery, we specialize in haircuts, hair color, and styling."
+          },
+          "serviceTitles": [
+            "Haircuts",
+            "Hair color",
+            "Styling"
+          ]
+        },
+        "profile_person": {
+          "title": "Downtown Hair Salon",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Downtown Hair Salon",
+            "subtitle": "Haircuts, Hair color, and Styling",
+            "description": "At Priya Shah, we specialize in haircuts, hair color, and styling."
+          },
+          "summary": {
+            "name": "Downtown Hair Salon",
+            "title": "Haircuts, Hair color, and Styling",
+            "bio": "At Priya Shah, we specialize in haircuts, hair color, and styling."
+          },
+          "serviceTitles": [
+            "Haircuts",
+            "Hair color",
+            "Styling"
+          ]
+        }
+      }
+    },
+    "c5cd90390ee1": {
+      "prompt": "Website for a local hair salon offering haircuts, color and nails.",
+      "contexts": {
+        "no_profile": {
+          "title": "Hair Salon",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Hair Salon",
+            "subtitle": "Haircuts, Hair color, and Nail services",
+            "description": "At Hair Salon, we specialize in haircuts, hair color, and nail services."
+          },
+          "summary": {
+            "name": "Hair Salon",
+            "title": "Haircuts, Hair color, and Nail services",
+            "bio": "At Hair Salon, we specialize in haircuts, hair color, and nail services."
+          },
+          "serviceTitles": [
+            "Haircuts",
+            "Hair color",
+            "Nail services"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Haircuts, Hair color, and Nail services",
+            "description": "At Demo Crumb Bakery, we specialize in haircuts, hair color, and nail services."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Haircuts, Hair color, and Nail services",
+            "bio": "At Demo Crumb Bakery, we specialize in haircuts, hair color, and nail services."
+          },
+          "serviceTitles": [
+            "Haircuts",
+            "Hair color",
+            "Nail services"
+          ]
+        },
+        "profile_person": {
+          "title": "Hair Salon",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Hair Salon",
+            "subtitle": "Haircuts, Hair color, and Nail services",
+            "description": "At Priya Shah, we specialize in haircuts, hair color, and nail services."
+          },
+          "summary": {
+            "name": "Hair Salon",
+            "title": "Haircuts, Hair color, and Nail services",
+            "bio": "At Priya Shah, we specialize in haircuts, hair color, and nail services."
+          },
+          "serviceTitles": [
+            "Haircuts",
+            "Hair color",
+            "Nail services"
+          ]
+        }
+      }
+    },
+    "605628d8e000": {
+      "prompt": "Restaurant website with dine-in, takeout, and weekend brunch.",
+      "contexts": {
+        "no_profile": {
+          "title": "Restaurant",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Restaurant",
+            "subtitle": "Dine-in, Takeout, and Weekend brunch",
+            "description": "We specialize in dine-in, takeout, and weekend brunch."
+          },
+          "summary": {
+            "name": "Restaurant",
+            "title": "Dine-in, Takeout, and Weekend brunch",
+            "bio": "We specialize in dine-in, takeout, and weekend brunch."
+          },
+          "serviceTitles": [
+            "Dine-in",
+            "Takeout",
+            "Weekend brunch"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Dine-in, Takeout, and Weekend brunch",
+            "description": "At Demo Crumb Bakery, we specialize in dine-in, takeout, and weekend brunch."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Dine-in, Takeout, and Weekend brunch",
+            "bio": "At Demo Crumb Bakery, we specialize in dine-in, takeout, and weekend brunch."
+          },
+          "serviceTitles": [
+            "Dine-in",
+            "Takeout",
+            "Weekend brunch"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Dine-in, Takeout, and Weekend brunch",
+            "description": "At Priya Shah, we specialize in dine-in, takeout, and weekend brunch."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Dine-in, Takeout, and Weekend brunch",
+            "bio": "At Priya Shah, we specialize in dine-in, takeout, and weekend brunch."
+          },
+          "serviceTitles": [
+            "Dine-in",
+            "Takeout",
+            "Weekend brunch"
+          ]
+        }
+      }
+    },
+    "4c0757f26aa3": {
+      "prompt": "Local bistro - dine-in and takeout",
+      "contexts": {
+        "no_profile": {
+          "title": "Restaurant",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Restaurant",
+            "subtitle": "Dine-in and Takeout",
+            "description": "We specialize in dine-in and takeout."
+          },
+          "summary": {
+            "name": "Restaurant",
+            "title": "Dine-in and Takeout",
+            "bio": "We specialize in dine-in and takeout."
+          },
+          "serviceTitles": [
+            "Dine-in",
+            "Takeout"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Dine-in and Takeout",
+            "description": "At Demo Crumb Bakery, we specialize in dine-in and takeout."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Dine-in and Takeout",
+            "bio": "At Demo Crumb Bakery, we specialize in dine-in and takeout."
+          },
+          "serviceTitles": [
+            "Dine-in",
+            "Takeout"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Dine-in and Takeout",
+            "description": "At Priya Shah, we specialize in dine-in and takeout."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Dine-in and Takeout",
+            "bio": "At Priya Shah, we specialize in dine-in and takeout."
+          },
+          "serviceTitles": [
+            "Dine-in",
+            "Takeout"
+          ]
+        }
+      }
+    },
+    "8e39948e876c": {
+      "prompt": "Local dog grooming studio serving our neighborhood.",
+      "contexts": {
+        "no_profile": {
+          "title": "Dog Grooming Studio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "team",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Dog Grooming Studio",
+            "subtitle": "Pet grooming",
+            "description": "At Dog Grooming Studio, we specialize in full grooming and add-on services."
+          },
+          "summary": {
+            "name": "Dog Grooming Studio",
+            "title": "Pet grooming",
+            "bio": "At Dog Grooming Studio, we specialize in full grooming and add-on services."
+          },
+          "serviceTitles": [
+            "Full grooming",
+            "Add-on services"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "team",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Pet grooming",
+            "description": "At Demo Crumb Bakery, we specialize in full grooming and add-on services."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Pet grooming",
+            "bio": "At Demo Crumb Bakery, we specialize in full grooming and add-on services."
+          },
+          "serviceTitles": [
+            "Full grooming",
+            "Add-on services"
+          ]
+        },
+        "profile_person": {
+          "title": "Dog Grooming Studio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "team",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Dog Grooming Studio",
+            "subtitle": "Pet grooming",
+            "description": "At Priya Shah, we specialize in full grooming and add-on services."
+          },
+          "summary": {
+            "name": "Dog Grooming Studio",
+            "title": "Pet grooming",
+            "bio": "At Priya Shah, we specialize in full grooming and add-on services."
+          },
+          "serviceTitles": [
+            "Full grooming",
+            "Add-on services"
+          ]
+        }
+      }
+    },
+    "718b36bd5633": {
+      "prompt": "Local business website",
+      "contexts": {
+        "no_profile": {
+          "title": "Business portfolio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Business portfolio",
+            "subtitle": "",
+            "description": "We specialize in everyday services and local favorites."
+          },
+          "summary": {
+            "name": "Business portfolio",
+            "title": "Welcome",
+            "bio": "We specialize in everyday services and local favorites."
+          },
+          "serviceTitles": [
+            "Everyday services",
+            "Local favorites"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Food & Bakery",
+            "description": "At Demo Crumb Bakery, we specialize in everyday services and local favorites."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Food & Bakery",
+            "bio": "At Demo Crumb Bakery, we specialize in everyday services and local favorites."
+          },
+          "serviceTitles": [
+            "Everyday services",
+            "Local favorites"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "",
+            "description": "At Priya Shah, we specialize in everyday services and local favorites."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Welcome",
+            "bio": "At Priya Shah, we specialize in everyday services and local favorites."
+          },
+          "serviceTitles": [
+            "Everyday services",
+            "Local favorites"
+          ]
+        }
+      }
+    },
+    "8825c4ca9e72": {
+      "prompt": "Plumber for emergency repairs, drain cleaning and water heater service, Mon-Fri 8am-6pm, Austin",
+      "contexts": {
+        "no_profile": {
+          "title": "Business portfolio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Business portfolio",
+            "subtitle": "Emergency repairs, Drain cleaning, and Water heater service",
+            "description": "We specialize in emergency repairs, drain cleaning, and water heater service."
+          },
+          "summary": {
+            "name": "Business portfolio",
+            "title": "Emergency repairs, Drain cleaning, and Water heater service",
+            "bio": "We specialize in emergency repairs, drain cleaning, and water heater service."
+          },
+          "serviceTitles": [
+            "Emergency repairs",
+            "Drain cleaning",
+            "Water heater service"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Emergency repairs, Drain cleaning, and Water heater service",
+            "description": "At Demo Crumb Bakery, we specialize in emergency repairs, drain cleaning, and water heater service."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Emergency repairs, Drain cleaning, and Water heater service",
+            "bio": "At Demo Crumb Bakery, we specialize in emergency repairs, drain cleaning, and water heater service."
+          },
+          "serviceTitles": [
+            "Emergency repairs",
+            "Drain cleaning",
+            "Water heater service"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Emergency repairs, Drain cleaning, and Water heater service",
+            "description": "At Priya Shah, we specialize in emergency repairs, drain cleaning, and water heater service."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Emergency repairs, Drain cleaning, and Water heater service",
+            "bio": "At Priya Shah, we specialize in emergency repairs, drain cleaning, and water heater service."
+          },
+          "serviceTitles": [
+            "Emergency repairs",
+            "Drain cleaning",
+            "Water heater service"
+          ]
+        }
+      }
+    },
+    "9b425c1ec1ee": {
+      "prompt": "Yoga studio offering hatha, vinyasa and prenatal classes, Mon-Sat 7am – 9pm, Denver",
+      "contexts": {
+        "no_profile": {
+          "title": "Yoga Studio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "team",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Yoga Studio",
+            "subtitle": "Hatha classes, Vinyasa classes, and Prenatal classes",
+            "description": "At Yoga Studio, we specialize in hatha classes, vinyasa classes, and prenatal classes."
+          },
+          "summary": {
+            "name": "Yoga Studio",
+            "title": "Hatha classes, Vinyasa classes, and Prenatal classes",
+            "bio": "At Yoga Studio, we specialize in hatha classes, vinyasa classes, and prenatal classes."
+          },
+          "serviceTitles": [
+            "Hatha classes",
+            "Vinyasa classes",
+            "Prenatal classes"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "team",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Hatha classes, Vinyasa classes, and Prenatal classes",
+            "description": "At Demo Crumb Bakery, we specialize in hatha classes, vinyasa classes, and prenatal classes."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Hatha classes, Vinyasa classes, and Prenatal classes",
+            "bio": "At Demo Crumb Bakery, we specialize in hatha classes, vinyasa classes, and prenatal classes."
+          },
+          "serviceTitles": [
+            "Hatha classes",
+            "Vinyasa classes",
+            "Prenatal classes"
+          ]
+        },
+        "profile_person": {
+          "title": "Yoga Studio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "team",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Yoga Studio",
+            "subtitle": "Hatha classes, Vinyasa classes, and Prenatal classes",
+            "description": "At Priya Shah, we specialize in hatha classes, vinyasa classes, and prenatal classes."
+          },
+          "summary": {
+            "name": "Yoga Studio",
+            "title": "Hatha classes, Vinyasa classes, and Prenatal classes",
+            "bio": "At Priya Shah, we specialize in hatha classes, vinyasa classes, and prenatal classes."
+          },
+          "serviceTitles": [
+            "Hatha classes",
+            "Vinyasa classes",
+            "Prenatal classes"
+          ]
+        }
+      }
+    },
+    "fcd4bd138f89": {
+      "prompt": "Local photography studio offering portraits, event coverage and family sessions.",
+      "contexts": {
+        "no_profile": {
+          "title": "Photography Studio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "team",
+            "dashboardChart",
+            "dashboardTable",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Photography Studio",
+            "subtitle": "Portraits, Event Coverage, and Family Sessions",
+            "description": "At Photography Studio, we specialize in portraits, event coverage, and family sessions."
+          },
+          "summary": {
+            "name": "Photography Studio",
+            "title": "Portraits, Event Coverage, and Family Sessions",
+            "bio": "At Photography Studio, we specialize in portraits, event coverage, and family sessions."
+          },
+          "serviceTitles": [
+            "Portraits",
+            "Event Coverage",
+            "Family Sessions"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "team",
+            "dashboardChart",
+            "dashboardTable",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Portraits, Event Coverage, and Family Sessions",
+            "description": "At Demo Crumb Bakery, we specialize in portraits, event coverage, and family sessions."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Portraits, Event Coverage, and Family Sessions",
+            "bio": "At Demo Crumb Bakery, we specialize in portraits, event coverage, and family sessions."
+          },
+          "serviceTitles": [
+            "Portraits",
+            "Event Coverage",
+            "Family Sessions"
+          ]
+        },
+        "profile_person": {
+          "title": "Photography Studio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "team",
+            "dashboardChart",
+            "dashboardTable",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Photography Studio",
+            "subtitle": "Portraits, Event Coverage, and Family Sessions",
+            "description": "At Priya Shah, we specialize in portraits, event coverage, and family sessions."
+          },
+          "summary": {
+            "name": "Photography Studio",
+            "title": "Portraits, Event Coverage, and Family Sessions",
+            "bio": "At Priya Shah, we specialize in portraits, event coverage, and family sessions."
+          },
+          "serviceTitles": [
+            "Portraits",
+            "Event Coverage",
+            "Family Sessions"
+          ]
+        }
+      }
+    },
+    "81f68faf1a76": {
+      "prompt": "Family dentist offering cleanings, cosmetic dentistry and emergency visits.",
+      "contexts": {
+        "no_profile": {
+          "title": "Business portfolio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Business portfolio",
+            "subtitle": "Cleanings, Cosmetic Dentistry, and Emergency Visits",
+            "description": "We specialize in cleanings, cosmetic dentistry, and emergency visits."
+          },
+          "summary": {
+            "name": "Business portfolio",
+            "title": "Cleanings, Cosmetic Dentistry, and Emergency Visits",
+            "bio": "We specialize in cleanings, cosmetic dentistry, and emergency visits."
+          },
+          "serviceTitles": [
+            "Cleanings",
+            "Cosmetic Dentistry",
+            "Emergency Visits"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Cleanings, Cosmetic Dentistry, and Emergency Visits",
+            "description": "At Demo Crumb Bakery, we specialize in cleanings, cosmetic dentistry, and emergency visits."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Cleanings, Cosmetic Dentistry, and Emergency Visits",
+            "bio": "At Demo Crumb Bakery, we specialize in cleanings, cosmetic dentistry, and emergency visits."
+          },
+          "serviceTitles": [
+            "Cleanings",
+            "Cosmetic Dentistry",
+            "Emergency Visits"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Cleanings, Cosmetic Dentistry, and Emergency Visits",
+            "description": "At Priya Shah, we specialize in cleanings, cosmetic dentistry, and emergency visits."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Cleanings, Cosmetic Dentistry, and Emergency Visits",
+            "bio": "At Priya Shah, we specialize in cleanings, cosmetic dentistry, and emergency visits."
+          },
+          "serviceTitles": [
+            "Cleanings",
+            "Cosmetic Dentistry",
+            "Emergency Visits"
+          ]
+        }
+      }
+    },
+    "2b6bf26bed23": {
+      "prompt": "Bakery website with sourdough, custom birthday cakes, and catering for events.",
+      "contexts": {
+        "no_profile": {
+          "title": "Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Bakery",
+            "subtitle": "Sourdough, Custom birthday cakes, and Event catering",
+            "description": "We specialize in sourdough, custom birthday cakes, and event catering."
+          },
+          "summary": {
+            "name": "Bakery",
+            "title": "Sourdough, Custom birthday cakes, and Event catering",
+            "bio": "We specialize in sourdough, custom birthday cakes, and event catering."
+          },
+          "serviceTitles": [
+            "Sourdough",
+            "Custom birthday cakes",
+            "Event catering"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Sourdough, Custom birthday cakes, and Event catering",
+            "description": "At Demo Crumb Bakery, we specialize in sourdough, custom birthday cakes, and event catering."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Sourdough, Custom birthday cakes, and Event catering",
+            "bio": "At Demo Crumb Bakery, we specialize in sourdough, custom birthday cakes, and event catering."
+          },
+          "serviceTitles": [
+            "Sourdough",
+            "Custom birthday cakes",
+            "Event catering"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Sourdough, Custom birthday cakes, and Event catering",
+            "description": "At Priya Shah, we specialize in sourdough, custom birthday cakes, and event catering."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Sourdough, Custom birthday cakes, and Event catering",
+            "bio": "At Priya Shah, we specialize in sourdough, custom birthday cakes, and event catering."
+          },
+          "serviceTitles": [
+            "Sourdough",
+            "Custom birthday cakes",
+            "Event catering"
+          ]
+        }
+      }
+    },
+    "58c446a31229": {
+      "prompt": "Website for a hair salon called Glow Hair Lounge",
+      "contexts": {
+        "no_profile": {
+          "title": "Glow Hair Lounge",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Glow Hair Lounge",
+            "subtitle": "Salon",
+            "description": "At Glow Hair Lounge, we specialize in cuts & styling and color & treatments."
+          },
+          "summary": {
+            "name": "Glow Hair Lounge",
+            "title": "Salon",
+            "bio": "At Glow Hair Lounge, we specialize in cuts & styling and color & treatments."
+          },
+          "serviceTitles": [
+            "Cuts & styling",
+            "Color & treatments"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Salon",
+            "description": "At Demo Crumb Bakery, we specialize in cuts & styling and color & treatments."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Salon",
+            "bio": "At Demo Crumb Bakery, we specialize in cuts & styling and color & treatments."
+          },
+          "serviceTitles": [
+            "Cuts & styling",
+            "Color & treatments"
+          ]
+        },
+        "profile_person": {
+          "title": "Glow Hair Lounge",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Glow Hair Lounge",
+            "subtitle": "Salon",
+            "description": "At Priya Shah, we specialize in cuts & styling and color & treatments."
+          },
+          "summary": {
+            "name": "Glow Hair Lounge",
+            "title": "Salon",
+            "bio": "At Priya Shah, we specialize in cuts & styling and color & treatments."
+          },
+          "serviceTitles": [
+            "Cuts & styling",
+            "Color & treatments"
+          ]
+        }
+      }
+    },
+    "17493fba0365": {
+      "prompt": "Create a website for my local cleaning company",
+      "contexts": {
+        "no_profile": {
+          "title": "Business portfolio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Business portfolio",
+            "subtitle": "",
+            "description": "We specialize in home cleaning, deep cleaning, and move-out cleaning."
+          },
+          "summary": {
+            "name": "Business portfolio",
+            "title": "Welcome",
+            "bio": "We specialize in home cleaning, deep cleaning, and move-out cleaning."
+          },
+          "serviceTitles": [
+            "Home cleaning",
+            "Deep cleaning",
+            "Move-out cleaning"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Food & Bakery",
+            "description": "At Demo Crumb Bakery, we specialize in home cleaning, deep cleaning, and move-out cleaning."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Food & Bakery",
+            "bio": "At Demo Crumb Bakery, we specialize in home cleaning, deep cleaning, and move-out cleaning."
+          },
+          "serviceTitles": [
+            "Home cleaning",
+            "Deep cleaning",
+            "Move-out cleaning"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "",
+            "description": "At Priya Shah, we specialize in home cleaning, deep cleaning, and move-out cleaning."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Welcome",
+            "bio": "At Priya Shah, we specialize in home cleaning, deep cleaning, and move-out cleaning."
+          },
+          "serviceTitles": [
+            "Home cleaning",
+            "Deep cleaning",
+            "Move-out cleaning"
+          ]
+        }
+      }
+    },
+    "bd25104d600b": {
+      "prompt": "Mobile car detailing — interior cleaning, ceramic coating, Sat-Sun 8am-4pm",
+      "contexts": {
+        "no_profile": {
+          "title": "Business portfolio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Business portfolio",
+            "subtitle": "Interior cleaning and Ceramic coating",
+            "description": "We specialize in interior cleaning and ceramic coating."
+          },
+          "summary": {
+            "name": "Business portfolio",
+            "title": "Interior cleaning and Ceramic coating",
+            "bio": "We specialize in interior cleaning and ceramic coating."
+          },
+          "serviceTitles": [
+            "Interior cleaning",
+            "Ceramic coating"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Interior cleaning and Ceramic coating",
+            "description": "At Demo Crumb Bakery, we specialize in interior cleaning and ceramic coating."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Interior cleaning and Ceramic coating",
+            "bio": "At Demo Crumb Bakery, we specialize in interior cleaning and ceramic coating."
+          },
+          "serviceTitles": [
+            "Interior cleaning",
+            "Ceramic coating"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Interior cleaning and Ceramic coating",
+            "description": "At Priya Shah, we specialize in interior cleaning and ceramic coating."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Interior cleaning and Ceramic coating",
+            "bio": "At Priya Shah, we specialize in interior cleaning and ceramic coating."
+          },
+          "serviceTitles": [
+            "Interior cleaning",
+            "Ceramic coating"
+          ]
+        }
+      }
+    },
+    "755dc8faaed4": {
+      "prompt": "Florist website offering bouquets, wedding flowers and plant delivery, open Mon-Sat 9am-6pm, Mumbai",
+      "contexts": {
+        "no_profile": {
+          "title": "Florist",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Florist",
+            "subtitle": "Bouquets, Wedding flowers, and Plant delivery",
+            "description": "We specialize in bouquets, wedding flowers, and plant delivery."
+          },
+          "summary": {
+            "name": "Florist",
+            "title": "Bouquets, Wedding flowers, and Plant delivery",
+            "bio": "We specialize in bouquets, wedding flowers, and plant delivery."
+          },
+          "serviceTitles": [
+            "Bouquets",
+            "Wedding flowers",
+            "Plant delivery"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Bouquets, Wedding flowers, and Plant delivery",
+            "description": "At Demo Crumb Bakery, we specialize in bouquets, wedding flowers, and plant delivery."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Bouquets, Wedding flowers, and Plant delivery",
+            "bio": "At Demo Crumb Bakery, we specialize in bouquets, wedding flowers, and plant delivery."
+          },
+          "serviceTitles": [
+            "Bouquets",
+            "Wedding flowers",
+            "Plant delivery"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Bouquets, Wedding flowers, and Plant delivery",
+            "description": "At Priya Shah, we specialize in bouquets, wedding flowers, and plant delivery."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Bouquets, Wedding flowers, and Plant delivery",
+            "bio": "At Priya Shah, we specialize in bouquets, wedding flowers, and plant delivery."
+          },
+          "serviceTitles": [
+            "Bouquets",
+            "Wedding flowers",
+            "Plant delivery"
+          ]
+        }
+      }
+    },
+    "7a0126b92497": {
+      "prompt": "Tutoring website for math and science, grades 6-12",
+      "contexts": {
+        "no_profile": {
+          "title": "Tutoring",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Tutoring",
+            "subtitle": "Math tutoring and Science tutoring",
+            "description": "We specialize in math tutoring and science tutoring."
+          },
+          "summary": {
+            "name": "Tutoring",
+            "title": "Math tutoring and Science tutoring",
+            "bio": "We specialize in math tutoring and science tutoring."
+          },
+          "serviceTitles": [
+            "Math tutoring",
+            "Science tutoring"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Math tutoring and Science tutoring",
+            "description": "At Demo Crumb Bakery, we specialize in math tutoring and science tutoring."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Math tutoring and Science tutoring",
+            "bio": "At Demo Crumb Bakery, we specialize in math tutoring and science tutoring."
+          },
+          "serviceTitles": [
+            "Math tutoring",
+            "Science tutoring"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Math tutoring and Science tutoring",
+            "description": "At Priya Shah, we specialize in math tutoring and science tutoring."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Math tutoring and Science tutoring",
+            "bio": "At Priya Shah, we specialize in math tutoring and science tutoring."
+          },
+          "serviceTitles": [
+            "Math tutoring",
+            "Science tutoring"
+          ]
+        }
+      }
+    },
+    "45aa0e3bc0c0": {
+      "prompt": "Personal trainer in Cardiff offering 1:1 sessions, group classes and nutrition plans",
+      "contexts": {
+        "no_profile": {
+          "title": "Personal training",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Personal training",
+            "subtitle": "1:1 sessions, Group classes, and Nutrition plans",
+            "description": "We specialize in 1:1 sessions, group classes, and nutrition plans."
+          },
+          "summary": {
+            "name": "Personal training",
+            "title": "1:1 sessions, Group classes, and Nutrition plans",
+            "bio": "We specialize in 1:1 sessions, group classes, and nutrition plans."
+          },
+          "serviceTitles": [
+            "1:1 sessions",
+            "Group classes",
+            "Nutrition plans"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "1:1 sessions, Group classes, and Nutrition plans",
+            "description": "At Demo Crumb Bakery, we specialize in 1:1 sessions, group classes, and nutrition plans."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "1:1 sessions, Group classes, and Nutrition plans",
+            "bio": "At Demo Crumb Bakery, we specialize in 1:1 sessions, group classes, and nutrition plans."
+          },
+          "serviceTitles": [
+            "1:1 sessions",
+            "Group classes",
+            "Nutrition plans"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "1:1 sessions, Group classes, and Nutrition plans",
+            "description": "At Priya Shah, we specialize in 1:1 sessions, group classes, and nutrition plans."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "1:1 sessions, Group classes, and Nutrition plans",
+            "bio": "At Priya Shah, we specialize in 1:1 sessions, group classes, and nutrition plans."
+          },
+          "serviceTitles": [
+            "1:1 sessions",
+            "Group classes",
+            "Nutrition plans"
+          ]
+        }
+      }
+    },
+    "284f4c515c80": {
+      "prompt": "Website for my coffee shop called Bean There — espresso, pastries, Wi-Fi, open daily 7am-5pm",
+      "contexts": {
+        "no_profile": {
+          "title": "Bean There",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Bean There",
+            "subtitle": "Espresso and Pastries",
+            "description": "At Bean There, we specialize in espresso and pastries."
+          },
+          "summary": {
+            "name": "Bean There",
+            "title": "Espresso and Pastries",
+            "bio": "At Bean There, we specialize in espresso and pastries."
+          },
+          "serviceTitles": [
+            "Espresso",
+            "Pastries"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Espresso and Pastries",
+            "description": "At Demo Crumb Bakery, we specialize in espresso and pastries."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Espresso and Pastries",
+            "bio": "At Demo Crumb Bakery, we specialize in espresso and pastries."
+          },
+          "serviceTitles": [
+            "Espresso",
+            "Pastries"
+          ]
+        },
+        "profile_person": {
+          "title": "Bean There",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Bean There",
+            "subtitle": "Espresso and Pastries",
+            "description": "At Priya Shah, we specialize in espresso and pastries."
+          },
+          "summary": {
+            "name": "Bean There",
+            "title": "Espresso and Pastries",
+            "bio": "At Priya Shah, we specialize in espresso and pastries."
+          },
+          "serviceTitles": [
+            "Espresso",
+            "Pastries"
+          ]
+        }
+      }
+    },
+    "9fe67155f2f5": {
+      "prompt": "Wedding photographer",
+      "contexts": {
+        "no_profile": {
+          "title": "Photography",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Photography",
+            "subtitle": "Photography",
+            "description": "We specialize in wedding photography, engagement shoots, and photo albums."
+          },
+          "summary": {
+            "name": "Photography",
+            "title": "Photography",
+            "bio": "We specialize in wedding photography, engagement shoots, and photo albums."
+          },
+          "serviceTitles": [
+            "Wedding photography",
+            "Engagement shoots",
+            "Photo albums"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Photography",
+            "description": "At Demo Crumb Bakery, we specialize in wedding photography, engagement shoots, and photo albums."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Photography",
+            "bio": "At Demo Crumb Bakery, we specialize in wedding photography, engagement shoots, and photo albums."
+          },
+          "serviceTitles": [
+            "Wedding photography",
+            "Engagement shoots",
+            "Photo albums"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Photography",
+            "description": "At Priya Shah, we specialize in wedding photography, engagement shoots, and photo albums."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Photography",
+            "bio": "At Priya Shah, we specialize in wedding photography, engagement shoots, and photo albums."
+          },
+          "serviceTitles": [
+            "Wedding photography",
+            "Engagement shoots",
+            "Photo albums"
+          ]
+        }
+      }
+    },
+    "43b36d319b59": {
+      "prompt": "Physiotherapy clinic for sports injuries and back pain",
+      "contexts": {
+        "no_profile": {
+          "title": "Physiotherapy",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Physiotherapy",
+            "subtitle": "Sports injuries and Back pain",
+            "description": "We specialize in sports injuries and back pain."
+          },
+          "summary": {
+            "name": "Physiotherapy",
+            "title": "Sports injuries and Back pain",
+            "bio": "We specialize in sports injuries and back pain."
+          },
+          "serviceTitles": [
+            "Sports injuries",
+            "Back pain"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Sports injuries and Back pain",
+            "description": "At Demo Crumb Bakery, we specialize in sports injuries and back pain."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Sports injuries and Back pain",
+            "bio": "At Demo Crumb Bakery, we specialize in sports injuries and back pain."
+          },
+          "serviceTitles": [
+            "Sports injuries",
+            "Back pain"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Sports injuries and Back pain",
+            "description": "At Priya Shah, we specialize in sports injuries and back pain."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Sports injuries and Back pain",
+            "bio": "At Priya Shah, we specialize in sports injuries and back pain."
+          },
+          "serviceTitles": [
+            "Sports injuries",
+            "Back pain"
+          ]
+        }
+      }
+    },
+    "f24f22fa88d4": {
+      "prompt": "Bakery called Sweet Crumbs offering croissants, sourdough and custom cakes",
+      "contexts": {
+        "no_profile": {
+          "title": "Sweet Crumbs",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Sweet Crumbs",
+            "subtitle": "Croissants, Sourdough, and Custom cakes",
+            "description": "At Sweet Crumbs, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "summary": {
+            "name": "Sweet Crumbs",
+            "title": "Croissants, Sourdough, and Custom cakes",
+            "bio": "At Sweet Crumbs, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "serviceTitles": [
+            "Croissants",
+            "Sourdough",
+            "Custom cakes"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Croissants, Sourdough, and Custom cakes",
+            "description": "At Demo Crumb Bakery, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Croissants, Sourdough, and Custom cakes",
+            "bio": "At Demo Crumb Bakery, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "serviceTitles": [
+            "Croissants",
+            "Sourdough",
+            "Custom cakes"
+          ]
+        },
+        "profile_person": {
+          "title": "Sweet Crumbs",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Sweet Crumbs",
+            "subtitle": "Croissants, Sourdough, and Custom cakes",
+            "description": "At Priya Shah, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "summary": {
+            "name": "Sweet Crumbs",
+            "title": "Croissants, Sourdough, and Custom cakes",
+            "bio": "At Priya Shah, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "serviceTitles": [
+            "Croissants",
+            "Sourdough",
+            "Custom cakes"
+          ]
+        }
+      }
+    },
+    "9a7fcff6808e": {
+      "prompt": "Bakery named Rose Mill with croissants, sourdough and custom cakes",
+      "contexts": {
+        "no_profile": {
+          "title": "Rose Mill",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Rose Mill",
+            "subtitle": "Croissants, Sourdough, and Custom cakes",
+            "description": "At Rose Mill, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "summary": {
+            "name": "Rose Mill",
+            "title": "Croissants, Sourdough, and Custom cakes",
+            "bio": "At Rose Mill, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "serviceTitles": [
+            "Croissants",
+            "Sourdough",
+            "Custom cakes"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Croissants, Sourdough, and Custom cakes",
+            "description": "At Demo Crumb Bakery, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Croissants, Sourdough, and Custom cakes",
+            "bio": "At Demo Crumb Bakery, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "serviceTitles": [
+            "Croissants",
+            "Sourdough",
+            "Custom cakes"
+          ]
+        },
+        "profile_person": {
+          "title": "Rose Mill",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Rose Mill",
+            "subtitle": "Croissants, Sourdough, and Custom cakes",
+            "description": "At Priya Shah, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "summary": {
+            "name": "Rose Mill",
+            "title": "Croissants, Sourdough, and Custom cakes",
+            "bio": "At Priya Shah, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "serviceTitles": [
+            "Croissants",
+            "Sourdough",
+            "Custom cakes"
+          ]
+        }
+      }
+    },
+    "6788e435fb43": {
+      "prompt": "Bakery called Golden Loaf, specializing in croissants, sourdough and custom cakes",
+      "contexts": {
+        "no_profile": {
+          "title": "Golden Loaf",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Golden Loaf",
+            "subtitle": "Croissants, Sourdough, and Custom cakes",
+            "description": "At Golden Loaf, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "summary": {
+            "name": "Golden Loaf",
+            "title": "Croissants, Sourdough, and Custom cakes",
+            "bio": "At Golden Loaf, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "serviceTitles": [
+            "Croissants",
+            "Sourdough",
+            "Custom cakes"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Croissants, Sourdough, and Custom cakes",
+            "description": "At Demo Crumb Bakery, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Croissants, Sourdough, and Custom cakes",
+            "bio": "At Demo Crumb Bakery, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "serviceTitles": [
+            "Croissants",
+            "Sourdough",
+            "Custom cakes"
+          ]
+        },
+        "profile_person": {
+          "title": "Golden Loaf",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Golden Loaf",
+            "subtitle": "Croissants, Sourdough, and Custom cakes",
+            "description": "At Priya Shah, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "summary": {
+            "name": "Golden Loaf",
+            "title": "Croissants, Sourdough, and Custom cakes",
+            "bio": "At Priya Shah, we specialize in croissants, sourdough, and custom cakes."
+          },
+          "serviceTitles": [
+            "Croissants",
+            "Sourdough",
+            "Custom cakes"
+          ]
+        }
+      }
+    },
+    "025b3d02789e": {
+      "prompt": "Website for a bakery called Crumb & Co for weddings and birthdays",
+      "contexts": {
+        "no_profile": {
+          "title": "Crumb & Co",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Crumb & Co",
+            "subtitle": "Weddings and Birthdays",
+            "description": "At Crumb & Co, we specialize in weddings and birthdays."
+          },
+          "summary": {
+            "name": "Crumb & Co",
+            "title": "Weddings and Birthdays",
+            "bio": "At Crumb & Co, we specialize in weddings and birthdays."
+          },
+          "serviceTitles": [
+            "Weddings",
+            "Birthdays"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Weddings and Birthdays",
+            "description": "At Demo Crumb Bakery, we specialize in weddings and birthdays."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Weddings and Birthdays",
+            "bio": "At Demo Crumb Bakery, we specialize in weddings and birthdays."
+          },
+          "serviceTitles": [
+            "Weddings",
+            "Birthdays"
+          ]
+        },
+        "profile_person": {
+          "title": "Crumb & Co",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Crumb & Co",
+            "subtitle": "Weddings and Birthdays",
+            "description": "At Priya Shah, we specialize in weddings and birthdays."
+          },
+          "summary": {
+            "name": "Crumb & Co",
+            "title": "Weddings and Birthdays",
+            "bio": "At Priya Shah, we specialize in weddings and birthdays."
+          },
+          "serviceTitles": [
+            "Weddings",
+            "Birthdays"
+          ]
+        }
+      }
+    },
+    "ca44893ec0f2": {
+      "prompt": "Website for a dentist named Dr. Smith with teeth whitening",
+      "contexts": {
+        "no_profile": {
+          "title": "Dr. Smith",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Dr. Smith",
+            "subtitle": "Teeth whitening",
+            "description": "At Dr. Smith, we specialize in teeth whitening."
+          },
+          "summary": {
+            "name": "Dr. Smith",
+            "title": "Teeth whitening",
+            "bio": "At Dr. Smith, we specialize in teeth whitening."
+          },
+          "serviceTitles": [
+            "Teeth whitening"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Teeth whitening",
+            "description": "At Demo Crumb Bakery, we specialize in teeth whitening."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Teeth whitening",
+            "bio": "At Demo Crumb Bakery, we specialize in teeth whitening."
+          },
+          "serviceTitles": [
+            "Teeth whitening"
+          ]
+        },
+        "profile_person": {
+          "title": "Dr. Smith",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Dr. Smith",
+            "subtitle": "Teeth whitening",
+            "description": "At Priya Shah, we specialize in teeth whitening."
+          },
+          "summary": {
+            "name": "Dr. Smith",
+            "title": "Teeth whitening",
+            "bio": "At Priya Shah, we specialize in teeth whitening."
+          },
+          "serviceTitles": [
+            "Teeth whitening"
+          ]
+        }
+      }
+    },
+    "fcd8112bdd19": {
+      "prompt": "Local plumber for burst pipes, drain clearing and water heater installs, Mon-Sat 7am–8pm, Phoenix",
+      "contexts": {
+        "no_profile": {
+          "title": "Business portfolio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Business portfolio",
+            "subtitle": "Burst Pipes, Drain Clearing, and Water Heater Installs",
+            "description": "We specialize in burst pipes, drain clearing, and water heater installs."
+          },
+          "summary": {
+            "name": "Business portfolio",
+            "title": "Burst Pipes, Drain Clearing, and Water Heater Installs",
+            "bio": "We specialize in burst pipes, drain clearing, and water heater installs."
+          },
+          "serviceTitles": [
+            "Burst Pipes",
+            "Drain Clearing",
+            "Water Heater Installs"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Burst Pipes, Drain Clearing, and Water Heater Installs",
+            "description": "At Demo Crumb Bakery, we specialize in burst pipes, drain clearing, and water heater installs."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Burst Pipes, Drain Clearing, and Water Heater Installs",
+            "bio": "At Demo Crumb Bakery, we specialize in burst pipes, drain clearing, and water heater installs."
+          },
+          "serviceTitles": [
+            "Burst Pipes",
+            "Drain Clearing",
+            "Water Heater Installs"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Burst Pipes, Drain Clearing, and Water Heater Installs",
+            "description": "At Priya Shah, we specialize in burst pipes, drain clearing, and water heater installs."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Burst Pipes, Drain Clearing, and Water Heater Installs",
+            "bio": "At Priya Shah, we specialize in burst pipes, drain clearing, and water heater installs."
+          },
+          "serviceTitles": [
+            "Burst Pipes",
+            "Drain Clearing",
+            "Water Heater Installs"
+          ]
+        }
+      }
+    },
+    "22d7dc973301": {
+      "prompt": "Electrician for panel upgrades, rewiring and EV charger installation, licensed and insured",
+      "contexts": {
+        "no_profile": {
+          "title": "Business portfolio",
+          "sectionTypes": [
+            "summary",
+            "certifications",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Business portfolio",
+            "title": "Panel Upgrades, Rewiring, and Ev Charger Installation",
+            "bio": "We specialize in panel upgrades, rewiring, ev charger installation, and licensed."
+          },
+          "serviceTitles": []
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "summary",
+            "certifications",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Panel Upgrades, Rewiring, and Ev Charger Installation",
+            "bio": "At Demo Crumb Bakery, we specialize in panel upgrades, rewiring, ev charger installation, and licensed."
+          },
+          "serviceTitles": []
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "summary",
+            "certifications",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Panel Upgrades, Rewiring, and Ev Charger Installation",
+            "bio": "At Priya Shah, we specialize in panel upgrades, rewiring, ev charger installation, and licensed."
+          },
+          "serviceTitles": []
+        }
+      }
+    },
+    "4c25ba5c0faf": {
+      "prompt": "Yoga studio with beginner flow, power yoga and meditation, Mon-Fri 6am-9pm, Portland",
+      "contexts": {
+        "no_profile": {
+          "title": "Yoga Studio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "team",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Yoga Studio",
+            "subtitle": "Beginner Flow, Power Yoga, and Meditation",
+            "description": "At Yoga Studio, we specialize in beginner flow, power yoga, and meditation."
+          },
+          "summary": {
+            "name": "Yoga Studio",
+            "title": "Beginner Flow, Power Yoga, and Meditation",
+            "bio": "At Yoga Studio, we specialize in beginner flow, power yoga, and meditation."
+          },
+          "serviceTitles": [
+            "Beginner Flow",
+            "Power Yoga",
+            "Meditation"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "team",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Beginner Flow, Power Yoga, and Meditation",
+            "description": "At Demo Crumb Bakery, we specialize in beginner flow, power yoga, and meditation."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Beginner Flow, Power Yoga, and Meditation",
+            "bio": "At Demo Crumb Bakery, we specialize in beginner flow, power yoga, and meditation."
+          },
+          "serviceTitles": [
+            "Beginner Flow",
+            "Power Yoga",
+            "Meditation"
+          ]
+        },
+        "profile_person": {
+          "title": "Yoga Studio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "team",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Yoga Studio",
+            "subtitle": "Beginner Flow, Power Yoga, and Meditation",
+            "description": "At Priya Shah, we specialize in beginner flow, power yoga, and meditation."
+          },
+          "summary": {
+            "name": "Yoga Studio",
+            "title": "Beginner Flow, Power Yoga, and Meditation",
+            "bio": "At Priya Shah, we specialize in beginner flow, power yoga, and meditation."
+          },
+          "serviceTitles": [
+            "Beginner Flow",
+            "Power Yoga",
+            "Meditation"
+          ]
+        }
+      }
+    },
+    "be7460976cff": {
+      "prompt": "Nail salon offering manicures, pedicures, gel nails and nail art",
+      "contexts": {
+        "no_profile": {
+          "title": "Nail Salon",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Nail Salon",
+            "subtitle": "Manicures, Pedicures, and Gel Nails",
+            "description": "At Nail Salon, we specialize in manicures, pedicures, gel nails, and nail art."
+          },
+          "summary": {
+            "name": "Nail Salon",
+            "title": "Manicures, Pedicures, and Gel Nails",
+            "bio": "At Nail Salon, we specialize in manicures, pedicures, gel nails, and nail art."
+          },
+          "serviceTitles": [
+            "Manicures",
+            "Pedicures",
+            "Gel Nails",
+            "Nail Art"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Manicures, Pedicures, and Gel Nails",
+            "description": "At Demo Crumb Bakery, we specialize in manicures, pedicures, gel nails, and nail art."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Manicures, Pedicures, and Gel Nails",
+            "bio": "At Demo Crumb Bakery, we specialize in manicures, pedicures, gel nails, and nail art."
+          },
+          "serviceTitles": [
+            "Manicures",
+            "Pedicures",
+            "Gel Nails",
+            "Nail Art"
+          ]
+        },
+        "profile_person": {
+          "title": "Nail Salon",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Nail Salon",
+            "subtitle": "Manicures, Pedicures, and Gel Nails",
+            "description": "At Priya Shah, we specialize in manicures, pedicures, gel nails, and nail art."
+          },
+          "summary": {
+            "name": "Nail Salon",
+            "title": "Manicures, Pedicures, and Gel Nails",
+            "bio": "At Priya Shah, we specialize in manicures, pedicures, gel nails, and nail art."
+          },
+          "serviceTitles": [
+            "Manicures",
+            "Pedicures",
+            "Gel Nails",
+            "Nail Art"
+          ]
+        }
+      }
+    },
+    "96a445917c64": {
+      "prompt": "Artisan breads, cupcakes and custom wedding cakes, Wed-Sun 8am-3pm, Seattle",
+      "contexts": {
+        "no_profile": {
+          "title": "Bakery",
+          "sectionTypes": [
+            "summary",
+            "hours",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Bakery",
+            "title": "Artisan Breads, Cupcakes, and Custom Wedding Cakes",
+            "bio": "We specialize in artisan breads, cupcakes, and custom wedding cakes."
+          },
+          "serviceTitles": []
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "summary",
+            "hours",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Artisan Breads, Cupcakes, and Custom Wedding Cakes",
+            "bio": "At Demo Crumb Bakery, we specialize in artisan breads, cupcakes, and custom wedding cakes."
+          },
+          "serviceTitles": []
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "summary",
+            "hours",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Artisan Breads, Cupcakes, and Custom Wedding Cakes",
+            "bio": "At Priya Shah, we specialize in artisan breads, cupcakes, and custom wedding cakes."
+          },
+          "serviceTitles": []
+        }
+      }
+    },
+    "4b8106a5a419": {
+      "prompt": "CPA firm for tax preparation, bookkeeping and payroll support",
+      "contexts": {
+        "no_profile": {
+          "title": "Business portfolio",
+          "sectionTypes": [
+            "summary",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Business portfolio",
+            "title": "Tax Preparation, Bookkeeping, and Payroll Support",
+            "bio": "We specialize in tax preparation, bookkeeping, and payroll support."
+          },
+          "serviceTitles": []
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "summary",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Tax Preparation, Bookkeeping, and Payroll Support",
+            "bio": "At Demo Crumb Bakery, we specialize in tax preparation, bookkeeping, and payroll support."
+          },
+          "serviceTitles": []
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "summary",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Tax Preparation, Bookkeeping, and Payroll Support",
+            "bio": "At Priya Shah, we specialize in tax preparation, bookkeeping, and payroll support."
+          },
+          "serviceTitles": []
+        }
+      }
+    },
+    "4318f89bc6a9": {
+      "prompt": "Real estate agent helping buyers and sellers with home valuations and buyer tours",
+      "contexts": {
+        "no_profile": {
+          "title": "Business portfolio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Business portfolio",
+            "subtitle": "Home Valuations and Buyer Tours",
+            "description": "We specialize in home valuations and buyer tours."
+          },
+          "summary": {
+            "name": "Business portfolio",
+            "title": "Home Valuations and Buyer Tours",
+            "bio": "We specialize in home valuations and buyer tours."
+          },
+          "serviceTitles": [
+            "Home Valuations",
+            "Buyer Tours"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Home Valuations and Buyer Tours",
+            "description": "At Demo Crumb Bakery, we specialize in home valuations and buyer tours."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Home Valuations and Buyer Tours",
+            "bio": "At Demo Crumb Bakery, we specialize in home valuations and buyer tours."
+          },
+          "serviceTitles": [
+            "Home Valuations",
+            "Buyer Tours"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "projects",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Home Valuations and Buyer Tours",
+            "description": "At Priya Shah, we specialize in home valuations and buyer tours."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Home Valuations and Buyer Tours",
+            "bio": "At Priya Shah, we specialize in home valuations and buyer tours."
+          },
+          "serviceTitles": [
+            "Home Valuations",
+            "Buyer Tours"
+          ]
+        }
+      }
+    },
+    "d5f0ae559392": {
+      "prompt": "Wedding planner for full coordination, day-of management and vendor referrals",
+      "contexts": {
+        "no_profile": {
+          "title": "Business portfolio",
+          "sectionTypes": [
+            "summary",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Business portfolio",
+            "title": "Full Coordination, Day-of Management, and Vendor Referrals",
+            "bio": "We specialize in full coordination, day-of management, and vendor referrals."
+          },
+          "serviceTitles": []
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "summary",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Full Coordination, Day-of Management, and Vendor Referrals",
+            "bio": "At Demo Crumb Bakery, we specialize in full coordination, day-of management, and vendor referrals."
+          },
+          "serviceTitles": []
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "summary",
+            "projects",
+            "contact"
+          ],
+          "hero": null,
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Full Coordination, Day-of Management, and Vendor Referrals",
+            "bio": "At Priya Shah, we specialize in full coordination, day-of management, and vendor referrals."
+          },
+          "serviceTitles": []
+        }
+      }
+    },
+    "b6eeeecda8c4": {
+      "prompt": "Family dentist for routine cleanings, exams and fillings",
+      "contexts": {
+        "no_profile": {
+          "title": "Business portfolio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Business portfolio",
+            "subtitle": "Routine Cleanings, Exams, and Fillings",
+            "description": "We specialize in routine cleanings, exams, and fillings."
+          },
+          "summary": {
+            "name": "Business portfolio",
+            "title": "Routine Cleanings, Exams, and Fillings",
+            "bio": "We specialize in routine cleanings, exams, and fillings."
+          },
+          "serviceTitles": [
+            "Routine Cleanings",
+            "Exams",
+            "Fillings"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Routine Cleanings, Exams, and Fillings",
+            "description": "At Demo Crumb Bakery, we specialize in routine cleanings, exams, and fillings."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Routine Cleanings, Exams, and Fillings",
+            "bio": "At Demo Crumb Bakery, we specialize in routine cleanings, exams, and fillings."
+          },
+          "serviceTitles": [
+            "Routine Cleanings",
+            "Exams",
+            "Fillings"
+          ]
+        },
+        "profile_person": {
+          "title": "Priya Shah",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Priya Shah",
+            "subtitle": "Routine Cleanings, Exams, and Fillings",
+            "description": "At Priya Shah, we specialize in routine cleanings, exams, and fillings."
+          },
+          "summary": {
+            "name": "Priya Shah",
+            "title": "Routine Cleanings, Exams, and Fillings",
+            "bio": "At Priya Shah, we specialize in routine cleanings, exams, and fillings."
+          },
+          "serviceTitles": [
+            "Routine Cleanings",
+            "Exams",
+            "Fillings"
+          ]
+        }
+      }
+    },
+    "33f342d60d57": {
+      "prompt": "Neighborhood restaurant with pasta, wood-fired pizza and weekend brunch, open Tue-Sun 11am-10pm",
+      "contexts": {
+        "no_profile": {
+          "title": "Neighborhood Restaurant",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Neighborhood Restaurant",
+            "subtitle": "Pasta, Wood-fired Pizza, and Weekend brunch",
+            "description": "At Neighborhood Restaurant, we specialize in pasta, wood-fired pizza, and weekend brunch."
+          },
+          "summary": {
+            "name": "Neighborhood Restaurant",
+            "title": "Pasta, Wood-fired Pizza, and Weekend brunch",
+            "bio": "At Neighborhood Restaurant, we specialize in pasta, wood-fired pizza, and weekend brunch."
+          },
+          "serviceTitles": [
+            "Pasta",
+            "Wood-fired Pizza",
+            "Weekend brunch"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Pasta, Wood-fired Pizza, and Weekend brunch",
+            "description": "At Demo Crumb Bakery, we specialize in pasta, wood-fired pizza, and weekend brunch."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Pasta, Wood-fired Pizza, and Weekend brunch",
+            "bio": "At Demo Crumb Bakery, we specialize in pasta, wood-fired pizza, and weekend brunch."
+          },
+          "serviceTitles": [
+            "Pasta",
+            "Wood-fired Pizza",
+            "Weekend brunch"
+          ]
+        },
+        "profile_person": {
+          "title": "Neighborhood Restaurant",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "hours",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Neighborhood Restaurant",
+            "subtitle": "Pasta, Wood-fired Pizza, and Weekend brunch",
+            "description": "At Priya Shah, we specialize in pasta, wood-fired pizza, and weekend brunch."
+          },
+          "summary": {
+            "name": "Neighborhood Restaurant",
+            "title": "Pasta, Wood-fired Pizza, and Weekend brunch",
+            "bio": "At Priya Shah, we specialize in pasta, wood-fired pizza, and weekend brunch."
+          },
+          "serviceTitles": [
+            "Pasta",
+            "Wood-fired Pizza",
+            "Weekend brunch"
+          ]
+        }
+      }
+    },
+    "36a551c87e03": {
+      "prompt": "Dog grooming studio offering baths, haircuts and nail trims",
+      "contexts": {
+        "no_profile": {
+          "title": "Dog Grooming Studio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "team",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Dog Grooming Studio",
+            "subtitle": "Baths, Haircuts, and Nail Trims",
+            "description": "At Dog Grooming Studio, we specialize in baths, haircuts, and nail trims."
+          },
+          "summary": {
+            "name": "Dog Grooming Studio",
+            "title": "Baths, Haircuts, and Nail Trims",
+            "bio": "At Dog Grooming Studio, we specialize in baths, haircuts, and nail trims."
+          },
+          "serviceTitles": [
+            "Baths",
+            "Haircuts",
+            "Nail Trims"
+          ]
+        },
+        "profile_business": {
+          "title": "Demo Crumb Bakery",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "team",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Demo Crumb Bakery",
+            "subtitle": "Baths, Haircuts, and Nail Trims",
+            "description": "At Demo Crumb Bakery, we specialize in baths, haircuts, and nail trims."
+          },
+          "summary": {
+            "name": "Demo Crumb Bakery",
+            "title": "Baths, Haircuts, and Nail Trims",
+            "bio": "At Demo Crumb Bakery, we specialize in baths, haircuts, and nail trims."
+          },
+          "serviceTitles": [
+            "Baths",
+            "Haircuts",
+            "Nail Trims"
+          ]
+        },
+        "profile_person": {
+          "title": "Dog Grooming Studio",
+          "sectionTypes": [
+            "hero",
+            "summary",
+            "services",
+            "team",
+            "contact"
+          ],
+          "hero": {
+            "name": "",
+            "title": "Dog Grooming Studio",
+            "subtitle": "Baths, Haircuts, and Nail Trims",
+            "description": "At Priya Shah, we specialize in baths, haircuts, and nail trims."
+          },
+          "summary": {
+            "name": "Dog Grooming Studio",
+            "title": "Baths, Haircuts, and Nail Trims",
+            "bio": "At Priya Shah, we specialize in baths, haircuts, and nail trims."
+          },
+          "serviceTitles": [
+            "Baths",
+            "Haircuts",
+            "Nail Trims"
+          ]
+        }
+      }
+    }
+  }
+}
