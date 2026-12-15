@@ -901,6 +901,21 @@ function isTemplateServiceCopy(text) {
   return TEMPLATE_SERVICE_TITLE_RE.test(v);
 }
 
+const GENERIC_SERVICE_PLACEHOLDER_TITLES = [
+  "Consulting",
+  "Advisory",
+  "Everyday services",
+  "Local favorites",
+];
+
+function isGenericPlaceholderServiceTitle(title) {
+  const normalized = String(title || "").trim();
+  if (!normalized) return true;
+  if (GENERIC_SERVICE_PLACEHOLDER_TITLES.includes(normalized)) return true;
+  if (/^local business services$/i.test(normalized)) return true;
+  return false;
+}
+
 function formatOfferingsListForProse(offerings = []) {
   const deduped = dedupeServiceTitles(offerings);
   if (!deduped.length) return "";
@@ -1287,10 +1302,7 @@ function scrubAgentSections(sections = [], prompt = "", userContext = {}) {
     if (type === "hero") {
       data = scrubHeroData(data, userContext);
     } else if (type === "services") {
-      data = scrubServicesData(data, prompt);
-      const rebuilt = buildServicesSectionFromPipelineOfferings(prompt, userContext);
-      if (!rebuilt) return null;
-      return { ...section, data: rebuilt.data };
+      return refineServicesSection(section, prompt, userContext);
     } else if (type === "summary") {
       data.email = meaningfulContactValue(data.email);
       data.phone = meaningfulContactValue(data.phone);
@@ -1385,8 +1397,7 @@ function applyBusinessBrandingToSections(sections = [], prompt = "", userContext
       data.badge2Text = humanizeIndustry(userContext.industry);
     }
     if (type === "services") {
-      const rebuilt = buildServicesSectionFromPipelineOfferings(prompt, userContext);
-      return rebuilt || null;
+      return refineServicesSection(section, prompt, userContext);
     }
     return { ...section, data };
   })
@@ -1673,22 +1684,77 @@ function createProjectsSection(prompt) {
   };
 }
 
+function filterServiceItems(items = []) {
+  return items
+    .filter((item) => {
+      const title = cleanString(item?.title);
+      if (!title) return false;
+      if (isGenericPlaceholderServiceTitle(title)) return false;
+      if (isTemplateServiceCopy(title)) return false;
+      if (isBareCredentialQualifier(title)) return false;
+      return true;
+    })
+    .map((item) => ({
+      ...item,
+      title: scrubStringField(item?.title) || cleanString(item?.title),
+      description: isPromptLeakText(item?.description)
+        ? ""
+        : scrubStringField(item?.description) || cleanString(item?.description),
+    }));
+}
+
+function refineServicesSection(section, prompt, userContext = {}) {
+  if (!section || section.type !== "services") return section;
+  const fromPipeline = buildServicesSectionFromPipelineOfferings(prompt, userContext);
+  if (fromPipeline) return fromPipeline;
+
+  let data = isPlainObject(section.data) ? { ...section.data } : {};
+  data = scrubServicesData(data, prompt);
+  const items = filterServiceItems(Array.isArray(data.items) ? data.items : []);
+  if (!items.length) return null;
+  return {
+    ...section,
+    data: {
+      ...data,
+      items,
+    },
+  };
+}
+
 function createServicesSection(prompt, userContext = {}) {
-  return buildServicesSectionFromPipelineOfferings(prompt, userContext);
+  const fromPipeline = buildServicesSectionFromPipelineOfferings(prompt, userContext);
+  if (fromPipeline) return fromPipeline;
+  const localBusiness =
+    isLocalBusinessPrompt(prompt) || cleanString(userContext.goal) === "grow-business";
+  const inferredItems = inferLocalBusinessServiceItems(prompt, userContext);
+  if (!inferredItems.length) return null;
+  return refineServicesSection(
+    {
+      type: "services",
+      data: {
+        sectionTitle: localBusiness ? "Services" : "What I Offer",
+        sectionIntro: "",
+        items: inferredItems,
+      },
+    },
+    prompt,
+    userContext
+  );
+}
+
+function polishNamedDraftServices(draft, prompt, userContext = {}) {
+  if (!draft || !Array.isArray(draft.sections)) return draft;
+  const sections = draft.sections
+    .map((section) => {
+      if (section?.type !== "services") return section;
+      return refineServicesSection(section, prompt, userContext);
+    })
+    .filter(Boolean);
+  return { ...draft, sections };
 }
 
 function patchNamedDraftServicesSection(draft, prompt, userContext = {}) {
-  if (!draft || !Array.isArray(draft.sections)) return draft;
-  const servicesIndex = draft.sections.findIndex((section) => section?.type === "services");
-  if (servicesIndex < 0) return draft;
-  const replacement = createServicesSection(prompt, userContext);
-  const sections = [...draft.sections];
-  if (!replacement) {
-    sections.splice(servicesIndex, 1);
-  } else {
-    sections[servicesIndex] = replacement;
-  }
-  return { ...draft, sections };
+  return polishNamedDraftServices(draft, prompt, userContext);
 }
 
 function createFaqSection() {
@@ -2464,7 +2530,8 @@ function buildFallbackDraft(prompt, userContext, payload = {}) {
 
 function normalizeGeneratedDraft(draft, prompt, userContext, payload = {}) {
   if (profileHasNamedIdentity(userContext)) {
-    return mainBaseline.normalizeGeneratedDraft(draft, prompt, userContext, payload);
+    const normalized = mainBaseline.normalizeGeneratedDraft(draft, prompt, userContext, payload);
+    return polishNamedDraftServices(normalized, prompt, userContext);
   }
   return normalizeGeneratedDraftAnonymous(draft, prompt, userContext, payload);
 }
@@ -2477,10 +2544,64 @@ async function proposeAgentPortfolioEdit(user = {}, savedPortfolio = {}, payload
   return proposeAgentPortfolioEditAnonymous(user, savedPortfolio, payload);
 }
 
+async function generateAgentPortfolioFromPromptNamed(ownerId, user = {}, payload = {}) {
+  const prompt = cleanString(payload.prompt);
+  if (!prompt) {
+    throw new PortfolioValidationError("prompt is required", {
+      code: "PROMPT_REQUIRED",
+    });
+  }
+
+  const heuristicUnsupportedNeed = findUnsupportedNeed(prompt);
+  if (heuristicUnsupportedNeed) {
+    throw buildUnsupportedCapabilityError(prompt, heuristicUnsupportedNeed);
+  }
+
+  const userContext = buildUserContext(user, payload);
+  let generated;
+
+  try {
+    generated = await generateDraftWithOpenAI(prompt, userContext, payload);
+  } catch (err) {
+    console.error("agentPortfolioGenerator.generateDraftWithOpenAI error:", err);
+    generated = {
+      source: "fallback",
+      draft: buildFallbackDraft(prompt, userContext, payload),
+    };
+  }
+
+  const draft = normalizeGeneratedDraft(generated.draft, prompt, userContext, payload);
+  if (draft.unsupportedNeed) {
+    throw buildUnsupportedCapabilityError(prompt, draft.unsupportedNeed);
+  }
+
+  const portfolio = await createAgentPortfolio(ownerId, {
+    baseTemplate: cleanString(payload.baseTemplate) || "agent",
+    title: draft.title,
+    businessName: draft.businessName || userContext.businessName || "",
+    visibility: cleanString(payload.visibility) || "private",
+    hideBranding: Boolean(payload.hideBranding),
+    socialLinks: draft.socialLinks,
+    themeId: draft.themeId,
+    themeTokens: draft.themeTokens,
+    layoutMode: draft.layoutMode,
+    requestedCapability: prompt,
+    generationModel: generated.source === "openai" ? OPENAI_MODEL : "fallback-composer",
+    generationVersion: GENERATION_VERSION,
+    generationPromptHash: hashPrompt(prompt),
+    sections: draft.sections,
+  });
+
+  return {
+    portfolio,
+    source: generated.source,
+  };
+}
+
 async function generateAgentPortfolioFromPrompt(ownerId, user = {}, payload = {}) {
   const userContext = buildUserContext(user, payload);
   if (profileHasNamedIdentity(userContext)) {
-    return mainBaseline.generateAgentPortfolioFromPrompt(ownerId, user, payload);
+    return generateAgentPortfolioFromPromptNamed(ownerId, user, payload);
   }
   return generateAgentPortfolioFromPromptAnonymous(ownerId, user, payload);
 }
@@ -2496,4 +2617,6 @@ module.exports = {
   normalizeGeneratedDraft,
   profileHasNamedIdentity,
   isBareCredentialQualifier,
+  isGenericPlaceholderServiceTitle,
+  polishNamedDraftServices,
 };

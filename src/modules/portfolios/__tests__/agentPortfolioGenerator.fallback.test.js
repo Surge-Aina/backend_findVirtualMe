@@ -108,7 +108,8 @@ describe("agentPortfolioGenerator fallback draft", () => {
     const prompt = "Local dog grooming studio serving our neighborhood.";
     const draft = buildFallbackDraft(prompt, userContext, {});
     const services = draft.sections.find((s) => s.type === "services");
-    expect(services).toBeUndefined();
+    const titles = (services?.data?.items || []).map((item) => item.title);
+    expect(titles).toEqual(expect.arrayContaining(["Full grooming", "Add-on services"]));
     expect(JSON.stringify(draft)).not.toMatch(/consulting|advisory/i);
   });
 
@@ -328,7 +329,10 @@ describe("agentPortfolioGenerator fallback draft", () => {
     });
     const prompt = "Local dog grooming studio serving our neighborhood.";
     const draft = buildFallbackDraft(prompt, userContext, {});
-    expect(draft.sections.find((s) => s.type === "services")).toBeUndefined();
+    const services = draft.sections.find((s) => s.type === "services");
+    expect((services?.data?.items || []).map((item) => item.title)).toEqual(
+      expect.arrayContaining(["Full grooming", "Add-on services"])
+    );
   });
 
   it("uses businessName and parses hours from the prompt for local business", () => {

@@ -1,9 +1,24 @@
+const mongoose = require("mongoose");
 const mainBaseline = require("../agentPortfolioGenerator.mainBaseline");
 const {
   buildFallbackDraft,
   buildUserContext,
+  generateAgentPortfolioFromPrompt,
   isBareCredentialQualifier,
 } = require("../agentPortfolioGenerator.service");
+
+jest.mock("../portfolio.service", () => {
+  const actual = jest.requireActual("../portfolio.service");
+  const mockMongoose = jest.requireActual("mongoose");
+  return {
+    ...actual,
+    createAgentPortfolio: jest.fn(async (ownerId, fields) => ({
+      _id: new mockMongoose.Types.ObjectId(),
+      owner: ownerId,
+      ...fields,
+    })),
+  };
+});
 const allowlistNoName = require("./fixtures/generatorNoNameSnapshotAllowlist.json");
 const allowlistNamed = require("./fixtures/generatorNamedSnapshotAllowlist.json");
 const {
@@ -31,8 +46,43 @@ function allowedNamedPaths(promptKeyValue, contextName) {
   return [];
 }
 
+function namedContextUser(contextName, goal) {
+  const ctx = contextForGoal(contextName, goal);
+  return {
+    firstName: ctx.firstName,
+    lastName: ctx.lastName,
+    email: ctx.email,
+    businessName: ctx.businessName,
+    goal: ctx.goal,
+    industry: ctx.industry,
+  };
+}
+
+async function namedDraftViaGenerate(prompt, contextName, goal) {
+  const result = await generateAgentPortfolioFromPrompt(
+    new mongoose.Types.ObjectId(),
+    namedContextUser(contextName, goal),
+    { prompt }
+  );
+  return draftSnapshotShape({
+    title: result.portfolio.title,
+    sections: result.portfolio.sections,
+  });
+}
+
 describe("agentPortfolioGenerator snapshot parity vs main 7a2a922", () => {
-  it("allows only explicit named-profile services diffs from main 7a2a922 code", () => {
+  const savedOpenAi = process.env.OPENAI_API_KEY;
+
+  beforeEach(() => {
+    delete process.env.OPENAI_API_KEY;
+  });
+
+  afterAll(() => {
+    if (savedOpenAi === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = savedOpenAi;
+  });
+
+  it("allows only explicit named-profile services diffs from main 7a2a922 code", async () => {
     const failures = [];
     for (const prompt of SNAPSHOT_PROMPTS) {
       const key = promptKey(prompt);
@@ -42,7 +92,7 @@ describe("agentPortfolioGenerator snapshot parity vs main 7a2a922", () => {
           const expected = draftSnapshotShape(
             mainBaseline.buildFallbackDraft(prompt, userContext, {})
           );
-          const actual = draftSnapshotShape(buildFallbackDraft(prompt, userContext, {}));
+          const actual = await namedDraftViaGenerate(prompt, contextName, goal);
           const diffPaths = collectDiffPaths(expected, actual);
           const allowed = new Set(allowedNamedPaths(key, contextName));
           const unexpected = diffPaths.filter((path) => !allowed.has(path));
@@ -86,16 +136,18 @@ describe("agentPortfolioGenerator snapshot parity vs main 7a2a922", () => {
     expect(failures).toEqual([]);
   });
 
-  it("never emits generic placeholder service titles on any path", () => {
+  it("never emits generic placeholder service titles on any path", async () => {
     for (const prompt of SNAPSHOT_PROMPTS) {
       for (const contextName of ["no_profile", "profile_business", "profile_person"]) {
         for (const { label, goal } of SNAPSHOT_GOAL_VARIANTS) {
-          const draft = buildFallbackDraft(
-            prompt,
-            buildUserContext(contextForGoal(contextName, goal)),
-            {}
-          );
-          const shape = draftSnapshotShape(draft);
+          let shape;
+          if (contextName === "no_profile") {
+            shape = draftSnapshotShape(
+              buildFallbackDraft(prompt, buildUserContext(contextForGoal(contextName, goal)), {})
+            );
+          } else {
+            shape = await namedDraftViaGenerate(prompt, contextName, goal);
+          }
           for (const title of shape.serviceTitles || []) {
             if (isGenericPlaceholderServiceTitle(title)) {
               throw new Error(

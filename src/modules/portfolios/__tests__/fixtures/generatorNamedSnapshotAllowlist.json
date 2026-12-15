@@ -1,20 +1,6 @@
 {
-  "description": "Named profile: only services-section paths may differ from main 7a2a922.",
+  "commit": "7a2a922",
   "pathsByPromptContextKey": {
-    "8e39948e876c:profile_business": [
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "sectionTypes[4]",
-      "serviceTitles[0]",
-      "serviceTitles[1]"
-    ],
-    "8e39948e876c:profile_person": [
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "sectionTypes[4]",
-      "serviceTitles[0]",
-      "serviceTitles[1]"
-    ],
     "718b36bd5633:profile_business": [
       "sectionTypes[2]",
       "sectionTypes[3]",
@@ -56,58 +42,6 @@
       "serviceTitles[0]",
       "serviceTitles[1]",
       "serviceTitles[2]"
-    ],
-    "58c446a31229:profile_business": [
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]"
-    ],
-    "58c446a31229:profile_person": [
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]"
-    ],
-    "17493fba0365:profile_business": [
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]",
-      "serviceTitles[2]"
-    ],
-    "17493fba0365:profile_person": [
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]",
-      "serviceTitles[2]"
-    ],
-    "9fe67155f2f5:profile_business": [
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]",
-      "serviceTitles[2]"
-    ],
-    "9fe67155f2f5:profile_person": [
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]",
-      "serviceTitles[2]"
-    ],
-    "c99686141fbc:profile_business": [
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]"
-    ],
-    "c99686141fbc:profile_person": [
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]"
     ],
     "4c25ba5c0faf:profile_business": [
       "serviceTitles[0]",

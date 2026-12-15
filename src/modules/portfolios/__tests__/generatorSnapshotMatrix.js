@@ -165,8 +165,6 @@ function isGenericPlaceholderServiceTitle(title) {
   if (!normalized) return false;
   if (GENERIC_SERVICE_PLACEHOLDER_TITLES.includes(normalized)) return true;
   if (/^local business services$/i.test(normalized)) return true;
-  if (/^residential repairs$/i.test(normalized)) return true;
-  if (/^scheduled service$/i.test(normalized)) return true;
   return false;
 }
 

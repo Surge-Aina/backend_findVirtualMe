@@ -1,31 +1,24 @@
 {
-  "description": "no_profile paths allowed to differ from main 7a2a922 code: industry titles, Local Business, Wedding photography tagline, hero/services for CPA/electrician/wedding planner only Extended for pipeline-only services and 5 goal variants.",
+  "commit": "7a2a922",
   "pathsByPromptKey": {
-    "8e39948e876c": [
+    "718b36bd5633": [
+      "title",
       "sectionTypes[2]",
       "sectionTypes[3]",
-      "sectionTypes[4]",
+      "hero.title",
+      "summary.name",
       "serviceTitles[0]",
       "serviceTitles[1]"
     ],
-    "718b36bd5633": [
-      "hero.title",
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]",
-      "summary.name",
-      "title"
-    ],
     "8825c4ca9e72": [
+      "title",
       "hero.title",
-      "summary.name",
-      "title"
+      "summary.name"
     ],
     "f1e6697c0d7b": [
+      "title",
       "hero.title",
-      "summary.name",
-      "title"
+      "summary.name"
     ],
     "9b425c1ec1ee": [
       "serviceTitles[0]",
@@ -43,68 +36,48 @@
       "serviceTitles[2]"
     ],
     "81f68faf1a76": [
+      "title",
       "hero.title",
-      "summary.name",
-      "title"
-    ],
-    "58c446a31229": [
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]"
+      "summary.name"
     ],
     "17493fba0365": [
+      "title",
       "hero.title",
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]",
-      "serviceTitles[2]",
-      "summary.name",
-      "title"
+      "summary.name"
     ],
     "bd25104d600b": [
+      "title",
       "hero.title",
-      "summary.name",
-      "title"
+      "summary.name"
     ],
     "9fe67155f2f5": [
       "hero.subtitle",
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]",
-      "serviceTitles[2]",
       "summary.title"
     ],
     "fcd8112bdd19": [
+      "title",
       "hero.title",
-      "summary.name",
-      "title"
+      "summary.name"
     ],
     "c99686141fbc": [
+      "title",
       "hero.title",
-      "sectionTypes[2]",
-      "sectionTypes[3]",
-      "serviceTitles[0]",
-      "serviceTitles[1]",
-      "summary.name",
-      "title"
+      "summary.name"
     ],
     "22d7dc973301": [
-      "hero",
+      "title",
       "sectionTypes[0]",
       "sectionTypes[1]",
       "sectionTypes[2]",
       "sectionTypes[3]",
       "sectionTypes[4]",
       "sectionTypes[5]",
+      "hero",
+      "summary.name",
+      "summary.bio",
       "serviceTitles[0]",
       "serviceTitles[1]",
-      "serviceTitles[2]",
-      "summary.bio",
-      "summary.name",
-      "title"
+      "serviceTitles[2]"
     ],
     "4c25ba5c0faf": [
       "serviceTitles[0]",
@@ -112,44 +85,44 @@
       "serviceTitles[2]"
     ],
     "4b8106a5a419": [
-      "hero",
+      "title",
       "sectionTypes[0]",
       "sectionTypes[1]",
       "sectionTypes[2]",
       "sectionTypes[3]",
       "sectionTypes[4]",
+      "hero",
+      "summary.name",
+      "summary.bio",
       "serviceTitles[0]",
       "serviceTitles[1]",
-      "serviceTitles[2]",
-      "summary.bio",
-      "summary.name",
-      "title"
+      "serviceTitles[2]"
     ],
     "4318f89bc6a9": [
+      "title",
       "hero.title",
-      "serviceTitles[0]",
-      "serviceTitles[1]",
       "summary.name",
-      "title"
+      "serviceTitles[0]",
+      "serviceTitles[1]"
     ],
     "d5f0ae559392": [
-      "hero",
+      "title",
       "sectionTypes[0]",
       "sectionTypes[1]",
       "sectionTypes[2]",
       "sectionTypes[3]",
       "sectionTypes[4]",
+      "hero",
+      "summary.name",
+      "summary.bio",
       "serviceTitles[0]",
       "serviceTitles[1]",
-      "serviceTitles[2]",
-      "summary.bio",
-      "summary.name",
-      "title"
+      "serviceTitles[2]"
     ],
     "b6eeeecda8c4": [
+      "title",
       "hero.title",
-      "summary.name",
-      "title"
+      "summary.name"
     ]
   }
 }
