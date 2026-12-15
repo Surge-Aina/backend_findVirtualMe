@@ -43,14 +43,24 @@ const SNAPSHOT_PROMPTS = [
   "Dog grooming studio offering baths, haircuts and nail trims",
 ];
 
-/** Generic services block titles from non-local-business createServicesSection (never on uplift). */
-const GENERIC_SERVICE_PLACEHOLDER_TITLES = ["Consulting", "Advisory"];
+/** Invented fallback service titles (must never appear on any generator path). */
+const GENERIC_SERVICE_PLACEHOLDER_TITLES = [
+  "Consulting",
+  "Advisory",
+  "Everyday services",
+  "Local favorites",
+];
 
-const SNAPSHOT_NO_NAME_GOAL_VARIANTS = [
+const SNAPSHOT_GOAL_VARIANTS = [
   { label: "missing_goal", goal: "" },
   { label: "grow_business", goal: "grow-business" },
   { label: "find_job", goal: "find-job" },
+  { label: "showcase_work", goal: "showcase-work" },
+  { label: "attract_clients", goal: "attract-clients" },
 ];
+
+/** @deprecated alias */
+const SNAPSHOT_NO_NAME_GOAL_VARIANTS = SNAPSHOT_GOAL_VARIANTS;
 
 const SNAPSHOT_CONTEXTS = {
   no_profile: {
@@ -134,11 +144,32 @@ function collectDiffPaths(expected, actual, prefix = "", out = []) {
   return out;
 }
 
-function noProfileContextForGoal(goal) {
+function contextForGoal(contextName, goal) {
   return {
-    ...SNAPSHOT_CONTEXTS.no_profile,
+    ...SNAPSHOT_CONTEXTS[contextName],
     goal,
   };
+}
+
+function noProfileContextForGoal(goal) {
+  return contextForGoal("no_profile", goal);
+}
+
+function isGenericPlaceholderServiceTitle(title) {
+  const normalized = String(title || "").trim();
+  if (!normalized) return false;
+  if (GENERIC_SERVICE_PLACEHOLDER_TITLES.includes(normalized)) return true;
+  if (/^local business services$/i.test(normalized)) return true;
+  if (/^residential repairs$/i.test(normalized)) return true;
+  if (/^scheduled service$/i.test(normalized)) return true;
+  return false;
+}
+
+function isServicesSectionDiffPath(path) {
+  if (!path) return false;
+  if (path === "serviceTitles" || path.startsWith("serviceTitles[")) return true;
+  if (path === "sectionTypes" || path.startsWith("sectionTypes[")) return true;
+  return false;
 }
 
 /** Matches agentPortfolioGenerator noNamePromptWantsAddedHeroServices (parity tests only). */
@@ -153,9 +184,13 @@ function snapshotPromptWantsAnonymousUplift(prompt) {
 module.exports = {
   SNAPSHOT_PROMPTS,
   SNAPSHOT_CONTEXTS,
+  SNAPSHOT_GOAL_VARIANTS,
   SNAPSHOT_NO_NAME_GOAL_VARIANTS,
   GENERIC_SERVICE_PLACEHOLDER_TITLES,
+  contextForGoal,
   noProfileContextForGoal,
+  isGenericPlaceholderServiceTitle,
+  isServicesSectionDiffPath,
   snapshotPromptWantsAnonymousUplift,
   promptKey,
   draftSnapshotShape,

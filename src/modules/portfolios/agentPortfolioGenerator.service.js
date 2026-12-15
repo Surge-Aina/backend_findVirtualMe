@@ -1279,7 +1279,8 @@ function scrubServicesData(data = {}, _prompt = "") {
 }
 
 function scrubAgentSections(sections = [], prompt = "", userContext = {}) {
-  return sections.map((section) => {
+  return sections
+    .map((section) => {
     if (!isPlainObject(section)) return section;
     const type = cleanString(section.type);
     let data = isPlainObject(section.data) ? { ...section.data } : {};
@@ -1287,9 +1288,9 @@ function scrubAgentSections(sections = [], prompt = "", userContext = {}) {
       data = scrubHeroData(data, userContext);
     } else if (type === "services") {
       data = scrubServicesData(data, prompt);
-      if (isLocalBusinessPrompt(prompt) && (!Array.isArray(data.items) || data.items.length === 0)) {
-        data.items = inferLocalBusinessServiceItems(prompt, userContext);
-      }
+      const rebuilt = buildServicesSectionFromPipelineOfferings(prompt, userContext);
+      if (!rebuilt) return null;
+      return { ...section, data: rebuilt.data };
     } else if (type === "summary") {
       data.email = meaningfulContactValue(data.email);
       data.phone = meaningfulContactValue(data.phone);
@@ -1300,7 +1301,8 @@ function scrubAgentSections(sections = [], prompt = "", userContext = {}) {
       data.location = meaningfulContactValue(data.location);
     }
     return { ...section, data };
-  });
+  })
+    .filter(Boolean);
 }
 
 function pickPublicSiteTitle(value) {
@@ -1347,10 +1349,11 @@ function filterSectionsForLocalBusiness(sections = [], prompt = "") {
 function applyBusinessBrandingToSections(sections = [], prompt = "", userContext = {}) {
   const siteName = resolveSiteDisplayName(prompt, userContext);
   const tagline = buildSummaryTagline(userContext, prompt);
-  return sections.map((section) => {
+  return sections
+    .map((section) => {
     if (!isPlainObject(section)) return section;
     const type = cleanString(section.type);
-    const data = isPlainObject(section.data) ? { ...section.data } : {};
+    let data = isPlainObject(section.data) ? { ...section.data } : {};
     if (type === "summary" && siteName) {
       data.name = siteName;
       if (
@@ -1381,18 +1384,17 @@ function applyBusinessBrandingToSections(sections = [], prompt = "", userContext
       }
       data.badge2Text = humanizeIndustry(userContext.industry);
     }
-    if (type === "services" && isLocalBusinessPrompt(prompt)) {
-      const items = Array.isArray(data.items) ? data.items : [];
-      if (!items.length || items.every((item) => isTemplateServiceCopy(item?.title))) {
-        data.items = inferLocalBusinessServiceItems(prompt, userContext);
-      }
+    if (type === "services") {
+      const rebuilt = buildServicesSectionFromPipelineOfferings(prompt, userContext);
+      return rebuilt || null;
     }
     return { ...section, data };
-  });
+  })
+    .filter(Boolean);
 }
 
 function finalizeAgentDraftAnonymous(draft, prompt = "", userContext = {}) {
-  let sections = scrubAgentSections(draft.sections || [], prompt, userContext);
+  let sections = scrubAgentSections(draft.sections || [], prompt, userContext).filter(Boolean);
   sections = applyBusinessBrandingToSections(sections, prompt, userContext);
   const siteName = resolveDraftPublicTitle(sections, draft.title, prompt, userContext);
   return {
@@ -1469,18 +1471,34 @@ function sanitizeAnonymousUpliftServicesSection(section) {
   };
 }
 
-function createAnonymousUpliftServicesSection(prompt, userContext = {}) {
-  const offerings = filterCredentialQualifierTitles(extractServiceOfferingsFromPrompt(prompt));
+function pipelineOfferingTitlesForServices(prompt = "") {
+  return filterCredentialQualifierTitles(runOfferingExtractionPipeline(prompt));
+}
+
+function buildServicesSectionFromPipelineOfferings(
+  prompt,
+  userContext = {},
+  { sectionTitle } = {}
+) {
+  const offerings = pipelineOfferingTitlesForServices(prompt);
   if (!offerings.length) return null;
+  const localBusiness =
+    isLocalBusinessPrompt(prompt) || cleanString(userContext.goal) === "grow-business";
   return sanitizeAnonymousUpliftServicesSection({
     type: "services",
     data: {
-      sectionTitle: "Services",
+      sectionTitle: sectionTitle ?? (localBusiness ? "Services" : "What I Offer"),
       sectionIntro: "",
       items: offerings.map((title, index) =>
         serviceItemFromOffering(title, prompt, index, userContext)
       ),
     },
+  });
+}
+
+function createAnonymousUpliftServicesSection(prompt, userContext = {}) {
+  return buildServicesSectionFromPipelineOfferings(prompt, userContext, {
+    sectionTitle: "Services",
   });
 }
 
@@ -1656,43 +1674,21 @@ function createProjectsSection(prompt) {
 }
 
 function createServicesSection(prompt, userContext = {}) {
-  const localBusiness =
-    isLocalBusinessPrompt(prompt) || cleanString(userContext.goal) === "grow-business";
-  if (localBusiness) {
-    return {
-      type: "services",
-      data: {
-        sectionTitle: "Services",
-        sectionIntro: "",
-        items: inferLocalBusinessServiceItems(prompt, userContext),
-      },
-    };
+  return buildServicesSectionFromPipelineOfferings(prompt, userContext);
+}
+
+function patchNamedDraftServicesSection(draft, prompt, userContext = {}) {
+  if (!draft || !Array.isArray(draft.sections)) return draft;
+  const servicesIndex = draft.sections.findIndex((section) => section?.type === "services");
+  if (servicesIndex < 0) return draft;
+  const replacement = createServicesSection(prompt, userContext);
+  const sections = [...draft.sections];
+  if (!replacement) {
+    sections.splice(servicesIndex, 1);
+  } else {
+    sections[servicesIndex] = replacement;
   }
-  return {
-    type: "services",
-    data: {
-      sectionTitle: "What I Offer",
-      sectionIntro: "",
-      items: [
-        {
-          title: "Consulting",
-          description: "Hands-on support scoped to your goals and timeline.",
-          features: ["Discovery", "Delivery", "Clear outcomes"],
-          price: "",
-          duration: "",
-          icon: "",
-        },
-        {
-          title: "Advisory",
-          description: "Planning and recommendations to move work forward.",
-          features: ["Recommendations", "Roadmap", "Next steps"],
-          price: "",
-          duration: "",
-          icon: "",
-        },
-      ],
-    },
-  };
+  return { ...draft, sections };
 }
 
 function createFaqSection() {
@@ -2460,7 +2456,8 @@ async function generateAgentPortfolioFromPromptAnonymous(ownerId, user = {}, pay
 
 function buildFallbackDraft(prompt, userContext, payload = {}) {
   if (profileHasNamedIdentity(userContext)) {
-    return mainBaseline.buildFallbackDraft(prompt, userContext, payload);
+    const draft = mainBaseline.buildFallbackDraft(prompt, userContext, payload);
+    return patchNamedDraftServicesSection(draft, prompt, userContext);
   }
   return buildFallbackDraftAnonymous(prompt, userContext, payload);
 }
