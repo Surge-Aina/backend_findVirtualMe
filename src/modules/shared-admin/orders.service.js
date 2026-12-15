@@ -16,6 +16,7 @@ const {
   completeOpenOrderInTransaction,
 } = require("./ordersPaymentFormat");
 const { recomputeOrderPaymentFields, serviceError } = require("./orderPaymentState");
+const { assertOrderChargeNotInClosedPeriod } = require("./accounting/accounting.periodLock");
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -271,8 +272,10 @@ async function updateOrderStatus(orgId, actor, orderId, body = {}) {
   if (TERMINAL_STATUSES.has(doc.status)) {
     throw illegalTransition();
   }
+  await assertOrderChargeNotInClosedPeriod(orgId, doc);
   const status = cleanString(body.status).toLowerCase();
   if (status === "cancelled") {
+    await assertOrderChargeNotInClosedPeriod(orgId, doc);
     await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_CANCEL);
     const payments = await loadOrderPayments(orgId, orderId);
     await ensureOrderPaymentFields(doc);
@@ -336,6 +339,12 @@ async function applyOrderStatusTransitionTransactional(orgId, orderId, status) {
           });
         }
         order.paymentStatus = "cancelled";
+        if (!order.cancelledAt) {
+          order.cancelledAt = new Date();
+        }
+      }
+      if (status === "open" && !order.openedAt) {
+        order.openedAt = new Date();
       }
       order.status = status;
       await syncOrderPaymentState(order, payments, { session });
@@ -369,6 +378,7 @@ async function completeOrder(orgId, actor, orderId, idempotencyKey) {
   if (existing.status !== "open") {
     throw illegalTransition("Order cannot be completed from its current status");
   }
+  await assertOrderChargeNotInClosedPeriod(orgId, existing);
   await completeOpenOrderInTransaction(orgId, orderId);
   const completed = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
   const body = await hydrateAndFormatOrder(completed);

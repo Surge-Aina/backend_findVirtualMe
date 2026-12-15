@@ -1,0 +1,1158 @@
+openapi: 3.1.0
+info:
+  title: Shared admin contract - accounting module
+  version: 0.1.0
+  summary: Read-only ledger, period summaries, numbered invoices, receipts and credit notes, CSV export and an optional period lock, all derived from orders and their payments.
+  description: |
+    Draft contract for the **accounting** admin module (owned by UppointMe; shared module, reviewed by
+    FindVirtualMe). There is no shared service: each product serves these routes from its own backend
+    (UppointMe from a Cloudflare Worker with D1, FindVirtualMe from Express with MongoDB), and the
+    shared admin UI talks to whichever `apiBaseUrl` it is given.
+
+    **Accounting never moves money and never creates money state.** It is a *view* of what the
+    [orders contract](../orders/openapi.yaml) already records (orders, manually recorded payments,
+    voids, refunds, cancellations), plus three things the orders contract does not have: numbered
+    documents, a period lock and an org timezone. There is no accounting table that orders and payments
+    are copied into, and no operation here changes an order, a payment or a refund (the one write to an
+    order is the read-only `billedAt` timestamp, see Documents). Everything is $0: no payment provider,
+    no accounting SaaS, no PDF service.
+
+    ## Open-source reference
+    The ledger model follows **Medici** (MIT, <https://github.com/flash-oss/medici>), a double-entry
+    accounting library for Node: every journal entry is a balanced debit and credit, a mistake is
+    never deleted or edited but **voided by an equal, opposite entry**, and one "book" holds one
+    tenant's entries. Per-currency separation follows the **ledger** idea of **TigerBeetle**
+    (Apache-2.0, <https://github.com/tigerbeetle/tigerbeetle>): accounts and transfers belong to a
+    ledger (a currency), and only entries on the same ledger ever combine. Only the concepts are
+    borrowed; no code is copied. See `docs/accounting.md` for why these two.
+
+    ## Ledger
+    The ledger is a list of **entries**. Each entry is one balanced double-entry posting: `amount`
+    is debited on `debitAccount` and credited on `creditAccount`. The chart of accounts is fixed
+    (no custom accounts): `receivable` (money customers still owe), `revenue` (billed sales),
+    `cash` (money received, net of what was refunded) and `refunds` (money given back).
+
+    | `type` | Posted when | Debit | Credit | `occurredAt` |
+    |---|---|---|---|---|
+    | `charge` | The order leaves `draft` (it is opened). Amount is the order `total`. | `receivable` | `revenue` | when the order became `open` |
+    | `payment` | A payment is recorded. | `cash` | `receivable` | the payment's `createdAt` |
+    | `payment_void` | A payment is voided (the original `payment` entry stays). | `receivable` | `cash` | the payment's `voidedAt` |
+    | `refund` | A refund is recorded. | `refunds` | `cash` | the refund's `createdAt` |
+    | `cancellation` | An opened order is cancelled. Amount is what was still unpaid (`total - paidTotal`); no entry when that is `0`. | `revenue` | `receivable` | the order's `cancelledAt` |
+
+    - **Derived, not stored.** The ledger is **computed on read** from orders, payments, refunds and
+      cancellations; there is no ledger table to keep in step. A backend MUST be able to answer by date
+      range, so it needs an index on **(org, occurredAt)** on each source it reads (on UppointMe D1: the
+      payments, refunds and orders tables; on FindVirtualMe Mongo: the same fields). The result MUST equal what
+      the orders data says: the same order, payment, void, refund and cancellation always give the same
+      entries with the same ids. Entry ids are stable and opaque. Only **period summaries** are
+      snapshotted (see Summaries).
+    - **Append only.** Entries are never edited or deleted. Entries are dated when the event
+      happened and are never back-dated, so a closed period's figures do not change.
+    - **Timestamps are UTC.** `occurredAt` is always an RFC 3339 UTC timestamp. The org timezone only decides
+      which **calendar day** an entry belongs to (see Org timezone); it never changes a timestamp.
+    - **Orders marked paid before payments could be recorded** (see `paidTotal` in the orders
+      contract, "baseline") appear as one `payment` entry with `paymentId: null` dated at the charge.
+    - **Draft orders have no entries.**
+    - `taxTotal` is carried on `charge` entries, documents and the CSV **exactly as the order has it**. Accounting
+      does not calculate, split, apportion or reverse tax, and does not know tax rates or jurisdictions.
+    - **No personal data.** Entries carry ids, order numbers, currency and integer amounts only
+      (no customer name, email, phone, address and no payment note).
+
+    ## Org timezone
+    Each org has an IANA `timezone` (for example `Asia/Kolkata`), **default `UTC`**, read with
+    `GET .../accounting/settings`. Every date in this contract (`from`, `to`, `closedThrough`, summary periods,
+    "today") is a **calendar date in the org's timezone**. An entry belongs to the day on which its UTC
+    `occurredAt` falls in that zone, so a Mumbai shop's December ends at 18:30 UTC on 31 December. Timestamps
+    stay UTC everywhere. A product that already keeps a timezone on its org uses it and answers `PUT` with `501`
+    (`not_implemented`). Otherwise `PUT .../accounting/settings` (`accounting:close`) changes it, and is refused
+    with `409` (`code: timezone_locked`) once any period is closed, so closed days never move.
+
+    ## Money and currencies
+    Amounts are **integers in the currency's minor unit**, never floats (as in orders).
+    **Different currencies are never added together**: every summary row and every balance belongs to
+    exactly one `currency`, and there is no all-currency total anywhere in this contract. An order has one
+    currency, so all of its entries share it. Entry `amount` is always greater than 0 (the direction is the
+    debit/credit pair); summary figures are **signed** (a period with more refunds than sales has a
+    negative `net`).
+
+    ## Summaries
+    `GET .../accounting/summary` returns one row per **period and currency** with activity (or an
+    outstanding balance):
+
+    | Field | Meaning |
+    |---|---|
+    | `gross` | `charge` minus `cancellation` entries dated in the period: what was billed. |
+    | `refunds` | `refund` entries dated in the period. |
+    | `net` | `gross - refunds`. |
+    | `outstanding` | The `receivable` balance **at the end of the period**: all charges up to then, minus payments, plus voids, minus cancellations (never below 0). A balance, not a flow. |
+    | `received` | `payment` minus `payment_void` entries dated in the period (cash flow; informational). |
+
+    Periods are calendar `day`, `month` or `year` (`granularity`) **in the org's timezone**. The first and the
+    last period are cut to `from` and `to` (`period.start` and `period.end` show the cut; `label` stays the calendar
+    one). A period in a currency is listed when it has entries or an outstanding balance, so a long-unpaid
+    balance shows on every day of a daily summary.
+
+    **Snapshots.** Everything up to the lock's `closedThrough` is read from a **snapshot taken when the period
+    was closed** (one row per day and currency: the day's flows and its change of the receivable balance),
+    never recomputed. A row whose whole period is closed has `closed: true` and is immutable; a period that
+    straddles the lock adds the snapshot days to live days. Reopening discards the snapshot days after the
+    new `closedThrough`; closing again takes a new one. This keeps closed periods cheap to read and
+    stable, whatever happens to the source data.
+
+    ## Documents
+    A **document** is an immutable snapshot of an order (and, for receipts and credit notes, of one payment
+    or refund), numbered for the org. **Documents are never edited, voided or deleted**: a mistake or a
+    cancellation is corrected by a **credit note**, never by changing the invoice.
+
+    **Voided payments and receipts.** A receipt issued before its payment is voided **stays as it is**: it keeps
+    its number, amount and snapshot. The void adds a `payment_void` ledger entry (the reversing entry), and on
+    every read the receipt **shows as voided**: `voided` is `true` and `paymentVoidedAt` is the payment's
+    `voidedAt`. Both are **derived on read** from the payment, never stored on the receipt, so the stored
+    document never changes. `receipt_not_available` applies only when **issuing a new receipt** for a payment
+    that is already voided; asking again for a receipt that already exists returns it (`200`), even if the
+    payment was voided since.
+
+    | `kind` | Prefix | For | Rule |
+    |---|---|---|---|
+    | `invoice` | `INV-` | an order | the order has left `draft` and is not cancelled (`order_not_billable` otherwise); one per order |
+    | `receipt` | `RCT-` | **one payment** | `paymentId` is a recorded, not voided payment of the order (`receipt_not_available` for a voided one and for the baseline payment); one per payment |
+    | `credit_note` | `CRN-` | **one refund**, or the **cancellation** of an invoiced order | the order has an invoice (`invoice_required` otherwise). With `refundId`: one per refund, for the refund amount; **refused once the invoice has a cancellation credit note** (`credit_note_not_available`), and never for more than the invoice has left to credit. Without it: the order is cancelled and the amount is **the invoice total minus the sum of the credit notes already issued against that invoice**; not available when that is 0 or less (`credit_note_not_available`); one per order |
+
+    A credit note carries `invoiceId`, `invoiceNumber` and `creditReason` (`refund` or `cancellation`). The `amount` of a
+    document is the invoice total, the payment amount, or the credited amount.
+
+    The cancellation credit note is `invoice total - sum of credit notes already issued against that invoice`, not
+    `total - paidTotal`: the refund credit notes and the cancellation note then add up to exactly the invoice total,
+    for example after a full payment that is fully refunded (where `total - paidTotal` would be 0). Only credit notes
+    that exist when the cancellation note is issued count, so a refund credit note is issued before the cancellation
+    note. **Once a cancellation credit note exists for an invoice, a refund credit note for that invoice is refused
+    with 409 `credit_note_not_available`**: the cancellation note already covers that amount. A refund credit note is
+    also refused when its amount is more than the invoice total minus the credit notes already issued. So the credit
+    notes of an invoice **never add up to more than the invoice total**, whatever order they are issued in. Allocate
+    under the same atomic step as the number (or re-check after insert) so two concurrent requests cannot both pass.
+    The 409 body carries the code and ids only, never customer data.
+
+    **Numbering.** Each org has **one continuous sequence per `kind`**. `sequence` starts at `1` and grows by exactly
+    one for each document issued; `number` is the kind's prefix plus the sequence zero-padded to six digits
+    (`INV-000042`; seven or more digits when it grows past 999999). There is **no yearly or other reset** in this
+    version. A number is **never reused** (documents are never deleted or voided). Allocate the number in the
+    same atomic step as the insert, with a unique index on (org, kind, sequence), so a failed request does not
+    burn a number and two requests cannot get the same one. The prefixes are fixed per kind in this version; a
+    later minor version may add an org-level prefix setting, so clients treat `number` as an opaque display
+    string and use `sequence` for ordering. Issuing again for the same order and kind (and the same payment or
+    refund) is idempotent: it returns the existing document (`200`) and allocates nothing.
+
+    **`billedAt` on the order.** Issuing the **first invoice** of an order sets the order's read-only, nullable
+    `billedAt` (orders contract) to the invoice's `issuedAt`. It is never changed or cleared afterwards, does not
+    change the order's `version`, and is `null` for an order that was never invoiced. It does **not** date the
+    ledger: the `charge` entry stays dated when the order was opened.
+
+    **Printable form.** The JSON document is the data. `GET .../documents/{documentId}/print` returns a
+    self-contained, printable **HTML** page (no scripts, no external files or fonts). The browser's
+    "Print" gives a PDF; no PDF library or service is needed. In bearer mode a plain link cannot carry the token,
+    so **the UI fetches the print page with the `Authorization` header and shows the response as a blob**
+    (a blob URL in a frame or a new tab). There are **no signed, shareable or unauthenticated links**. Every
+    document response (JSON, list, print) is sent with **`Cache-Control: no-store`**; the print page also has
+    a CSP of `default-src 'none'; style-src 'unsafe-inline'`, and every value is HTML-escaped.
+
+    **Personal data.** A document contains the customer snapshot (name, email, phone) and the address
+    (`x-pii: true`). They are **never logged and never put in an event**, and are not in the ledger, the
+    summaries or the CSV. Reading a document needs `accounting:read` **and** `orders:read`; issuing needs
+    `accounting:issue` and `orders:read`.
+
+    ## CSV export
+    `GET .../accounting/ledger.csv` exports the ledger for a date range: UTF-8, RFC 4180 (CRLF line ends, a
+    header row, fields quoted when needed), oldest first, columns
+    `id,occurredAt,type,orderId,orderNumber,paymentId,refundId,currency,amount,debitAccount,creditAccount,taxTotal`
+    (**no personal-data column**: ids, order numbers, UTC timestamps, currency and integer amounts only).
+    Amounts are integer minor units next to their `currency` column (decimal places differ per currency).
+    A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'` (spreadsheet
+    formula injection). `from` and `to` are org-timezone dates. The range is at most **366 days and 50,000
+    entries**, otherwise `422` (`code: range_too_large`).
+
+    ## Period lock (optional)
+    An org can **close** its books up to a date. `PUT .../accounting/period-lock` sets `closedThrough` (an
+    org-timezone date, inclusive); `null` or an earlier date **reopens**. Only a date that has fully ended is
+    accepted (`closedThrough` must be before today in the org's timezone), otherwise `409`
+    (`code: period_not_ended`).
+
+    Everything **posted in a closed period is frozen**. The lock refuses, with `409` problem+json
+    (`code: period_closed`, the body carries `closedThrough`):
+
+    | Operation | Refused when |
+    |---|---|
+    | `updateOrder` (orders) | the order's `charge` entry is dated on or before `closedThrough` |
+    | `cancelOrder` (orders) | the same |
+    | `voidOrderPayment` (orders) | the payment's `payment` entry is dated on or before `closedThrough` |
+    | `createOrderPayment`, `createOrderRefund` (orders) | the new entry would be dated on or before `closedThrough` |
+    | `issueAccountingDocument` | the document's `issuedAt` falls on or before `closedThrough` |
+
+    New entries and documents are dated now and `closedThrough` is always before today, so on a healthy backend
+    the last two rows never trigger (recording a payment or a refund on an old order is allowed: it posts a
+    new entry dated now). They are the guard that makes the lock hold for any entry or document a backend
+    dates inside a closed period (a skewed clock, a future back-dating feature, an import). `period_closed` is
+    checked before every other state check of these operations. Drafts have no `charge` entry and are never
+    frozen.
+
+    Internal order notes (`createOrderNote`) are not postings and are not covered by the lock: a note can be
+    added to any order, including one opened in a closed period.
+
+    **Reopening** (moving `closedThrough` earlier, or `null`) needs `accounting:close` (`account_admin` only)
+    **and a `reason`** (1 to 200 characters of staff text, never customer personal data), otherwise `422`
+    (`validation_failed`). Closing and reopening are **audited**: every change is appended to the period log
+    (`GET .../accounting/period-lock/history`) with who, when, the dates and, for a reopening, the reason.
+    The log is never edited or deleted. Closing moves `closedThrough` later and emits `period.closed`; reopening
+    emits `period.reopened`. Events carry **ids and period bounds only** (never the reason, never personal data).
+
+    ## Permissions
+    Every operation declares `x-permission`:
+
+    | Permission | Grants | account_admin | editor | viewer |
+    |---|---|---|---|---|
+    | `accounting:read` | ledger, summaries, documents (with `orders:read`), settings, lock and its history | yes | yes | no |
+    | `accounting:issue` | issue invoices, receipts and credit notes (with `orders:read`) | yes | yes | no |
+    | `accounting:export` | the CSV export | yes | no | no |
+    | `accounting:close` | change the lock and the timezone | yes | no | no |
+
+    The role columns are the mapping agreed with FindVirtualMe; the roles themselves are defined by the
+    users-roles module (owned by FindVirtualMe).
+
+    ## Idempotency
+    Issuing a document **requires** `Idempotency-Key` (`400 idempotency_key_required` without it); setting the
+    lock or the timezone accepts it optionally (both are idempotent anyway). Keys are retained **24 hours**; the
+    same key and body replays the original result; the same key with a different body is `422`
+    (`idempotency_key_reused`). A key is scoped to the org and the operation, **not to the order**: reusing
+    it for another order is `422 idempotency_key_reused`. All reads are safe and need no key.
+
+    ## Dependency and feature flag
+    The module ships behind the flag `accounting`, **off by default**, and needs the `orders` module. While
+    `accounting` or `orders` is off, every operation returns `503` problem+json with `code: module_disabled`
+    (`404` is only for an unknown resource or id).
+
+    ## Tenancy, authentication and conventions
+    Everything lives under `/orgs/{orgId}`; a non-member gets `404`. Two schemes, either accepted: `bearerAuth`
+    (FindVirtualMe) or `cookieAuth` + `csrfHeader` on POST/PUT (UppointMe). JSON is camelCase; errors are
+    RFC 9457 `application/problem+json`; lists use cursor pagination (`cursor`, `limit`; `items` +
+    `nextCursor`); timestamps are RFC 3339 UTC; dates are `YYYY-MM-DD` in the org's timezone.
+  license:
+    name: MIT
+    identifier: MIT
+  contact:
+    name: UppointMe
+    url: https://github.com/uppointme/shared-admin
+servers:
+  - url: '{apiBaseUrl}'
+    description: |
+      A product backend that implements this contract; the host and the prefix are per product.
+      All paths in this document are relative to this base URL. FindVirtualMe: `<FVM_API_BASE>/api/admin`;
+      UppointMe: `<origin>/api`.
+    variables:
+      apiBaseUrl:
+        default: https://uppointme.com/api
+        description: Product specific base URL including the product's admin prefix (FVM `/api/admin`, UppointMe `/api`).
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+tags:
+  - name: Ledger
+    description: The read-only ledger, its summaries and the CSV export.
+  - name: Documents
+    description: Numbered invoices, receipts and credit notes.
+  - name: Period lock
+    description: Close the books up to a date, and the audit log of that.
+  - name: Settings
+    description: The org timezone.
+paths:
+  /orgs/{orgId}/accounting/settings:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: getAccountingSettings
+      tags: [Settings]
+      summary: Read the accounting settings (org timezone)
+      x-permission: accounting:read
+      responses:
+        '200':
+          description: "The settings (`timezone: UTC` until one is set)."
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountingSettings'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    put:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: updateAccountingSettings
+      tags: [Settings]
+      summary: Set the org timezone
+      description: |
+        Sets the IANA timezone (`422` for an unknown zone). Refused with `409` (`code: timezone_locked`) once any
+        period is closed. A product that keeps the timezone on its org itself answers `501` (`not_implemented`).
+      x-permission: accounting:close
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountingSettingsUpdate'}
+      responses:
+        '200':
+          description: The settings after the change.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountingSettings'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '501': {$ref: '../_common/common.yaml#/components/responses/NotImplemented'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/accounting/ledger:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listLedgerEntries
+      tags: [Ledger]
+      summary: List ledger entries
+      description: |
+        Entries derived from orders, payments, voids, refunds and cancellations, newest first by
+        default. `from` and `to` are inclusive dates **in the org's timezone** applied to the day of `occurredAt`
+        (default: the current month up to today). `422` when `from` is after `to`.
+      x-permission: accounting:read
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/EntryType'
+        - $ref: '#/components/parameters/CurrencyFilter'
+        - name: orderId
+          in: query
+          required: false
+          schema: {type: string}
+        - name: sort
+          in: query
+          description: Sort field with optional `-` prefix for descending. Default `-occurredAt`.
+          schema:
+            type: string
+            enum: [occurredAt, -occurredAt]
+            default: -occurredAt
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of ledger entries.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LedgerEntryList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/accounting/ledger.csv:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: exportLedgerCsv
+      tags: [Ledger]
+      summary: Export the ledger as CSV
+      description: |
+        The ledger for a date range as a CSV download (see "CSV export"), oldest first. Same filters
+        as the list, no paging, **no personal-data column**. `422` (`code: range_too_large`) when the range is
+        over 366 days or more than 50,000 entries.
+      x-permission: accounting:export
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/EntryType'
+        - $ref: '#/components/parameters/CurrencyFilter'
+      responses:
+        '200':
+          description: The CSV file.
+          headers:
+            Content-Disposition:
+              description: "`attachment; filename=\"ledger-<from>_<to>.csv\"`"
+              schema: {type: string}
+            Cache-Control:
+              description: "`no-store`"
+              schema: {type: string}
+          content:
+            text/csv:
+              schema: {type: string}
+              example: "id,occurredAt,type,orderId,orderNumber,paymentId,refundId,currency,amount,debitAccount,creditAccount,taxTotal\r\nled_charge_ord_01,2026-12-01T10:00:00Z,charge,ord_01,1001,,,INR,59000,receivable,revenue,9000\r\n"
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/accounting/summary:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: getAccountingSummary
+      tags: [Ledger]
+      summary: Summaries per period and currency
+      description: |
+        One row per period and currency, oldest period first (see "Summaries"), periods in the org's
+        timezone, closed days read from the snapshot. Never adds currencies together. Not paginated:
+        `granularity=day` accepts at most 93 days, `month` at most 36 months and `year` at most 10 years,
+        otherwise `422` (`code: range_too_large`). Defaults: `granularity=month`, the current month up to today.
+      x-permission: accounting:read
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - name: granularity
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [day, month, year]
+            default: month
+        - $ref: '#/components/parameters/CurrencyFilter'
+      responses:
+        '200':
+          description: The summary rows.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SummaryList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/accounting/documents:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listAccountingDocuments
+      tags: [Documents]
+      summary: List invoices, receipts and credit notes
+      description: "Newest first. Contains personal data, see \"Documents\". Sent with `Cache-Control: no-store`."
+      x-permission: accounting:read
+      x-requires-also: [orders:read]
+      parameters:
+        - name: kind
+          in: query
+          schema: {$ref: '#/components/schemas/DocumentKind'}
+        - name: orderId
+          in: query
+          schema: {type: string}
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: "A page of documents. `from` and `to` filter on the org-timezone day of `issuedAt`."
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DocumentList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: issueAccountingDocument
+      tags: [Documents]
+      summary: Issue an invoice, a receipt or a credit note
+      description: |
+        Snapshots the order (and the payment or refund) and allocates the next number of the org for that `kind`.
+        `201` when a new document was issued; `200` with the existing document when one already exists for the
+        same order, kind and payment or refund, whatever state the order is in now (nothing is allocated).
+        `Idempotency-Key` is **required** and is scoped to the org and the operation, not to the order. The body
+        depends on the kind: `invoice` takes `orderId`; `receipt` also needs `paymentId`; `credit_note` takes `orderId`
+        and, for a refund, `refundId` (without it the credit note is for the cancellation of the order).
+        Refused with `409`: `order_not_billable`, `receipt_not_available`, `invoice_required` or
+        `credit_note_not_available` (see "Documents"), and `period_closed` (see "Period lock"). `404` for an unknown
+        order, payment or refund. The first invoice of an order sets its `billedAt`. Posts nothing to the ledger.
+        Sent with `Cache-Control: no-store`.
+      x-permission: accounting:issue
+      x-requires-also: [orders:read]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DocumentRequest'}
+      responses:
+        '200':
+          description: A document of that kind already existed; it is returned unchanged.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountingDocument'}
+        '201':
+          description: Issued.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountingDocument'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/accounting/documents/{documentId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/DocumentId'
+    get:
+      operationId: getAccountingDocument
+      tags: [Documents]
+      summary: Get a document
+      description: "Sent with `Cache-Control: no-store`."
+      x-permission: accounting:read
+      x-requires-also: [orders:read]
+      responses:
+        '200':
+          description: The document.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountingDocument'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/accounting/documents/{documentId}/print:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/DocumentId'
+    get:
+      operationId: printAccountingDocument
+      tags: [Documents]
+      summary: Printable HTML of a document
+      description: |
+        A self-contained HTML page for printing or "save as PDF". Authenticated like every other route: in bearer
+        mode the UI fetches it with the `Authorization` header and shows the response as a blob. There are no
+        signed or shareable links. The page is escaped and script-free.
+      x-permission: accounting:read
+      x-requires-also: [orders:read]
+      responses:
+        '200':
+          description: The HTML page.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Content-Security-Policy:
+              description: "`default-src 'none'; style-src 'unsafe-inline'`"
+              schema: {type: string}
+          content:
+            text/html:
+              schema: {type: string}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/accounting/period-lock:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: getPeriodLock
+      tags: [Period lock]
+      summary: Read the period lock
+      x-permission: accounting:read
+      responses:
+        '200':
+          description: "The lock (`closedThrough: null` when no period is closed)."
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PeriodLock'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    put:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: setPeriodLock
+      tags: [Period lock]
+      summary: Close or reopen the books
+      description: |
+        Sets `closedThrough`. A later date closes (and snapshots the summary days it closes), an earlier date or `null`
+        reopens (a `reason` is **required**, else `422`; the snapshot days after the new date are discarded), the
+        same value is a no-op (`200`, nothing logged or emitted). `409 period_not_ended` when the date is today or
+        later in the org's timezone. Every change is appended to the period log and emits `period.closed` or
+        `period.reopened`.
+      x-permission: accounting:close
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PeriodLockUpdate'}
+      responses:
+        '200':
+          description: The lock after the change.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PeriodLock'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/accounting/period-lock/history:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listPeriodLockHistory
+      tags: [Period lock]
+      summary: The audit log of closing and reopening
+      description: "Newest first. Append only: entries are never edited or deleted."
+      x-permission: accounting:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of log entries.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PeriodLogList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+webhooks:
+  period.closed:
+    post:
+      operationId: onPeriodClosed
+      tags: [Period lock]
+      summary: The books were closed up to a later date
+      description: Event type `period.closed`. Delivered through the integrations webhook endpoints, as an event envelope whose `data` is `PeriodLockEvent` (ids and period bounds only).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: period.closed}
+                data: {$ref: '#/components/schemas/PeriodLockEvent'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+  period.reopened:
+    post:
+      operationId: onPeriodReopened
+      tags: [Period lock]
+      summary: The books were reopened to an earlier date
+      description: Event type `period.reopened`. Same envelope and `data` as `period.closed` (the reason is never in it).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: period.reopened}
+                data: {$ref: '#/components/schemas/PeriodLockEvent'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/bearerAuth'
+    cookieAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/cookieAuth'
+    csrfHeader:
+      $ref: '../_common/common.yaml#/components/securitySchemes/csrfHeader'
+  headers:
+    NoStore:
+      description: "`no-store`. Documents contain personal data and are never cached."
+      schema: {type: string}
+  parameters:
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema: {type: string}
+    From:
+      name: from
+      in: query
+      required: false
+      description: First day of the range, a date in the org's timezone, inclusive. Default the first day of the current month.
+      schema: {type: string, format: date}
+    To:
+      name: to
+      in: query
+      required: false
+      description: Last day of the range, a date in the org's timezone, inclusive. Default today (in the org's timezone).
+      schema: {type: string, format: date}
+    EntryType:
+      name: type
+      in: query
+      required: false
+      schema: {$ref: '#/components/schemas/EntryType'}
+    CurrencyFilter:
+      name: currency
+      in: query
+      required: false
+      schema: {$ref: '../orders/openapi.yaml#/components/schemas/Currency'}
+    IdempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Client generated key, unique per logical request, 1 to 255 characters. **Required**: a missing
+        key is `400` (`idempotency_key_required`). Retained for 24 hours. Same key and same body replays
+        the original result; same key with a different body, or for a different order, is `422`
+        (`idempotency_key_reused`).
+      schema: {type: string, minLength: 1, maxLength: 255}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Client generated key, unique per logical request, up to 255 characters. Retained for 24 hours.
+        Same key and same body replays the original result; same key with a different body is `422`.
+      schema: {type: string, minLength: 1, maxLength: 255}
+  schemas:
+    Date:
+      type: string
+      format: date
+      description: A calendar date in the org's timezone, `YYYY-MM-DD`.
+      examples: ['2026-12-01']
+    SignedAmount:
+      type: integer
+      format: int64
+      description: |
+        A signed amount in the currency's minor unit. Always an integer, never a float. Unlike
+        `Money` it may be negative (a period with more refunds than sales).
+    Timezone:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$'
+      description: An IANA timezone name, for example `UTC` or `Asia/Kolkata`.
+      examples: [Asia/Kolkata]
+    AccountingSettings:
+      type: object
+      required: [timezone]
+      additionalProperties: false
+      properties:
+        timezone:
+          allOf: [{$ref: '#/components/schemas/Timezone'}]
+          default: UTC
+      examples:
+        - timezone: UTC
+    AccountingSettingsUpdate:
+      type: object
+      required: [timezone]
+      additionalProperties: false
+      properties:
+        timezone: {$ref: '#/components/schemas/Timezone'}
+    AccountName:
+      type: string
+      enum: [receivable, revenue, cash, refunds]
+      description: The fixed chart of accounts.
+    EntryType:
+      type: string
+      enum: [charge, payment, payment_void, refund, cancellation]
+    LedgerEntry:
+      type: object
+      description: One balanced double-entry posting, derived from the orders data. No personal data.
+      required: [id, type, occurredAt, orderId, orderNumber, paymentId, refundId, currency, amount, debitAccount, creditAccount, taxTotal]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Stable, opaque and unique per org. The same source event always gives the same id.
+        type: {$ref: '#/components/schemas/EntryType'}
+        occurredAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        orderId: {type: string}
+        orderNumber: {type: string, description: The order's human readable number.}
+        paymentId:
+          type: [string, 'null']
+          description: The payment, for `payment` and `payment_void`. `null` for the baseline payment of an order marked paid before payments could be recorded, and for the other types.
+        refundId:
+          type: [string, 'null']
+          description: The refund, for `refund`; otherwise `null`.
+        currency: {$ref: '../orders/openapi.yaml#/components/schemas/Currency'}
+        amount:
+          allOf: [{$ref: '../orders/openapi.yaml#/components/schemas/Money'}]
+          minimum: 1
+          description: Integer minor units, greater than 0. The direction is the debit/credit pair.
+        debitAccount: {$ref: '#/components/schemas/AccountName'}
+        creditAccount: {$ref: '#/components/schemas/AccountName'}
+        taxTotal:
+          oneOf:
+            - $ref: '../orders/openapi.yaml#/components/schemas/Money'
+            - type: 'null'
+          description: On `charge` entries, the order's `taxTotal` exactly as provided (already included in `amount`); `null` otherwise. Never calculated here.
+      examples:
+        - id: led_charge_ord_01
+          type: charge
+          occurredAt: '2026-12-01T10:00:00Z'
+          orderId: ord_01
+          orderNumber: '1001'
+          paymentId: null
+          refundId: null
+          currency: INR
+          amount: 59000
+          debitAccount: receivable
+          creditAccount: revenue
+          taxTotal: 9000
+    LedgerEntryList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/LedgerEntry'}
+        nextCursor:
+          type: [string, 'null']
+    SummaryPeriod:
+      type: object
+      required: [start, end, label]
+      additionalProperties: false
+      properties:
+        start: {$ref: '#/components/schemas/Date'}
+        end: {$ref: '#/components/schemas/Date'}
+        label:
+          type: string
+          description: "`2026-12-05` (day), `2026-12` (month) or `2026` (year)."
+    SummaryRow:
+      type: object
+      description: One period in one currency. Currencies are never added together.
+      required: [period, currency, gross, refunds, net, outstanding, received, entryCount, closed]
+      additionalProperties: false
+      properties:
+        period: {$ref: '#/components/schemas/SummaryPeriod'}
+        currency: {$ref: '../orders/openapi.yaml#/components/schemas/Currency'}
+        gross: {$ref: '#/components/schemas/SignedAmount'}
+        refunds: {$ref: '#/components/schemas/SignedAmount'}
+        net: {$ref: '#/components/schemas/SignedAmount'}
+        outstanding:
+          allOf: [{$ref: '../orders/openapi.yaml#/components/schemas/Money'}]
+          description: The receivable balance at the end of the period (a balance, not a flow).
+        received: {$ref: '#/components/schemas/SignedAmount'}
+        entryCount: {type: integer, minimum: 0}
+        closed:
+          type: boolean
+          description: "`true` when the whole period is on or before the lock's `closedThrough`: the row comes from the snapshot taken at closing and is immutable."
+      examples:
+        - period: {start: '2026-12-01', end: '2026-12-31', label: '2026-12'}
+          currency: INR
+          gross: 59000
+          refunds: 0
+          net: 59000
+          outstanding: 0
+          received: 59000
+          entryCount: 2
+          closed: false
+    SummaryList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/SummaryRow'}
+    DocumentKind:
+      type: string
+      enum: [invoice, receipt, credit_note]
+    CreditReason:
+      type: string
+      enum: [refund, cancellation]
+    DocumentLine:
+      type: object
+      required: [title, quantity, unitPrice, total]
+      additionalProperties: false
+      properties:
+        title: {type: string, maxLength: 300}
+        quantity: {type: integer, minimum: 1}
+        unitPrice: {$ref: '../orders/openapi.yaml#/components/schemas/Money'}
+        total: {$ref: '../orders/openapi.yaml#/components/schemas/Money'}
+    DocumentTotals:
+      type: object
+      required: [subtotal, discountTotal, taxTotal, shippingTotal, total]
+      additionalProperties: false
+      description: "`taxTotal` is the order's, as provided. No tax is calculated."
+      properties:
+        subtotal: {$ref: '../orders/openapi.yaml#/components/schemas/Money'}
+        discountTotal: {$ref: '../orders/openapi.yaml#/components/schemas/Money'}
+        taxTotal: {$ref: '../orders/openapi.yaml#/components/schemas/Money'}
+        shippingTotal: {$ref: '../orders/openapi.yaml#/components/schemas/Money'}
+        total: {$ref: '../orders/openapi.yaml#/components/schemas/Money'}
+    DocumentPayment:
+      type: object
+      description: The payment a receipt is for. Never carries the payment note.
+      required: [paymentId, method, amount, paidAt]
+      additionalProperties: false
+      properties:
+        paymentId: {type: string}
+        method: {$ref: '../orders/openapi.yaml#/components/schemas/PaymentMethod'}
+        amount: {$ref: '../orders/openapi.yaml#/components/schemas/Money'}
+        paidAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+    AccountingDocument:
+      type: object
+      description: |
+        An immutable snapshot, numbered per org and kind (invoice, receipt or credit note). It is never edited,
+        voided or deleted (a receipt whose payment was voided later shows `voided: true`, derived on read). **Personal data** (`customer` and `address`, `x-pii: true`): never logged, never put in
+        an event.
+      required: [id, kind, number, sequence, orderId, orderNumber, issuedAt, currency, amount, customer, address, lines, totals, payments, paymentId, refundId, invoiceId, invoiceNumber, creditReason, voided, paymentVoidedAt, printPath]
+      additionalProperties: false
+      properties:
+        id: {type: string}
+        kind: {$ref: '#/components/schemas/DocumentKind'}
+        number:
+          type: string
+          pattern: '^(INV|RCT|CRN)-\d{6,}$'
+          description: "`INV-000042`, `RCT-000042` or `CRN-000042`. Unique per org and kind, never reused. Display string only: order by `sequence`."
+        sequence:
+          type: integer
+          minimum: 1
+          description: "The counter behind `number`: 1, 2, 3, ... per org and kind, continuous, never reset."
+        orderId: {type: string}
+        orderNumber: {type: string}
+        issuedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        currency: {$ref: '../orders/openapi.yaml#/components/schemas/Currency'}
+        amount:
+          allOf: [{$ref: '../orders/openapi.yaml#/components/schemas/Money'}]
+          description: The invoice total, the payment amount of a receipt, or the credited amount of a credit note.
+        customer:
+          oneOf:
+            - $ref: '../orders/openapi.yaml#/components/schemas/CustomerSnapshot'
+            - type: 'null'
+          x-pii: true
+          description: The order's customer snapshot (name, email, phone) as it was when the document was issued. Personal data.
+        address:
+          oneOf:
+            - $ref: '../orders/openapi.yaml#/components/schemas/Address'
+            - type: 'null'
+          x-pii: true
+          description: The order's shipping address as it was when the document was issued. Personal data.
+        lines:
+          type: array
+          items: {$ref: '#/components/schemas/DocumentLine'}
+        totals: {$ref: '#/components/schemas/DocumentTotals'}
+        payments:
+          type: array
+          description: The payment of a receipt (one item). Empty on an invoice and on a credit note.
+          items: {$ref: '#/components/schemas/DocumentPayment'}
+        paymentId:
+          type: [string, 'null']
+          description: The payment of a receipt; otherwise `null`.
+        refundId:
+          type: [string, 'null']
+          description: The refund of a credit note for a refund; otherwise `null`.
+        invoiceId:
+          type: [string, 'null']
+          description: The invoice a credit note corrects; otherwise `null`.
+        invoiceNumber:
+          type: [string, 'null']
+        creditReason:
+          oneOf:
+            - $ref: '#/components/schemas/CreditReason'
+            - type: 'null'
+          description: Set on credit notes only.
+        voided:
+          type: boolean
+          description: "Derived on read, never stored: `true` on a receipt whose payment was voided (before or after the receipt was issued). Always `false` on invoices and credit notes."
+        paymentVoidedAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: "Derived on read, never stored: when the receipt's payment was voided; otherwise `null`."
+        printPath:
+          type: string
+          description: Path of the printable HTML, relative to `apiBaseUrl`. Authenticated like every route; no signed links.
+      examples:
+        - id: doc_01
+          kind: invoice
+          number: INV-000001
+          sequence: 1
+          orderId: ord_01
+          orderNumber: '1001'
+          issuedAt: '2026-12-02T09:00:00Z'
+          currency: INR
+          amount: 59000
+          customer: {customerId: cus_01, name: Example Customer, email: customer@example.test}
+          address: {line1: 1 Example Street, city: Pune, region: MH, postalCode: '411001', country: IN}
+          lines:
+            - {title: Example product, quantity: 2, unitPrice: 25000, total: 50000}
+          totals: {subtotal: 50000, discountTotal: 0, taxTotal: 9000, shippingTotal: 0, total: 59000}
+          payments: []
+          paymentId: null
+          refundId: null
+          invoiceId: null
+          invoiceNumber: null
+          creditReason: null
+          voided: false
+          paymentVoidedAt: null
+          printPath: /orgs/org_01/accounting/documents/doc_01/print
+    DocumentList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AccountingDocument'}
+        nextCursor:
+          type: [string, 'null']
+    InvoiceRequest:
+      type: object
+      required: [orderId, kind]
+      additionalProperties: false
+      properties:
+        orderId: {type: string, minLength: 1}
+        kind: {const: invoice}
+    ReceiptRequest:
+      type: object
+      required: [orderId, kind, paymentId]
+      additionalProperties: false
+      properties:
+        orderId: {type: string, minLength: 1}
+        kind: {const: receipt}
+        paymentId: {type: string, minLength: 1}
+    CreditNoteRequest:
+      type: object
+      required: [orderId, kind]
+      additionalProperties: false
+      properties:
+        orderId: {type: string, minLength: 1}
+        kind: {const: credit_note}
+        refundId:
+          type: string
+          minLength: 1
+          description: The refund to credit. Omit it for the credit note of a cancellation.
+    DocumentRequest:
+      description: What to issue. The shape depends on `kind`.
+      oneOf:
+        - $ref: '#/components/schemas/InvoiceRequest'
+        - $ref: '#/components/schemas/ReceiptRequest'
+        - $ref: '#/components/schemas/CreditNoteRequest'
+    PeriodLock:
+      type: object
+      required: [closedThrough, closedAt, closedBy]
+      additionalProperties: false
+      properties:
+        closedThrough:
+          oneOf:
+            - $ref: '#/components/schemas/Date'
+            - type: 'null'
+          description: Last closed date in the org's timezone, inclusive. `null` when nothing is closed.
+        closedAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: When the lock was last changed.
+        closedBy:
+          type: [string, 'null']
+          description: Id of the staff user who last changed it.
+      examples:
+        - closedThrough: '2026-11-30'
+          closedAt: '2026-12-02T09:00:00Z'
+          closedBy: usr_01
+    PeriodLockUpdate:
+      type: object
+      required: [closedThrough]
+      additionalProperties: false
+      properties:
+        closedThrough:
+          oneOf:
+            - $ref: '#/components/schemas/Date'
+            - type: 'null'
+          description: The last day to close, or `null` to reopen everything. Must be before today in the org's timezone.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Required when this reopens (an earlier date or `null`). Staff text; never customer personal data. Kept in the period log only, never in an event.
+    PeriodLockEvent:
+      type: object
+      description: |
+        Payload of `period.closed` and `period.reopened`: ids and period bounds only. No reason, no personal data.
+      required: [periodEventId, closedThrough, previousClosedThrough, changedBy]
+      additionalProperties: false
+      properties:
+        periodEventId:
+          type: string
+          description: The id of the period log entry; stable across retries of the same delivery.
+        closedThrough:
+          oneOf:
+            - $ref: '#/components/schemas/Date'
+            - type: 'null'
+        previousClosedThrough:
+          oneOf:
+            - $ref: '#/components/schemas/Date'
+            - type: 'null'
+        changedBy: {type: [string, 'null']}
+      x-event-types: [period.closed, period.reopened]
+      examples:
+        - periodEventId: plog_01
+          closedThrough: '2026-11-30'
+          previousClosedThrough: '2026-10-31'
+          changedBy: usr_01
+    PeriodLogEntry:
+      type: object
+      description: One audited change of the lock. Append only.
+      required: [id, action, closedThrough, previousClosedThrough, changedBy, at, reason]
+      additionalProperties: false
+      properties:
+        id: {type: string}
+        action:
+          type: string
+          enum: [closed, reopened]
+        closedThrough:
+          oneOf:
+            - $ref: '#/components/schemas/Date'
+            - type: 'null'
+        previousClosedThrough:
+          oneOf:
+            - $ref: '#/components/schemas/Date'
+            - type: 'null'
+        changedBy: {type: [string, 'null']}
+        at: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        reason:
+          type: [string, 'null']
+          description: The reason given when reopening; `null` when closing.
+      examples:
+        - id: plog_01
+          action: closed
+          closedThrough: '2026-11-30'
+          previousClosedThrough: '2026-10-31'
+          changedBy: usr_01
+          at: '2026-12-02T09:00:00Z'
+          reason: null
+    PeriodLogList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/PeriodLogEntry'}
+        nextCursor:
+          type: [string, 'null']

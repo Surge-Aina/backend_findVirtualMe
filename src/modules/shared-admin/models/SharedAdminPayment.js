@@ -21,6 +21,11 @@ const sharedAdminPaymentSchema = new mongoose.Schema(
 );
 
 sharedAdminPaymentSchema.index({ org: 1, orderId: 1, createdAt: -1 });
+sharedAdminPaymentSchema.index({ org: 1, createdAt: 1 });
+sharedAdminPaymentSchema.index(
+  { org: 1, voidedAt: 1 },
+  { partialFilterExpression: { voidedAt: { $type: "date" } } }
+);
 
 module.exports =
   mongoose.models.SharedAdminPayment ||

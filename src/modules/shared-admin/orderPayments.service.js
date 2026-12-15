@@ -22,6 +22,10 @@ const {
   loadOrderPayments,
   syncOrderPaymentState,
 } = require("./ordersPaymentFormat");
+const {
+  assertAccountingModulePeriodAllowsPosting,
+  assertPaymentLedgerNotInClosedPeriod,
+} = require("./accounting/accounting.periodLock");
 const { redactPiiForLog } = require("./sharedAdminPii");
 
 const DEFAULT_LIMIT = 25;
@@ -343,6 +347,7 @@ async function recordOrderPaymentAtomic({ orgId, actor, orderId, amount, method,
         throw serviceError("Order is cancelled", { status: 409, code: "order_cancelled" });
       }
       assertRecordAllowed(order);
+      await assertAccountingModulePeriodAllowsPosting(orgId, new Date(), { field: "payment" });
 
       const payments = await SharedAdminPayment.find({ org: orgId, orderId })
         .sort({ createdAt: 1 })
@@ -398,6 +403,8 @@ async function voidOrderPayment(orgId, actor, orderId, paymentId, idempotencyKey
 
   const payment = await SharedAdminPayment.findOne({ _id: paymentId, org: orgId, orderId });
   if (!payment) throw serviceError("Not found", { status: 404, code: "not_found" });
+  await assertPaymentLedgerNotInClosedPeriod(orgId, payment);
+  await assertAccountingModulePeriodAllowsPosting(orgId, new Date(), { field: "payment_void" });
 
   const scopeKey = `${orderId}:${paymentId}`;
   const requestHash = hashRequest([scopeKey, {}]);

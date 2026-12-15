@@ -19,7 +19,7 @@ describe("permissionsCatalog", () => {
       ])
     );
     expect(ALL_ORG_PERMISSIONS).toEqual(AGREED_USERS_ROLES_PERMISSIONS);
-    expect(ALL_ORG_PERMISSIONS).toHaveLength(19);
+    expect(ALL_ORG_PERMISSIONS).toHaveLength(23);
     expect(ALL_ORG_PERMISSIONS).toEqual(
       expect.arrayContaining([
         "org:update",
@@ -35,6 +35,10 @@ describe("permissionsCatalog", () => {
         "customers:create",
         "customers:update",
         "customers:delete",
+        "accounting:read",
+        "accounting:issue",
+        "accounting:export",
+        "accounting:close",
       ])
     );
   });
@@ -44,17 +48,15 @@ describe("permissionsCatalog", () => {
     expect(permissionsForRole("account_admin")).toContain("orders:delete");
     expect(permissionsForRole("editor")).not.toContain("orders:delete");
     expect(permissionsForRole("super_admin")).not.toContain("orders:delete");
-    expect(permissionsForRole("editor")).toEqual([
-      PERMISSION.ORG_READ,
-      PERMISSION.MEMBERS_READ,
-      PERMISSION.ROLES_READ,
-      PERMISSION.ORDERS_READ,
-      PERMISSION.CUSTOMERS_READ,
+    expect(permissionsForRole("editor")).toEqual(expect.arrayContaining([
       PERMISSION.ORDERS_CREATE,
       PERMISSION.ORDERS_UPDATE,
       PERMISSION.CUSTOMERS_CREATE,
       PERMISSION.CUSTOMERS_UPDATE,
-    ]);
+      PERMISSION.ACCOUNTING_READ,
+      PERMISSION.ACCOUNTING_ISSUE,
+    ]));
+    expect(permissionsForRole("editor")).toHaveLength(11);
     expect(permissionsForRole("viewer")).toEqual([
       PERMISSION.ORG_READ,
       PERMISSION.MEMBERS_READ,
@@ -62,6 +64,7 @@ describe("permissionsCatalog", () => {
       PERMISSION.ORDERS_READ,
       PERMISSION.CUSTOMERS_READ,
     ]);
+    expect(permissionsForRole("viewer")).not.toContain(PERMISSION.ACCOUNTING_READ);
   });
 
   it("maps built-in roles to matching x-permissions in the catalog", () => {

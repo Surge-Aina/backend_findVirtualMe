@@ -9,6 +9,9 @@ const PII_ROOT_KEYS = new Set([
   "customerName",
   "customerEmail",
   "customerPhone",
+  "customerAddress",
+  "customerFirstName",
+  "customerLastName",
   "searchTokens",
   "note",
 ]);
