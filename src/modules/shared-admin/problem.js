@@ -37,6 +37,9 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
       "void_exceeds_refundable",
       "balance_not_refunded",
       "idempotency_in_progress",
+      "duplicate_customer",
+      "customer_has_orders",
+      "customer_archived",
     ]);
     const code = known.has(err.code) ? err.code : "conflict";
     const title =
@@ -54,12 +57,23 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
     const extensions = {};
     if (err.balanceDue != null) extensions.balanceDue = err.balanceDue;
     if (err.refundableAmount != null) extensions.refundableAmount = err.refundableAmount;
+    if (err.existingCustomerId) extensions.existingCustomerId = err.existingCustomerId;
+    if (err.matchedField) extensions.matchedField = err.matchedField;
     return sendProblem(res, {
       status: 409,
       title,
       detail: err.message,
       code,
       ...extensions,
+    });
+  }
+  if (status === 412) {
+    const code = err.code === "version_conflict" ? "version_conflict" : "precondition_failed";
+    return sendProblem(res, {
+      status: 412,
+      title: "Precondition failed",
+      detail: err.message,
+      code,
     });
   }
   if (status === 422) {

@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: FindVirtualMe Shared Admin — Customers
-  version: 0.2.0
+  version: 0.3.0
   description: |
-    Org-scoped CRM customers for shared-admin consumers (FM-20 adapter v0.1).
-    Customer name, email, and phone are marked `x-pii` and must not appear in logs.
-    `POST .../customers/search` is used for name/email lookup; `GET .../customers` accepts
-    only non-PII filters (status, paging).
+    Org-scoped CRM customers for shared-admin consumers (aligned with uppointme/shared-admin f227d58).
+    Customer name, email, and phone are marked `x-pii` and must not appear in logs or integration payloads.
+    `POST .../customers/search` accepts exact email **or** phone only.
+    `GET .../customers` accepts only non-PII filters (status, paging).
     Paths are relative to `<FVM_API_BASE>/api/admin`.
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 servers:
@@ -31,7 +31,7 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Customer page
+          description: Customer page (sorted by createdAt descending)
           content:
             application/json:
               schema:
@@ -43,6 +43,7 @@ paths:
       tags: [Customers]
       parameters:
         - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/idempotencyKeyRequired"
       requestBody:
         required: true
         content:
@@ -56,10 +57,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Customer"
+        "400":
+          description: Missing Idempotency-Key (`idempotency_key_required`) or invalid body
+        "409":
+          description: duplicate_customer or idempotency_in_progress
   /orgs/{orgId}/customers/search:
     post:
       operationId: searchCustomers
-      summary: Search customers by name, email, or phone
+      summary: Search customers by exact email or phone
       x-permission: customers:read
       tags: [Customers]
       parameters:
@@ -101,7 +106,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Customer"
+                $ref: "#/components/schemas/CustomerDetail"
     patch:
       operationId: updateCustomer
       summary: Update customer
@@ -110,12 +115,13 @@ paths:
       parameters:
         - $ref: "#/components/parameters/orgId"
         - $ref: "#/components/parameters/customerId"
+        - $ref: "#/components/parameters/ifMatchRequired"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CustomerWrite"
+              $ref: "#/components/schemas/CustomerPatch"
       responses:
         "200":
           description: Updated customer
@@ -123,9 +129,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Customer"
+        "409":
+          description: duplicate_customer or customer_archived
+        "412":
+          description: version_conflict when If-Match does not match
     delete:
       operationId: deleteCustomer
-      summary: Delete customer
+      summary: Delete customer (account admin only)
       x-permission: customers:delete
       tags: [Customers]
       parameters:
@@ -134,6 +144,40 @@ paths:
       responses:
         "204":
           description: Deleted
+        "409":
+          description: customer_has_orders
+  /orgs/{orgId}/customers/{customerId}/archive:
+    post:
+      operationId: archiveCustomer
+      summary: Archive customer (idempotent)
+      x-permission: customers:update
+      tags: [Customers]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/customerId"
+      responses:
+        "200":
+          description: Archived customer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Customer"
+  /orgs/{orgId}/customers/{customerId}/unarchive:
+    post:
+      operationId: unarchiveCustomer
+      summary: Unarchive customer (idempotent)
+      x-permission: customers:update
+      tags: [Customers]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/customerId"
+      responses:
+        "200":
+          description: Active customer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Customer"
 components:
   parameters:
     orgId:
@@ -146,7 +190,46 @@ components:
       in: path
       required: true
       schema: { type: string }
+    idempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, maxLength: 128 }
+    ifMatchRequired:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string }
+      description: Customer `version` from the last read response
   schemas:
+    Problem:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          enum:
+            - forbidden
+            - not_found
+            - bad_request
+            - idempotency_key_required
+            - idempotency_key_reused
+            - idempotency_in_progress
+            - duplicate_customer
+            - customer_has_orders
+            - customer_archived
+            - unprocessable_entity
+            - version_conflict
+        existingCustomerId:
+          type: string
+          description: Present on duplicate_customer (id only, no PII)
+        matchedField:
+          type: string
+          enum: [email, phone]
+          description: Which unique field collided (never the value)
     CustomerSearchRequest:
       type: object
       required: [q]
@@ -154,11 +237,18 @@ components:
         q:
           type: string
           minLength: 1
-          description: Name, email, company, or phone fragment
+          description: Exact email or phone (E.164)
           x-pii: true
+    CustomerOrderTotals:
+      type: object
+      required: [currency, orderCount, totalCents]
+      properties:
+        currency: { type: string }
+        orderCount: { type: integer, minimum: 0 }
+        totalCents: { type: integer, minimum: 0 }
     Customer:
       type: object
-      required: [id, firstName, lastName, email, phone, company, notes, status]
+      required: [id, firstName, lastName, email, phone, company, notes, status, version]
       properties:
         id: { type: string }
         firstName: { type: string, x-pii: true }
@@ -168,19 +258,35 @@ components:
         company: { type: string }
         notes: { type: string }
         status: { type: string, enum: [active, archived] }
+        version: { type: integer, minimum: 1 }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    CustomerDetail:
+      allOf:
+        - $ref: "#/components/schemas/Customer"
+        - type: object
+          properties:
+            orderTotalsByCurrency:
+              type: array
+              items:
+                $ref: "#/components/schemas/CustomerOrderTotals"
     CustomerWrite:
       type: object
-      required: [firstName]
+      description: email or phone required (422 if both missing). name optional.
       properties:
-        firstName: { type: string, minLength: 1 }
-        lastName: { type: string }
-        email: { type: string, format: email }
-        phone: { type: string }
+        name: { type: string, x-pii: true }
+        email: { type: string, format: email, x-pii: true }
+        phone: { type: string, x-pii: true }
         company: { type: string }
         notes: { type: string }
-        status: { type: string, enum: [active, archived] }
+    CustomerPatch:
+      type: object
+      properties:
+        name: { type: string, x-pii: true }
+        email: { type: string, format: email, x-pii: true }
+        phone: { type: string, x-pii: true }
+        company: { type: string }
+        notes: { type: string }
     CustomerList:
       type: object
       required: [items]

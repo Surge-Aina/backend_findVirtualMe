@@ -1,0 +1,18 @@
+{
+  "commit": "f227d58",
+  "listSort": "createdAt_desc",
+  "search": "exact_email_or_phone_only",
+  "createRequires": ["Idempotency-Key", "email_or_phone"],
+  "patchRequires": ["If-Match"],
+  "deleteRole": "account_admin",
+  "problemCodes": [
+    "idempotency_key_required",
+    "idempotency_key_reused",
+    "idempotency_in_progress",
+    "duplicate_customer",
+    "customer_has_orders",
+    "version_conflict"
+  ],
+  "duplicateResponseFields": ["existingCustomerId", "matchedField"],
+  "integrationsEvents": ["customer.created", "customer.updated"]
+}

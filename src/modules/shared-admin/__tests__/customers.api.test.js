@@ -6,7 +6,10 @@ const Account = require("../../account-teams/models/Account");
 const AccountMembership = require("../../account-teams/models/AccountMembership");
 const User = require("../../../shared/models/User");
 const SharedAdminCustomer = require("../models/SharedAdminCustomer");
+const SharedAdminCustomerEvent = require("../models/SharedAdminCustomerEvent");
+const SharedAdminOrder = require("../models/SharedAdminOrder");
 const sharedAdminRoutes = require("../sharedAdmin.routes");
+const { ensureCustomerIdentityIndexes } = require("../customerIdentityNormalization");
 
 jest.mock("../../../shared/middleware/auth", () => {
   const jsonwebtoken = require("jsonwebtoken");
@@ -37,7 +40,7 @@ function tokenFor(userId) {
   });
 }
 
-async function seedAdminOrg() {
+async function seedOrg(role = "account_admin") {
   const adminId = new mongoose.Types.ObjectId();
   const email = `admin.${nonce()}@example.test`;
   await User.create({
@@ -58,35 +61,63 @@ async function seedAdminOrg() {
     account: account._id,
     user: adminId,
     email,
-    role: "account_admin",
+    role,
     status: "active",
   });
-  return { adminId, account, token: tokenFor(adminId) };
+  return { userId: adminId, account, token: tokenFor(adminId) };
 }
 
+const customerPayload = {
+  name: "Jane Doe",
+  email: "jane.doe@example.test",
+  phone: "+14155550100",
+  company: "North Studio",
+  notes: "VIP",
+};
+
 describe("shared-admin customers API", () => {
-  const savedShared = process.env.SHARED_ADMIN_API_ENABLED;
-  const savedCustomers = process.env.SHARED_ADMIN_CUSTOMERS_MODULE_ENABLED;
-  const savedTeams = process.env.ACCOUNT_TEAMS_ENABLED;
+  const saved = {};
+
+  beforeAll(async () => {
+    await ensureCustomerIdentityIndexes();
+    const indexes = await SharedAdminCustomer.collection.indexes();
+    const hasEmailUnique = indexes.some(
+      (idx) => idx.name === "org_1_normalizedEmail_1" && idx.unique
+    );
+    if (!hasEmailUnique) {
+      throw new Error("customer unique email index was not created");
+    }
+  });
 
   beforeEach(() => {
+    saved.teams = process.env.ACCOUNT_TEAMS_ENABLED;
+    saved.shared = process.env.SHARED_ADMIN_API_ENABLED;
+    saved.customers = process.env.SHARED_ADMIN_CUSTOMERS_MODULE_ENABLED;
+    saved.orders = process.env.SHARED_ADMIN_ORDERS_MODULE_ENABLED;
+    saved.integrations = process.env.SHARED_ADMIN_INTEGRATIONS_MODULE_ENABLED;
     process.env.ACCOUNT_TEAMS_ENABLED = "true";
     process.env.SHARED_ADMIN_API_ENABLED = "true";
     process.env.SHARED_ADMIN_CUSTOMERS_MODULE_ENABLED = "true";
+    process.env.SHARED_ADMIN_ORDERS_MODULE_ENABLED = "true";
+    process.env.SHARED_ADMIN_INTEGRATIONS_MODULE_ENABLED = "false";
   });
 
   afterAll(() => {
-    if (savedShared === undefined) delete process.env.SHARED_ADMIN_API_ENABLED;
-    else process.env.SHARED_ADMIN_API_ENABLED = savedShared;
-    if (savedCustomers === undefined) delete process.env.SHARED_ADMIN_CUSTOMERS_MODULE_ENABLED;
-    else process.env.SHARED_ADMIN_CUSTOMERS_MODULE_ENABLED = savedCustomers;
-    if (savedTeams === undefined) delete process.env.ACCOUNT_TEAMS_ENABLED;
-    else process.env.ACCOUNT_TEAMS_ENABLED = savedTeams;
+    for (const [key, envKey] of [
+      ["teams", "ACCOUNT_TEAMS_ENABLED"],
+      ["shared", "SHARED_ADMIN_API_ENABLED"],
+      ["customers", "SHARED_ADMIN_CUSTOMERS_MODULE_ENABLED"],
+      ["orders", "SHARED_ADMIN_ORDERS_MODULE_ENABLED"],
+      ["integrations", "SHARED_ADMIN_INTEGRATIONS_MODULE_ENABLED"],
+    ]) {
+      if (saved[key] === undefined) delete process.env[envKey];
+      else process.env[envKey] = saved[key];
+    }
   });
 
   it("returns 503 when customers module flag is off", async () => {
     process.env.SHARED_ADMIN_CUSTOMERS_MODULE_ENABLED = "false";
-    const { account, token } = await seedAdminOrg();
+    const { account, token } = await seedOrg();
     const res = await request(app)
       .get(`/api/admin/orgs/${account._id}/customers`)
       .set("Authorization", `Bearer ${token}`);
@@ -94,43 +125,322 @@ describe("shared-admin customers API", () => {
     expect(res.body.code).toBe("module_disabled");
   });
 
-  it("creates, lists, updates, and deletes a customer", async () => {
-    const { account, token } = await seedAdminOrg();
+  it("requires Idempotency-Key on create", async () => {
+    const { account, token } = await seedOrg();
+    const res = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .send(customerPayload);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("idempotency_key_required");
+  });
+
+  it("creates, searches by exact email, patches with If-Match, and deletes", async () => {
+    const { account, token } = await seedOrg();
+    const idem = `idem-${nonce()}`;
     const create = await request(app)
       .post(`/api/admin/orgs/${account._id}/customers`)
       .set("Authorization", `Bearer ${token}`)
-      .send({
-        firstName: "Jane",
-        lastName: "Doe",
-        email: "jane.doe@example.test",
-        phone: "555-0100",
-        company: "North Studio",
-        notes: "VIP",
-      });
+      .set("Idempotency-Key", idem)
+      .send(customerPayload);
     expect(create.status).toBe(201);
-    expect(create.body.firstName).toBe("Jane");
-    expect(create.body.company).toBe("North Studio");
+    expect(create.body.version).toBe(1);
 
-    const list = await request(app)
+    const search = await request(app)
       .post(`/api/admin/orgs/${account._id}/customers/search`)
       .set("Authorization", `Bearer ${token}`)
-      .send({ q: "Jane" });
-    expect(list.status).toBe(200);
-    expect(list.body.items).toHaveLength(1);
+      .send({ q: "jane.doe@example.test" });
+    expect(search.status).toBe(200);
+    expect(search.body.items).toHaveLength(1);
 
     const id = create.body.id;
     const patch = await request(app)
       .patch(`/api/admin/orgs/${account._id}/customers/${id}`)
       .set("Authorization", `Bearer ${token}`)
-      .send({ firstName: "Jane", lastName: "Doe", company: "North Studio LLC" });
+      .set("If-Match", "1")
+      .send({ company: "North Studio LLC" });
     expect(patch.status).toBe(200);
     expect(patch.body.company).toBe("North Studio LLC");
+    expect(patch.body.version).toBe(2);
 
     const del = await request(app)
       .delete(`/api/admin/orgs/${account._id}/customers/${id}`)
       .set("Authorization", `Bearer ${token}`);
     expect(del.status).toBe(204);
-    const remaining = await SharedAdminCustomer.countDocuments({ org: account._id });
-    expect(remaining).toBe(0);
+  });
+
+  it("returns duplicate_customer without PII values", async () => {
+    const { account, token } = await seedOrg();
+    await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-a-${nonce()}`)
+      .send(customerPayload);
+
+    const dup = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-b-${nonce()}`)
+      .send({ ...customerPayload, name: "Other" });
+
+    expect(dup.status).toBe(409);
+    expect(dup.body.code).toBe("duplicate_customer");
+    expect(dup.body.existingCustomerId).toMatch(/^[a-f0-9]{24}$/i);
+    expect(dup.body.matchedField).toBe("email");
+    const bodyText = JSON.stringify(dup.body);
+    expect(bodyText).not.toContain("jane.doe@example.test");
+    expect(bodyText).not.toContain("@example.test");
+  });
+
+  it("returns 409 when create matches a legacy customer email", async () => {
+    const { account, token } = await seedOrg();
+    const email = `legacy.${nonce()}@example.test`;
+    await SharedAdminCustomer.collection.insertOne({
+      org: account._id,
+      firstName: "Legacy",
+      email,
+      normalizedEmail: "",
+      phone: "",
+      phoneE164: "",
+      status: "active",
+      version: 1,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const dup = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-legacy-${nonce()}`)
+      .send({ name: "New", email, phone: "+14155550888" });
+    expect(dup.status).toBe(409);
+    expect(dup.body.code).toBe("duplicate_customer");
+  });
+
+  it("parallel duplicate create keeps one row per email", async () => {
+    const trials = Math.min(Math.max(parseInt(process.env.CUSTOMER_RACE_TRIALS || "20", 10) || 20, 1), 50);
+    const { account, token } = await seedOrg();
+    for (let t = 0; t < trials; t += 1) {
+      const email = `parc.${nonce()}.${t}@example.test`;
+      const attempts = await Promise.all(
+        [1, 2, 3, 4].map((n) =>
+          request(app)
+            .post(`/api/admin/orgs/${account._id}/customers`)
+            .set("Authorization", `Bearer ${token}`)
+            .set("Idempotency-Key", `parc-${nonce()}-${n}`)
+            .send({ name: `P${n}`, email })
+        )
+      );
+      const created = attempts.filter((res) => res.status === 201);
+      const dup = attempts.filter((res) => res.status === 409 && res.body.code === "duplicate_customer");
+      expect(created.length + dup.length).toBe(4);
+      expect(created).toHaveLength(1);
+      const rows = await SharedAdminCustomer.countDocuments({
+        org: account._id,
+        normalizedEmail: email,
+      });
+      expect(rows).toBe(1);
+    }
+  });
+
+  it("returns 422 when search q is not email or phone", async () => {
+    const { account, token } = await seedOrg();
+    const res = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers/search`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ q: "Acme Corp" });
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe("unprocessable_entity");
+  });
+
+  it("race on duplicate email yields one 201 and one 409", async () => {
+    const { account, token } = await seedOrg();
+    const email = `race.${nonce()}@example.test`;
+    const attempts = await Promise.all(
+      [1, 2].map((n) =>
+        request(app)
+          .post(`/api/admin/orgs/${account._id}/customers`)
+          .set("Authorization", `Bearer ${token}`)
+          .set("Idempotency-Key", `race-${nonce()}-${n}`)
+          .send({
+            name: "Race",
+            email,
+          })
+      )
+    );
+    const created = attempts.filter((res) => res.status === 201);
+    const dup = attempts.filter((res) => res.status === 409 && res.body.code === "duplicate_customer");
+    expect(created).toHaveLength(1);
+    expect(dup).toHaveLength(1);
+  });
+
+  it("rejects delete for non-account_admin and when orders exist", async () => {
+    const editorSeed = await seedOrg("editor");
+    const create = await request(app)
+      .post(`/api/admin/orgs/${editorSeed.account._id}/customers`)
+      .set("Authorization", `Bearer ${editorSeed.token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({
+        name: "Ed",
+        email: `ed.${nonce()}@example.test`,
+        phone: "+14155550300",
+      });
+    const customerId = create.body.id;
+
+    const forbidden = await request(app)
+      .delete(`/api/admin/orgs/${editorSeed.account._id}/customers/${customerId}`)
+      .set("Authorization", `Bearer ${editorSeed.token}`);
+    expect(forbidden.status).toBe(403);
+
+    const admin = await seedOrg("account_admin");
+    const created = await request(app)
+      .post(`/api/admin/orgs/${admin.account._id}/customers`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({
+        name: "Buyer",
+        email: `buyer.${nonce()}@example.test`,
+        phone: "+14155550400",
+      });
+    await SharedAdminOrder.create({
+      org: admin.account._id,
+      orderNumber: `O-${nonce()}`,
+      status: "open",
+      currency: "USD",
+      lineItems: [{ name: "Item", quantity: 1, unitPriceCents: 1000, lineTotalCents: 1000 }],
+      subtotalCents: 1000,
+      taxCents: 0,
+      totalCents: 1000,
+      customerId: created.body.id,
+      customerEmail: created.body.email,
+    });
+
+    const blocked = await request(app)
+      .delete(`/api/admin/orgs/${admin.account._id}/customers/${created.body.id}`)
+      .set("Authorization", `Bearer ${admin.token}`);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe("customer_has_orders");
+  });
+
+  it("links orders on order save when customers module is on", async () => {
+    const { account, token } = await seedOrg();
+    const email = `link.${nonce()}@example.test`;
+    const create = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ name: "Link", email, phone: "+14155550500" });
+    expect(create.status).toBe(201);
+    const storedCustomer = await SharedAdminCustomer.findById(create.body.id).lean();
+    expect(storedCustomer?.normalizedEmail).toBe(email);
+
+    const order = await SharedAdminOrder.create({
+      org: account._id,
+      orderNumber: `O-${nonce()}`,
+      status: "open",
+      currency: "USD",
+      lineItems: [{ name: "Item", quantity: 1, unitPriceCents: 500, lineTotalCents: 500 }],
+      subtotalCents: 500,
+      taxCents: 0,
+      totalCents: 500,
+      customerEmail: email,
+      customerFirstName: "Snapshot",
+    });
+    const linked = await SharedAdminOrder.findById(order._id).lean();
+    expect(String(linked.customerId)).toBe(create.body.id);
+    expect(linked.customerFirstName).toBe("Snapshot");
+  });
+
+  it("archives and unarchives via POST routes; archived rows are not patchable", async () => {
+    const { account, token } = await seedOrg();
+    const create = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ name: "Archive", email: `arch.${nonce()}@example.test`, phone: "+14155550600" });
+    expect(create.status).toBe(201);
+    const id = create.body.id;
+
+    const archive = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers/${id}/archive`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(archive.status).toBe(200);
+    expect(archive.body.status).toBe("archived");
+
+    const archiveAgain = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers/${id}/archive`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(archiveAgain.status).toBe(200);
+    expect(archiveAgain.body.status).toBe("archived");
+
+    const blocked = await request(app)
+      .patch(`/api/admin/orgs/${account._id}/customers/${id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("If-Match", String(archive.body.version))
+      .send({ company: "Nope" });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe("customer_archived");
+
+    const unarchive = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers/${id}/unarchive`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(unarchive.status).toBe(200);
+    expect(unarchive.body.status).toBe("active");
+  });
+
+  it("no-op PATCH does not bump version or write events", async () => {
+    const { account, token } = await seedOrg();
+    const create = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ name: "Noop", email: `noop.${nonce()}@example.test`, phone: "+14155550700" });
+    const id = create.body.id;
+    await SharedAdminCustomerEvent.deleteMany({ customerId: id });
+
+    const patch = await request(app)
+      .patch(`/api/admin/orgs/${account._id}/customers/${id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("If-Match", "1")
+      .send({ company: create.body.company });
+    expect(patch.status).toBe(200);
+    expect(patch.body.version).toBe(1);
+    expect(await SharedAdminCustomerEvent.countDocuments({ customerId: id })).toBe(0);
+  });
+
+  it("returns 422 when create omits email and phone", async () => {
+    const { account, token } = await seedOrg();
+    const res = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ name: "No contact" });
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe("unprocessable_entity");
+  });
+
+  it("writes integration events only when integrations flag is on", async () => {
+    const { account, token } = await seedOrg();
+    process.env.SHARED_ADMIN_INTEGRATIONS_MODULE_ENABLED = "true";
+    const create = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({
+        name: "Ev",
+        email: `ev.${nonce()}@example.test`,
+        phone: "+14155550600",
+      });
+    expect(create.status).toBe(201);
+    const events = await SharedAdminCustomerEvent.find({ org: account._id }).lean();
+    expect(events).toHaveLength(1);
+    expect(events[0].eventType).toBe("customer.created");
+    expect(events[0].payload).toMatchObject({
+      status: "active",
+      version: 1,
+      changed: [],
+    });
+    expect(Object.keys(events[0].payload).sort()).toEqual(
+      ["changed", "customerEventId", "customerId", "status", "version"].sort()
+    );
   });
 });

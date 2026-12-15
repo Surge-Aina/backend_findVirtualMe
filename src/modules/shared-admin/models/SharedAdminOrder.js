@@ -100,6 +100,13 @@ sharedAdminOrderSchema.pre("save", function assignSearchTokens() {
   tokenizeCustomerSearch(this);
 });
 
+sharedAdminOrderSchema.post("save", function linkCustomerAfterSave(doc, next) {
+  const { linkOrderToCustomerFromIdentity } = require("../orderCustomerLinking");
+  linkOrderToCustomerFromIdentity(doc.org, doc)
+    .then(() => next())
+    .catch(next);
+});
+
 module.exports =
   mongoose.models.SharedAdminOrder ||
   mongoose.model("SharedAdminOrder", sharedAdminOrderSchema);

@@ -13,12 +13,16 @@ const {
 const {
   startOrderPaymentsLedgerMigration,
 } = require("./modules/shared-admin/orderPaymentsLedgerStartup");
+const {
+  startCustomerIdentityNormalization,
+} = require("./modules/shared-admin/customerIdentityStartup");
 
 const PORT = process.env.PORT;
 connectDB()
   .then(() => {
     void ensureAccountsCreatedFromOwnerIndex();
     startOrderPaymentsLedgerMigration();
+    startCustomerIdentityNormalization();
     startOrphanImageGcCron();
     startWebhookSweeper();
     app.listen(PORT, () => {
