@@ -226,6 +226,52 @@ describe("shared-admin order payments API", () => {
     expect(await SharedAdminPayment.countDocuments({ orderId: order._id })).toBe(1);
   });
 
+  async function assertParallelPaymentsBounded({
+    parallelCount,
+    amountEach,
+    trials = 25,
+  }) {
+    for (let trial = 0; trial < trials; trial += 1) {
+      const { account, token } = await seedOrgWithRole("account_admin");
+      const order = await seedOpenOrder(account._id);
+      const posts = Array.from({ length: parallelCount }, (_, i) =>
+        request(app)
+          .post(`/api/admin/orgs/${account._id}/orders/${order._id}/payments`)
+          .set("Authorization", `Bearer ${token}`)
+          .set("Idempotency-Key", `race-${trial}-${i}-${nonce()}`)
+          .send({ amount: amountEach, method: "cash" })
+      );
+      const results = await Promise.all(posts);
+      expect(results.every((res) => res.status !== 500)).toBe(true);
+      const successes = results.filter((res) => res.status === 201);
+      const maxPayments = Math.floor(10000 / amountEach);
+      expect(successes.length).toBeLessThanOrEqual(maxPayments);
+      const paymentCount = await SharedAdminPayment.countDocuments({ orderId: order._id });
+      expect(paymentCount).toBe(successes.length);
+      const stored = await SharedAdminOrder.findById(order._id).lean();
+      const payments = await SharedAdminPayment.find({ orderId: order._id }).lean();
+      const activeSum = payments
+        .filter((p) => !p.voidedAt)
+        .reduce((sum, p) => sum + p.amount, 0);
+      expect(stored.ledgerPaymentTotalCents).toBe(activeSum);
+      expect(stored.paidTotalCents).toBeLessThanOrEqual(10000);
+      expect(activeSum).toBeLessThanOrEqual(10000);
+      if (parallelCount === 4 && amountEach === 3000) {
+        expect(successes.length).toBeLessThanOrEqual(3);
+      }
+    }
+  }
+
+  it("bounds parallel different-key payments (4 workers, CI trials)", async () => {
+    const trials = Number(process.env.PAYMENT_RACE_TRIALS) || 25;
+    await assertParallelPaymentsBounded({ parallelCount: 4, amountEach: 3000, trials });
+  });
+
+  it("bounds parallel different-key payments (8 workers, CI trials)", async () => {
+    const trials = Math.max(10, Math.floor((Number(process.env.PAYMENT_RACE_TRIALS) || 25) / 2));
+    await assertParallelPaymentsBounded({ parallelCount: 8, amountEach: 1500, trials });
+  });
+
   it("rejects concurrent payments with different keys that would overpay", async () => {
     const { account, token } = await seedOrgWithRole("account_admin");
     const order = await seedOpenOrder(account._id);

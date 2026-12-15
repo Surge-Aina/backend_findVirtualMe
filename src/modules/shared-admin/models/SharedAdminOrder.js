@@ -40,6 +40,8 @@ const sharedAdminOrderSchema = new mongoose.Schema(
     legacyPaidBaselineCents: { type: Number, default: null, min: 0 },
     /** Sum of active ledger payments; kept in sync for atomic balance checks. */
     ledgerPaymentTotalCents: { type: Number, default: 0, min: 0 },
+    /** Count of non-voided ledger payments; used for optimistic concurrency. */
+    activePaymentCount: { type: Number, default: 0, min: 0 },
     /** Present on orders created with the payments ledger; omitted on pre-ledger completed orders. */
     paymentsLedgerVersion: { type: Number, min: 1 },
     currency: { type: String, default: "USD", maxlength: 3 },

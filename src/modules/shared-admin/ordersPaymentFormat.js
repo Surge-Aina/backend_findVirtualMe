@@ -1,4 +1,5 @@
 const SharedAdminPayment = require("./models/SharedAdminPayment");
+const SharedAdminOrder = require("./models/SharedAdminOrder");
 const { recomputeOrderPaymentFields, sumActivePaymentAmounts } = require("./orderPaymentState");
 
 function formatPayment(doc) {
@@ -86,10 +87,26 @@ async function ensureOrderPaymentFields(orderDoc, { persist = true, forRead = fa
 
 async function syncOrderPaymentState(orderDoc, payments, { session } = {}) {
   const computed = recomputeOrderPaymentFields(orderDoc, payments);
+  const ledger = sumActivePaymentAmounts(payments);
+  const activePaymentCount = payments.filter((row) => !row.voidedAt).length;
+  const updateOptions = session ? { session } : undefined;
+  await SharedAdminOrder.updateOne(
+    { _id: orderDoc._id, org: orderDoc.org },
+    {
+      $set: {
+        paymentStatus: computed.paymentStatus,
+        paidTotalCents: computed.paidTotalCents,
+        refundedTotalCents: computed.refundedTotalCents,
+        refundableAmountCents: computed.refundableAmountCents,
+        ledgerPaymentTotalCents: ledger,
+        activePaymentCount,
+      },
+    },
+    updateOptions
+  );
   applyPaymentFieldsToOrder(orderDoc, computed);
-  orderDoc.ledgerPaymentTotalCents = sumActivePaymentAmounts(payments);
-  const saveOptions = session ? { session } : undefined;
-  await orderDoc.save(saveOptions);
+  orderDoc.ledgerPaymentTotalCents = ledger;
+  orderDoc.activePaymentCount = activePaymentCount;
   return computed;
 }
 

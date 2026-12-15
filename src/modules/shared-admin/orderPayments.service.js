@@ -15,6 +15,7 @@ const {
   serviceError,
   recomputeOrderPaymentFields,
   resolveLegacyPaidBaselineCents,
+  sumActivePaymentAmounts,
 } = require("./orderPaymentState");
 const {
   formatPayment,
@@ -323,68 +324,60 @@ function balanceDueForOrder(orderDoc, ledgerPaymentTotalCents) {
 }
 
 async function recordOrderPaymentAtomic({ orgId, actor, orderId, amount, method, note }) {
-  const order = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
-  if (!order) throw serviceError("Not found", { status: 404, code: "not_found" });
-  assertRecordAllowed(order);
+  const session = await mongoose.startSession();
+  let payment;
+  let orderDoc;
+  try {
+    await session.withTransaction(async () => {
+      const order = await SharedAdminOrder.findOne({ _id: orderId, org: orgId }).session(session);
+      if (!order) throw serviceError("Not found", { status: 404, code: "not_found" });
+      assertRecordAllowed(order);
 
-  const reserved = await SharedAdminOrder.findOneAndUpdate(
-    {
-      _id: orderId,
-      org: orgId,
-      status: { $ne: "cancelled" },
-      paymentStatus: { $nin: ["cancelled", "refunded"] },
-      $expr: {
-        $gte: [
-          "$totalCents",
+      const payments = await SharedAdminPayment.find({ org: orgId, orderId })
+        .sort({ createdAt: 1 })
+        .session(session)
+        .lean();
+      const activeSum = sumActivePaymentAmounts(payments);
+      const baseline = resolveLegacyPaidBaselineCents(order);
+      const paidAfter = baseline + activeSum + amount;
+      if (paidAfter > order.totalCents) {
+        const balanceDue = Math.max(0, order.totalCents - baseline - activeSum);
+        throw serviceError("Payment exceeds remaining balance", {
+          status: 409,
+          code: "payment_exceeds_balance",
+          balanceDue,
+        });
+      }
+
+      const [created] = await SharedAdminPayment.create(
+        [
           {
-            $add: [
-              { $ifNull: ["$legacyPaidBaselineCents", 0] },
-              { $ifNull: ["$ledgerPaymentTotalCents", 0] },
-              amount,
-            ],
+            org: orgId,
+            orderId,
+            amount,
+            method,
+            note,
+            recordedBy: actor._id,
           },
         ],
-      },
-    },
-    { $inc: { ledgerPaymentTotalCents: amount } },
-    { new: true }
-  );
-
-  if (!reserved) {
-    const fresh = await SharedAdminOrder.findOne({ _id: orderId, org: orgId }).lean();
-    const balanceDue = balanceDueForOrder(
-      fresh || order,
-      fresh?.ledgerPaymentTotalCents ?? order.ledgerPaymentTotalCents
-    );
-    throw serviceError("Payment exceeds remaining balance", {
-      status: 409,
-      code: "payment_exceeds_balance",
-      balanceDue,
+        { session }
+      );
+      payment = created;
+      const paymentsAfter = [...payments, created.toObject ? created.toObject() : created];
+      orderDoc = order;
+      await syncOrderPaymentState(orderDoc, paymentsAfter, { session });
+      const ledger = sumActivePaymentAmounts(paymentsAfter);
+      if (orderDoc.ledgerPaymentTotalCents !== ledger) {
+        throw new Error("ledger_payment_total_drift");
+      }
     });
+  } finally {
+    await session.endSession();
   }
 
-  let payment;
-  try {
-    payment = await SharedAdminPayment.create({
-      org: orgId,
-      orderId,
-      amount,
-      method,
-      note,
-      recordedBy: actor._id,
-    });
-    const payments = await loadOrderPayments(orgId, orderId);
-    const orderDoc = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
-    await syncOrderPaymentState(orderDoc, payments);
-    await persistPaymentEvent(orgId, orderDoc, payment, "order.payment_recorded");
-    return formatPayment(payment);
-  } catch (err) {
-    await SharedAdminOrder.updateOne(
-      { _id: orderId, org: orgId },
-      { $inc: { ledgerPaymentTotalCents: -amount } }
-    ).catch(() => {});
-    throw err;
-  }
+  const refreshed = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
+  await persistPaymentEvent(orgId, refreshed || orderDoc, payment, "order.payment_recorded");
+  return formatPayment(payment);
 }
 
 async function voidOrderPayment(orgId, actor, orderId, paymentId, idempotencyKey) {
