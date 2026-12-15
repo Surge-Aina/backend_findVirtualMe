@@ -606,8 +606,15 @@ function buildLocalBusinessHeroDescription(prompt = "", userContext = {}) {
 }
 
 function buildSummaryBlurb(userContext = {}, prompt = "") {
-  if (isLocalBusinessPrompt(prompt) || cleanString(userContext.goal) === "grow-business") {
-    const heroStyle = buildLocalBusinessHeroDescription(prompt, userContext);
+  const anonymousUplift =
+    !profileHasNamedIdentity(userContext) && noNamePromptWantsAddedHeroServices(prompt);
+  const localBusiness =
+    isLocalBusinessPrompt(prompt) || cleanString(userContext.goal) === "grow-business";
+  if (localBusiness || anonymousUplift) {
+    const heroStyle =
+      anonymousUplift && !localBusiness
+        ? buildAnonymousUpliftHeroDescription(prompt, userContext)
+        : buildLocalBusinessHeroDescription(prompt, userContext);
     if (heroStyle) return heroStyle;
   }
   const industryLabel = humanizeIndustry(userContext.industry);
@@ -1462,6 +1469,21 @@ function sanitizeAnonymousUpliftServicesSection(section) {
   };
 }
 
+function createAnonymousUpliftServicesSection(prompt, userContext = {}) {
+  const offerings = filterCredentialQualifierTitles(extractServiceOfferingsFromPrompt(prompt));
+  if (!offerings.length) return null;
+  return sanitizeAnonymousUpliftServicesSection({
+    type: "services",
+    data: {
+      sectionTitle: "Services",
+      sectionIntro: "",
+      items: offerings.map((title, index) =>
+        serviceItemFromOffering(title, prompt, index, userContext)
+      ),
+    },
+  });
+}
+
 function normalizeThemeId(themeId) {
   const cleaned = cleanString(themeId).toLowerCase();
   return ALLOWED_THEMES.includes(cleaned) ? cleaned : DEFAULT_THEME;
@@ -1898,11 +1920,12 @@ function buildFallbackDraftAnonymous(prompt, userContext, payload = {}) {
   sections.push(createSummarySection(prompt, userContext));
 
   if (includeHeroServices) {
-    let servicesSection = createServicesSection(prompt, userContext);
-    if (upliftHeroServices) {
-      servicesSection = sanitizeAnonymousUpliftServicesSection(servicesSection);
+    const servicesSection = upliftHeroServices
+      ? createAnonymousUpliftServicesSection(prompt, userContext)
+      : createServicesSection(prompt, userContext);
+    if (servicesSection) {
+      sections.push(servicesSection);
     }
-    sections.push(servicesSection);
   }
   const hoursSection = createHoursSectionFromPrompt(prompt);
   if (hoursSection) sections.push(hoursSection);

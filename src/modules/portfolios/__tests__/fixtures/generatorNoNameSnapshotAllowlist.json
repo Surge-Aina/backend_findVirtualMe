@@ -45,6 +45,7 @@
       "sectionTypes[5]",
       "hero",
       "summary.name",
+      "summary.bio",
       "serviceTitles[0]",
       "serviceTitles[1]",
       "serviceTitles[2]"
@@ -58,6 +59,7 @@
       "sectionTypes[4]",
       "hero",
       "summary.name",
+      "summary.bio",
       "serviceTitles[0]",
       "serviceTitles[1]",
       "serviceTitles[2]"
@@ -76,6 +78,7 @@
       "sectionTypes[4]",
       "hero",
       "summary.name",
+      "summary.bio",
       "serviceTitles[0]",
       "serviceTitles[1]",
       "serviceTitles[2]"
