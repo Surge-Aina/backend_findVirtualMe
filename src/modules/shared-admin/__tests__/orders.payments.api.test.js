@@ -376,6 +376,33 @@ describe("shared-admin order payments API", () => {
     expect(complete.body.paidTotal).toBe(0);
   });
 
+  it("migration skips orders that already have explicit legacyPaidBaselineCents", async () => {
+    const { account } = await seedOrgWithRole("account_admin");
+    const legacyId = new mongoose.Types.ObjectId();
+    await SharedAdminOrder.collection.insertOne({
+      _id: legacyId,
+      org: account._id,
+      orderNumber: `SKIP-${nonce()}`,
+      status: "completed",
+      currency: "USD",
+      lineItems: [{ name: "Svc", quantity: 1, unitPriceCents: 4000, lineTotalCents: 4000 }],
+      subtotalCents: 4000,
+      taxCents: 0,
+      totalCents: 4000,
+      paymentStatus: "paid",
+      paidTotalCents: 4000,
+      legacyPaidBaselineCents: 2500,
+      refundedTotalCents: 0,
+      refundableAmountCents: 0,
+    });
+
+    const result = await migrateOrderPaymentsLedger();
+    expect(result.migrated).toBe(0);
+    const stored = await SharedAdminOrder.collection.findOne({ _id: legacyId });
+    expect(stored.paymentsLedgerVersion).toBeFalsy();
+    expect(stored.legacyPaidBaselineCents).toBe(2500);
+  });
+
   it("migration idempotency stamps legacy completed baseline once", async () => {
     const { account } = await seedOrgWithRole("account_admin");
     const legacyId = new mongoose.Types.ObjectId();
