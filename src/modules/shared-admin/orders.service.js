@@ -255,7 +255,7 @@ async function getOrder(orgId, actor, orderId) {
     err.status = 404;
     throw err;
   }
-  return await hydrateAndFormatOrder(doc);
+  return await hydrateAndFormatOrder(doc, { persist: false });
 }
 
 async function updateOrderStatus(orgId, actor, orderId, body = {}) {

@@ -45,19 +45,30 @@ function orderHasPaymentsLedger(orderDoc) {
   return orderDoc.paymentsLedgerVersion != null && orderDoc.paymentsLedgerVersion >= 1;
 }
 
-/** Effective baseline for totals; pre-ledger completed orders only — never persisted implicitly. */
+/** Paid baseline from persisted stamp only (set by ledger migration or explicit data). */
 function resolveLegacyPaidBaselineCents(orderDoc) {
   if (orderDoc.legacyPaidBaselineCents != null) {
     return Math.max(0, orderDoc.legacyPaidBaselineCents);
   }
+  return 0;
+}
+
+/**
+ * Response-only baseline for unstamped pre-ledger completed orders (GET must not write).
+ */
+function resolveLegacyPaidBaselineForRead(orderDoc) {
+  const stamped = resolveLegacyPaidBaselineCents(orderDoc);
+  if (stamped > 0 || orderDoc.legacyPaidBaselineCents != null) return stamped;
   if (!orderHasPaymentsLedger(orderDoc) && orderDoc.status === "completed") {
-    return orderDoc.totalCents;
+    return Math.max(0, orderDoc.totalCents || 0);
   }
   return 0;
 }
 
-function computePaidTotalCents(orderDoc, payments = []) {
-  const baseline = resolveLegacyPaidBaselineCents(orderDoc);
+function computePaidTotalCents(orderDoc, payments = [], { forRead = false } = {}) {
+  const baseline = forRead
+    ? resolveLegacyPaidBaselineForRead(orderDoc)
+    : resolveLegacyPaidBaselineCents(orderDoc);
   const fromLedger = sumActivePaymentAmounts(payments);
   return Math.min(orderDoc.totalCents, baseline + fromLedger);
 }
@@ -76,9 +87,9 @@ function canTransitionPaymentStatus(fromStatus, toStatus) {
   return Array.isArray(allowed) && allowed.includes(toStatus);
 }
 
-function recomputeOrderPaymentFields(orderDoc, payments = []) {
+function recomputeOrderPaymentFields(orderDoc, payments = [], options = {}) {
   const refundedTotal = Math.max(0, orderDoc.refundedTotalCents || 0);
-  const paidTotal = computePaidTotalCents(orderDoc, payments);
+  const paidTotal = computePaidTotalCents(orderDoc, payments, options);
   const total = orderDoc.totalCents;
   const current = orderDoc.paymentStatus || "notPaid";
   let nextStatus;
@@ -117,6 +128,7 @@ module.exports = {
   sumActivePaymentAmounts,
   orderHasPaymentsLedger,
   resolveLegacyPaidBaselineCents,
+  resolveLegacyPaidBaselineForRead,
   computePaidTotalCents,
   recomputeOrderPaymentFields,
   canTransitionPaymentStatus,

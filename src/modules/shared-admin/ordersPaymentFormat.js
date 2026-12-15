@@ -1,5 +1,5 @@
 const SharedAdminPayment = require("./models/SharedAdminPayment");
-const { recomputeOrderPaymentFields } = require("./orderPaymentState");
+const { recomputeOrderPaymentFields, sumActivePaymentAmounts } = require("./orderPaymentState");
 
 function formatPayment(doc) {
   return {
@@ -69,23 +69,27 @@ async function loadOrderPayments(orgId, orderId) {
   return SharedAdminPayment.find({ org: orgId, orderId }).sort({ createdAt: 1 }).lean();
 }
 
-async function ensureOrderPaymentFields(orderDoc, { persist = true } = {}) {
+async function ensureOrderPaymentFields(orderDoc, { persist = true, forRead = false } = {}) {
   const payments = await loadOrderPayments(orderDoc.org, orderDoc._id);
-  const computed = recomputeOrderPaymentFields(orderDoc, payments);
+  const computed = recomputeOrderPaymentFields(orderDoc, payments, { forRead: forRead || !persist });
   const needsPersist =
-    orderDoc.paymentStatus !== computed.paymentStatus ||
-    orderDoc.paidTotalCents !== computed.paidTotalCents;
+    persist &&
+    (orderDoc.paymentStatus !== computed.paymentStatus ||
+      orderDoc.paidTotalCents !== computed.paidTotalCents ||
+      orderDoc.refundableAmountCents !== computed.refundableAmountCents);
   applyPaymentFieldsToOrder(orderDoc, computed);
-  if (persist && needsPersist && typeof orderDoc.save === "function") {
+  if (needsPersist && typeof orderDoc.save === "function") {
     await orderDoc.save();
   }
   return orderDoc;
 }
 
-async function syncOrderPaymentState(orderDoc, payments) {
+async function syncOrderPaymentState(orderDoc, payments, { session } = {}) {
   const computed = recomputeOrderPaymentFields(orderDoc, payments);
   applyPaymentFieldsToOrder(orderDoc, computed);
-  await orderDoc.save();
+  orderDoc.ledgerPaymentTotalCents = sumActivePaymentAmounts(payments);
+  const saveOptions = session ? { session } : undefined;
+  await orderDoc.save(saveOptions);
   return computed;
 }
 

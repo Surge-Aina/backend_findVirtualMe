@@ -10,11 +10,15 @@ const { startWebhookSweeper } = require("./modules/public-api/webhookDelivery");
 const {
   ensureAccountsCreatedFromOwnerIndex,
 } = require("./modules/account-teams/ensureAccountsCreatedFromOwnerIndex");
+const {
+  migrateOrderPaymentsLedger,
+} = require("./modules/shared-admin/orderPaymentsLedgerMigration");
 
 const PORT = process.env.PORT;
 connectDB()
   .then(() => {
     void ensureAccountsCreatedFromOwnerIndex();
+    void migrateOrderPaymentsLedger();
     startOrphanImageGcCron();
     startWebhookSweeper();
     app.listen(PORT, () => {

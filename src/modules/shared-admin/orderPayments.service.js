@@ -14,6 +14,7 @@ const {
   PAYMENT_METHODS,
   serviceError,
   recomputeOrderPaymentFields,
+  resolveLegacyPaidBaselineCents,
 } = require("./orderPaymentState");
 const {
   formatPayment,
@@ -47,7 +48,17 @@ function idempotencyRecordCompleted(record) {
   return record.responseBody != null && record.status !== "pending";
 }
 
+const PAYMENT_CREATE_ALLOWED_FIELDS = new Set(["amount", "method", "note"]);
+
 function parsePaymentCreateBody(body = {}) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw validationError("request body must be a JSON object");
+  }
+  for (const field of Object.keys(body)) {
+    if (!PAYMENT_CREATE_ALLOWED_FIELDS.has(field)) {
+      throw validationError(`Unknown field: ${field}`);
+    }
+  }
   if (body.currency != null) {
     throw validationError("currency must not be sent on payment create");
   }
@@ -66,6 +77,9 @@ function parsePaymentCreateBody(body = {}) {
   const method = cleanString(body.method);
   if (!PAYMENT_METHODS.includes(method)) {
     throw validationError("method must be a supported payment method");
+  }
+  if (body.note !== undefined && body.note !== null && typeof body.note !== "string") {
+    throw validationError("note must be a string");
   }
   const note = body.note == null ? "" : cleanString(body.note);
   if (note.length > 500) {
@@ -279,23 +293,79 @@ async function createOrderPayment(orgId, actor, orderId, body = {}, idempotencyK
   if (!idem.reserved) return idem.replay;
 
   let reserved = true;
+  let response;
   try {
-    const order = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
-    if (!order) throw serviceError("Not found", { status: 404, code: "not_found" });
-    assertRecordAllowed(order);
-
-    const payments = await loadOrderPayments(orgId, orderId);
-    const beforePaid = recomputeOrderPaymentFields(order, payments).paidTotalCents;
-    const balanceDue = Math.max(0, order.totalCents - beforePaid);
-    if (amount > balanceDue) {
-      throw serviceError("Payment exceeds remaining balance", {
-        status: 409,
-        code: "payment_exceeds_balance",
-        balanceDue,
-      });
+    response = await recordOrderPaymentAtomic({
+      orgId,
+      actor,
+      orderId,
+      amount,
+      method,
+      note,
+    });
+    reserved = false;
+    return await completePaymentIdempotency(orgId, RECORD_OPERATION, key, response);
+  } catch (err) {
+    if (reserved) {
+      await abandonPaymentIdempotency(orgId, RECORD_OPERATION, key).catch(() => {});
     }
+    throw err;
+  }
+}
 
-    const payment = await SharedAdminPayment.create({
+function balanceDueForOrder(orderDoc, ledgerPaymentTotalCents) {
+  const baseline = resolveLegacyPaidBaselineCents(orderDoc);
+  const paidTotal = Math.min(
+    orderDoc.totalCents,
+    baseline + Math.max(0, ledgerPaymentTotalCents || 0)
+  );
+  return Math.max(0, orderDoc.totalCents - paidTotal);
+}
+
+async function recordOrderPaymentAtomic({ orgId, actor, orderId, amount, method, note }) {
+  const order = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
+  if (!order) throw serviceError("Not found", { status: 404, code: "not_found" });
+  assertRecordAllowed(order);
+
+  const reserved = await SharedAdminOrder.findOneAndUpdate(
+    {
+      _id: orderId,
+      org: orgId,
+      status: { $ne: "cancelled" },
+      paymentStatus: { $nin: ["cancelled", "refunded"] },
+      $expr: {
+        $gte: [
+          "$totalCents",
+          {
+            $add: [
+              { $ifNull: ["$legacyPaidBaselineCents", 0] },
+              { $ifNull: ["$ledgerPaymentTotalCents", 0] },
+              amount,
+            ],
+          },
+        ],
+      },
+    },
+    { $inc: { ledgerPaymentTotalCents: amount } },
+    { new: true }
+  );
+
+  if (!reserved) {
+    const fresh = await SharedAdminOrder.findOne({ _id: orderId, org: orgId }).lean();
+    const balanceDue = balanceDueForOrder(
+      fresh || order,
+      fresh?.ledgerPaymentTotalCents ?? order.ledgerPaymentTotalCents
+    );
+    throw serviceError("Payment exceeds remaining balance", {
+      status: 409,
+      code: "payment_exceeds_balance",
+      balanceDue,
+    });
+  }
+
+  let payment;
+  try {
+    payment = await SharedAdminPayment.create({
       org: orgId,
       orderId,
       amount,
@@ -303,17 +373,16 @@ async function createOrderPayment(orgId, actor, orderId, body = {}, idempotencyK
       note,
       recordedBy: actor._id,
     });
-    payments.push(payment.toObject());
-    await syncOrderPaymentState(order, payments);
-    await persistPaymentEvent(orgId, order, payment, "order.payment_recorded");
-
-    const response = formatPayment(payment);
-    reserved = false;
-    return await completePaymentIdempotency(orgId, RECORD_OPERATION, key, response);
+    const payments = await loadOrderPayments(orgId, orderId);
+    const orderDoc = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
+    await syncOrderPaymentState(orderDoc, payments);
+    await persistPaymentEvent(orgId, orderDoc, payment, "order.payment_recorded");
+    return formatPayment(payment);
   } catch (err) {
-    if (reserved) {
-      await abandonPaymentIdempotency(orgId, RECORD_OPERATION, key).catch(() => {});
-    }
+    await SharedAdminOrder.updateOne(
+      { _id: orderId, org: orgId },
+      { $inc: { ledgerPaymentTotalCents: -amount } }
+    ).catch(() => {});
     throw err;
   }
 }

@@ -10,6 +10,7 @@ const SharedAdminOrderEvent = require("../models/SharedAdminOrderEvent");
 const SharedAdminPayment = require("../models/SharedAdminPayment");
 const sharedAdminRoutes = require("../sharedAdmin.routes");
 const { redactPiiForLog } = require("../sharedAdminPii");
+const { migrateOrderPaymentsLedger } = require("../orderPaymentsLedgerMigration");
 
 jest.mock("../../../shared/middleware/auth", () => {
   const jsonwebtoken = require("jsonwebtoken");
@@ -225,6 +226,28 @@ describe("shared-admin order payments API", () => {
     expect(await SharedAdminPayment.countDocuments({ orderId: order._id })).toBe(1);
   });
 
+  it("rejects concurrent payments with different keys that would overpay", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const order = await seedOpenOrder(account._id);
+    const pay = (key, amount) =>
+      request(app)
+        .post(`/api/admin/orgs/${account._id}/orders/${order._id}/payments`)
+        .set("Authorization", `Bearer ${token}`)
+        .set("Idempotency-Key", key)
+        .send({ amount, method: "cash" });
+
+    const results = await Promise.all([
+      pay(`k-a-${nonce()}`, 6000),
+      pay(`k-b-${nonce()}`, 6000),
+    ]);
+    expect(results.filter((res) => res.status === 201)).toHaveLength(1);
+    const rejected = results.find((res) => res.status === 409);
+    expect(rejected?.body?.code).toBe("payment_exceeds_balance");
+    expect(rejected?.body?.balanceDue).toBe(4000);
+    expect(await SharedAdminPayment.countDocuments({ orderId: order._id })).toBe(1);
+    expect((await SharedAdminOrder.findById(order._id).lean()).paidTotalCents).toBe(6000);
+  });
+
   const invalidPaymentBodies = [
     { label: "amount zero", body: { amount: 0, method: "cash" } },
     { label: "amount negative", body: { amount: -1, method: "cash" } },
@@ -238,6 +261,8 @@ describe("shared-admin order payments API", () => {
       label: "note too long",
       body: { amount: 100, method: "cash", note: "x".repeat(501) },
     },
+    { label: "note non-string", body: { amount: 100, method: "cash", note: 42 } },
+    { label: "unknown field", body: { amount: 100, method: "cash", extra: "x" } },
   ];
 
   it.each(invalidPaymentBodies)("returns 422 unprocessable_entity for $label", async ({ body }) => {
@@ -297,6 +322,7 @@ describe("shared-admin order payments API", () => {
       updatedAt: new Date("2020-01-01T00:00:00.000Z"),
     });
 
+    const before = await SharedAdminOrder.collection.findOne({ _id: legacyId });
     const read = await request(app)
       .get(`/api/admin/orgs/${account._id}/orders/${legacyId}`)
       .set("Authorization", `Bearer ${token}`);
@@ -307,6 +333,74 @@ describe("shared-admin order payments API", () => {
     const stored = await SharedAdminOrder.collection.findOne({ _id: legacyId });
     expect(stored.legacyPaidBaselineCents).toBeFalsy();
     expect(stored.paymentsLedgerVersion).toBeFalsy();
+    expect(stored.paidTotalCents).toBe(before.paidTotalCents);
+    expect(stored.paymentStatus).toBe(before.paymentStatus);
+  });
+
+  it("migrates pre-deploy open orders then allows completion without implicit paid", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const legacyOpenId = new mongoose.Types.ObjectId();
+    await SharedAdminOrder.collection.insertOne({
+      _id: legacyOpenId,
+      org: account._id,
+      orderNumber: `PRE-${nonce()}`,
+      status: "open",
+      currency: "USD",
+      lineItems: [{ name: "Item", quantity: 1, unitPriceCents: 8000, lineTotalCents: 8000 }],
+      subtotalCents: 8000,
+      taxCents: 0,
+      totalCents: 8000,
+      paymentStatus: "notPaid",
+      paidTotalCents: 0,
+      refundedTotalCents: 0,
+      refundableAmountCents: 0,
+      createdAt: new Date("2019-06-01T00:00:00.000Z"),
+      updatedAt: new Date("2019-06-01T00:00:00.000Z"),
+    });
+
+    const first = await migrateOrderPaymentsLedger();
+    expect(first.migrated).toBe(1);
+    const second = await migrateOrderPaymentsLedger();
+    expect(second.migrated).toBe(0);
+
+    const migrated = await SharedAdminOrder.collection.findOne({ _id: legacyOpenId });
+    expect(migrated.paymentsLedgerVersion).toBe(1);
+    expect(migrated.legacyPaidBaselineCents).toBeFalsy();
+
+    const complete = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders/${legacyOpenId}/complete`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `complete-pre-${nonce()}`);
+    expect(complete.status).toBe(200);
+    expect(complete.body.paymentStatus).toBe("notPaid");
+    expect(complete.body.paidTotal).toBe(0);
+  });
+
+  it("migration idempotency stamps legacy completed baseline once", async () => {
+    const { account } = await seedOrgWithRole("account_admin");
+    const legacyId = new mongoose.Types.ObjectId();
+    await SharedAdminOrder.collection.insertOne({
+      _id: legacyId,
+      org: account._id,
+      orderNumber: `MIG-${nonce()}`,
+      status: "completed",
+      currency: "USD",
+      lineItems: [{ name: "Svc", quantity: 1, unitPriceCents: 3000, lineTotalCents: 3000 }],
+      subtotalCents: 3000,
+      taxCents: 0,
+      totalCents: 3000,
+      paymentStatus: "paid",
+      paidTotalCents: 0,
+      refundedTotalCents: 0,
+      refundableAmountCents: 0,
+    });
+
+    await migrateOrderPaymentsLedger();
+    await migrateOrderPaymentsLedger();
+    const stored = await SharedAdminOrder.collection.findOne({ _id: legacyId });
+    expect(stored.paymentsLedgerVersion).toBe(1);
+    expect(stored.legacyPaidBaselineCents).toBe(3000);
+    expect(stored.paidTotalCents).toBe(3000);
   });
 
   it("forbids void without orders:delete", async () => {
