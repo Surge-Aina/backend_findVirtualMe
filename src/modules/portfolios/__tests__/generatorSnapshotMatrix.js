@@ -1,10 +1,11 @@
 const crypto = require("crypto");
 
-/** Prompts exercised in offering + main parity fixture suites (reviewer matrix). */
+/** Full 44-prompt reviewer matrix (parity: 44 × 3 contexts × 5 goals). */
 const SNAPSHOT_PROMPTS = [
   "Bakery with sourdough bread, custom birthday cakes and event catering, open Tue–Sun 9am – 7pm, Pune",
   "sourdough bread, custom birthday cakes and event catering, Tue–Sun 9am – 7pm, Pune",
   "Landscaping company for lawn care, garden maintenance, and seasonal cleanups.",
+  "Website for a landscaping company called Green Path offering lawn care, garden maintenance and seasonal cleanups",
   "Website for my downtown hair salon — cuts, color, and styling.",
   "Website for a local hair salon offering haircuts, color and nails.",
   "Restaurant website with dine-in, takeout, and weekend brunch.",
@@ -12,7 +13,10 @@ const SNAPSHOT_PROMPTS = [
   "Local dog grooming studio serving our neighborhood.",
   "Local business website",
   "Plumber for emergency repairs, drain cleaning and water heater service, Mon-Fri 8am-6pm, Austin",
+  "Website for a plumbing company called Pipe Pros offering emergency repairs, drain cleaning and water heater service, Mon-Fri 8am-6pm, Austin",
+  "Pipe Pros plumber for burst pipes, drain clearing and water heater installs, Mon-Sat 7am–8pm, Phoenix",
   "Yoga studio offering hatha, vinyasa and prenatal classes, Mon-Sat 7am – 9pm, Denver",
+  "Yoga studio website offering hot yoga, restorative yoga and breathwork classes, Mon-Sun 6am–9pm, Austin",
   "Local photography studio offering portraits, event coverage and family sessions.",
   "Family dentist offering cleanings, cosmetic dentistry and emergency visits.",
   "Bakery website with sourdough, custom birthday cakes, and catering for events.",
@@ -31,6 +35,7 @@ const SNAPSHOT_PROMPTS = [
   "Website for a bakery called Crumb & Co for weddings and birthdays",
   "Website for a dentist named Dr. Smith with teeth whitening",
   "Local plumber for burst pipes, drain clearing and water heater installs, Mon-Sat 7am–8pm, Phoenix",
+  "Create a website for my handyman and local repair business",
   "Electrician for panel upgrades, rewiring and EV charger installation, licensed and insured",
   "Yoga studio with beginner flow, power yoga and meditation, Mon-Fri 6am-9pm, Portland",
   "Nail salon offering manicures, pedicures, gel nails and nail art",

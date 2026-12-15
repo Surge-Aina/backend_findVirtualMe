@@ -37,6 +37,16 @@
       "serviceTitles[1]",
       "serviceTitles[2]"
     ],
+    "75968d587513:profile_business": [
+      "serviceTitles[0]",
+      "serviceTitles[1]",
+      "serviceTitles[2]"
+    ],
+    "75968d587513:profile_person": [
+      "serviceTitles[0]",
+      "serviceTitles[1]",
+      "serviceTitles[2]"
+    ],
     "fcd4bd138f89:profile_business": [
       "serviceTitles[0]",
       "serviceTitles[1]",
@@ -86,6 +96,18 @@
       "serviceTitles[0]",
       "serviceTitles[1]",
       "serviceTitles[2]"
+    ],
+    "c99686141fbc:profile_business": [
+      "sectionTypes[2]",
+      "sectionTypes[3]",
+      "serviceTitles[0]",
+      "serviceTitles[1]"
+    ],
+    "c99686141fbc:profile_person": [
+      "sectionTypes[2]",
+      "sectionTypes[3]",
+      "serviceTitles[0]",
+      "serviceTitles[1]"
     ],
     "4c25ba5c0faf:profile_business": [
       "serviceTitles[0]",
