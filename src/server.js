@@ -11,14 +11,14 @@ const {
   ensureAccountsCreatedFromOwnerIndex,
 } = require("./modules/account-teams/ensureAccountsCreatedFromOwnerIndex");
 const {
-  migrateOrderPaymentsLedger,
-} = require("./modules/shared-admin/orderPaymentsLedgerMigration");
+  startOrderPaymentsLedgerMigration,
+} = require("./modules/shared-admin/orderPaymentsLedgerStartup");
 
 const PORT = process.env.PORT;
 connectDB()
   .then(() => {
     void ensureAccountsCreatedFromOwnerIndex();
-    void migrateOrderPaymentsLedger();
+    startOrderPaymentsLedgerMigration();
     startOrphanImageGcCron();
     startWebhookSweeper();
     app.listen(PORT, () => {

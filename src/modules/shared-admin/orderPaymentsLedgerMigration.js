@@ -73,7 +73,10 @@ async function migrateOrderPaymentsLedger({ batchSize = DEFAULT_BATCH } = {}) {
   let lastId = null;
 
   for (;;) {
-    const query = { paymentsLedgerVersion: null };
+    const query = {
+      paymentsLedgerVersion: null,
+      $or: [{ legacyPaidBaselineCents: null }, { legacyPaidBaselineCents: { $exists: false } }],
+    };
     if (lastId) query._id = { $gt: lastId };
     const docs = await SharedAdminOrder.find(query)
       .sort({ _id: 1 })
