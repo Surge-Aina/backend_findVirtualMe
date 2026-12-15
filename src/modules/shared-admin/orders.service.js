@@ -6,12 +6,14 @@ const {
 } = require("./models/SharedAdminOrderCompleteIdempotency");
 const usersRolesService = require("./usersRoles.service");
 const { PERMISSION, permissionsForRole } = require("./permissionsCatalog");
+const SharedAdminPayment = require("./models/SharedAdminPayment");
 const {
   formatOrder,
   loadOrderPayments,
   applyPaymentFieldsToOrder,
   ensureOrderPaymentFields,
   syncOrderPaymentState,
+  completeOpenOrderInTransaction,
 } = require("./ordersPaymentFormat");
 const { recomputeOrderPaymentFields, serviceError } = require("./orderPaymentState");
 
@@ -299,13 +301,48 @@ async function updateOrderStatus(orgId, actor, orderId, body = {}) {
   if (doc.status === status) {
     return hydrateAndFormatOrder(doc);
   }
-  doc.status = status;
-  if (status === "cancelled") {
-    doc.paymentStatus = "cancelled";
+
+  await applyOrderStatusTransitionTransactional(orgId, orderId, status);
+  const refreshed = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
+  return hydrateAndFormatOrder(refreshed);
+}
+
+async function applyOrderStatusTransitionTransactional(orgId, orderId, status) {
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const order = await SharedAdminOrder.findOne({ _id: orderId, org: orgId }).session(session);
+      if (!order) {
+        const err = new Error("Not found");
+        err.status = 404;
+        throw err;
+      }
+      if (TERMINAL_STATUSES.has(order.status)) {
+        throw illegalTransition();
+      }
+      if (!canPatchTransition(order.status, status)) {
+        throw illegalTransition();
+      }
+      const payments = await SharedAdminPayment.find({ org: orgId, orderId })
+        .sort({ createdAt: 1 })
+        .session(session)
+        .lean();
+      if (status === "cancelled") {
+        const computed = recomputeOrderPaymentFields(order, payments);
+        if (computed.paidTotalCents > computed.refundedTotalCents) {
+          throw serviceError("Refund received payments before cancelling", {
+            status: 409,
+            code: "balance_not_refunded",
+          });
+        }
+        order.paymentStatus = "cancelled";
+      }
+      order.status = status;
+      await syncOrderPaymentState(order, payments, { session });
+    });
+  } finally {
+    await session.endSession();
   }
-  const payments = await loadOrderPayments(orgId, orderId);
-  await syncOrderPaymentState(doc, payments);
-  return hydrateAndFormatOrder(doc);
 }
 
 async function completeOrder(orgId, actor, orderId, idempotencyKey) {
@@ -332,15 +369,14 @@ async function completeOrder(orgId, actor, orderId, idempotencyKey) {
   if (existing.status !== "open") {
     throw illegalTransition("Order cannot be completed from its current status");
   }
-  existing.status = "completed";
-  await existing.save();
-  await syncOrderPaymentState(existing, await loadOrderPayments(orgId, orderId));
-  const body = await hydrateAndFormatOrder(existing);
+  await completeOpenOrderInTransaction(orgId, orderId);
+  const completed = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
+  const body = await hydrateAndFormatOrder(completed);
   if (key) {
-    await persistCompleteIdempotency(orgId, existing._id, key, body);
-    existing.completeIdempotencyKey = key;
-    existing.completeIdempotencyResponse = JSON.parse(JSON.stringify(body));
-    await existing.save();
+    await persistCompleteIdempotency(orgId, completed._id, key, body);
+    completed.completeIdempotencyKey = key;
+    completed.completeIdempotencyResponse = JSON.parse(JSON.stringify(body));
+    await completed.save();
   }
   return body;
 }

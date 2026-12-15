@@ -329,8 +329,19 @@ async function recordOrderPaymentAtomic({ orgId, actor, orderId, amount, method,
   let orderDoc;
   try {
     await session.withTransaction(async () => {
-      const order = await SharedAdminOrder.findOne({ _id: orderId, org: orgId }).session(session);
-      if (!order) throw serviceError("Not found", { status: 404, code: "not_found" });
+      const order = await SharedAdminOrder.findOne({
+        _id: orderId,
+        org: orgId,
+        status: { $ne: "cancelled" },
+      }).session(session);
+      if (!order) {
+        const snapshot = await SharedAdminOrder.findOne({ _id: orderId, org: orgId })
+          .session(session)
+          .lean();
+        if (!snapshot) throw serviceError("Not found", { status: 404, code: "not_found" });
+        assertRecordAllowed(snapshot);
+        throw serviceError("Order is cancelled", { status: 409, code: "order_cancelled" });
+      }
       assertRecordAllowed(order);
 
       const payments = await SharedAdminPayment.find({ org: orgId, orderId })

@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const SharedAdminPayment = require("./models/SharedAdminPayment");
 const SharedAdminOrder = require("./models/SharedAdminOrder");
 const { recomputeOrderPaymentFields, sumActivePaymentAmounts } = require("./orderPaymentState");
@@ -85,6 +86,59 @@ async function ensureOrderPaymentFields(orderDoc, { persist = true, forRead = fa
   return orderDoc;
 }
 
+async function completeOpenOrderInTransaction(orgId, orderId) {
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const order = await SharedAdminOrder.findOne({
+        _id: orderId,
+        org: orgId,
+        status: "open",
+      }).session(session);
+      if (!order) {
+        const err = new Error("Order cannot be completed from its current status");
+        err.status = 409;
+        err.code = "illegal_transition";
+        throw err;
+      }
+      const payments = await SharedAdminPayment.find({ org: orgId, orderId })
+        .sort({ createdAt: 1 })
+        .session(session)
+        .lean();
+      const computed = recomputeOrderPaymentFields(order, payments);
+      const ledger = sumActivePaymentAmounts(payments);
+      const activePaymentCount = payments.filter((row) => !row.voidedAt).length;
+      const updated = await SharedAdminOrder.updateOne(
+        { _id: orderId, org: orgId, status: "open" },
+        [
+          {
+            $set: {
+              status: "completed",
+              paymentStatus: computed.paymentStatus,
+              paidTotalCents: computed.paidTotalCents,
+              refundedTotalCents: computed.refundedTotalCents,
+              refundableAmountCents: computed.refundableAmountCents,
+              ledgerPaymentTotalCents: {
+                $max: [{ $ifNull: ["$ledgerPaymentTotalCents", 0] }, ledger],
+              },
+              activePaymentCount,
+            },
+          },
+        ],
+        { session }
+      );
+      if (!updated.matchedCount) {
+        const err = new Error("Order cannot be completed from its current status");
+        err.status = 409;
+        err.code = "illegal_transition";
+        throw err;
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
+}
+
 async function syncOrderPaymentState(orderDoc, payments, { session } = {}) {
   const computed = recomputeOrderPaymentFields(orderDoc, payments);
   const ledger = sumActivePaymentAmounts(payments);
@@ -120,4 +174,5 @@ module.exports = {
   loadOrderPayments,
   ensureOrderPaymentFields,
   syncOrderPaymentState,
+  completeOpenOrderInTransaction,
 };
