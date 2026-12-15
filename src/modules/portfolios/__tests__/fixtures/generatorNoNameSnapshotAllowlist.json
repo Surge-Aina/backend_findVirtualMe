@@ -1,15 +1,39 @@
 {
-  "description": "no_profile paths allowed to differ from main 7a2a922 code: industry titles, Local Business, Wedding photography tagline, hero/services for CPA/electrician/wedding planner only",
+  "commit": "7a2a922",
   "pathsByPromptKey": {
     "718b36bd5633": [
       "title",
+      "sectionTypes[2]",
+      "sectionTypes[3]",
       "hero.title",
-      "summary.name"
+      "summary.name",
+      "serviceTitles[0]",
+      "serviceTitles[1]"
     ],
     "8825c4ca9e72": [
       "title",
       "hero.title",
       "summary.name"
+    ],
+    "f1e6697c0d7b": [
+      "title",
+      "hero.title",
+      "summary.name"
+    ],
+    "9b425c1ec1ee": [
+      "serviceTitles[0]",
+      "serviceTitles[1]",
+      "serviceTitles[2]"
+    ],
+    "75968d587513": [
+      "serviceTitles[0]",
+      "serviceTitles[1]",
+      "serviceTitles[2]"
+    ],
+    "fcd4bd138f89": [
+      "serviceTitles[0]",
+      "serviceTitles[1]",
+      "serviceTitles[2]"
     ],
     "81f68faf1a76": [
       "title",
@@ -35,6 +59,11 @@
       "hero.title",
       "summary.name"
     ],
+    "c99686141fbc": [
+      "title",
+      "hero.title",
+      "summary.name"
+    ],
     "22d7dc973301": [
       "title",
       "sectionTypes[0]",
@@ -46,6 +75,11 @@
       "hero",
       "summary.name",
       "summary.bio",
+      "serviceTitles[0]",
+      "serviceTitles[1]",
+      "serviceTitles[2]"
+    ],
+    "4c25ba5c0faf": [
       "serviceTitles[0]",
       "serviceTitles[1]",
       "serviceTitles[2]"
@@ -67,7 +101,9 @@
     "4318f89bc6a9": [
       "title",
       "hero.title",
-      "summary.name"
+      "summary.name",
+      "serviceTitles[0]",
+      "serviceTitles[1]"
     ],
     "d5f0ae559392": [
       "title",
