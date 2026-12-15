@@ -50,24 +50,36 @@ exports.getCustomer = async (req, res) => {
   }
 };
 
+function readIdempotencyKey(req) {
+  const raw = req.get("Idempotency-Key") || req.get("idempotency-key");
+  return raw == null ? "" : String(raw).trim();
+}
+
 exports.createCustomer = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
-    const customer = await customersService.createCustomer(req.params.orgId, req.user, req.body || {});
+    const customer = await customersService.createCustomer(
+      req.params.orgId,
+      req.user,
+      req.body || {},
+      readIdempotencyKey(req)
+    );
     res.status(201).json(customer);
   } catch (err) {
-    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+    fromServiceError(res, err, { notFoundTitle: "Organization not found", req });
   }
 };
 
 exports.updateCustomer = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const ifMatch = req.get("If-Match") || req.get("if-match") || "";
     const customer = await customersService.updateCustomer(
       req.params.orgId,
       req.user,
       req.params.customerId,
-      req.body || {}
+      req.body || {},
+      ifMatch
     );
     res.json(customer);
   } catch (err) {
