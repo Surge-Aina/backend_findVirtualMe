@@ -262,6 +262,64 @@ describe("shared-admin order payments API", () => {
     }
   }
 
+  it("never leaves cancelled orders with active payments under cancel/payment race", async () => {
+    const trials = Number(process.env.PAYMENT_CANCEL_RACE_TRIALS) || 25;
+    for (let trial = 0; trial < trials; trial += 1) {
+      const { account, token } = await seedOrgWithRole("account_admin");
+      const order = await seedOpenOrder(account._id);
+      const [cancelRes, payRes] = await Promise.all([
+        request(app)
+          .patch(`/api/admin/orgs/${account._id}/orders/${order._id}`)
+          .set("Authorization", `Bearer ${token}`)
+          .send({ status: "cancelled" }),
+        request(app)
+          .post(`/api/admin/orgs/${account._id}/orders/${order._id}/payments`)
+          .set("Authorization", `Bearer ${token}`)
+          .set("Idempotency-Key", `cancel-race-${trial}-${nonce()}`)
+          .send({ amount: 3000, method: "cash" }),
+      ]);
+      expect(cancelRes.status).not.toBe(500);
+      expect(payRes.status).not.toBe(500);
+      const stored = await SharedAdminOrder.findById(order._id).lean();
+      const activePayments = await SharedAdminPayment.countDocuments({
+        orderId: order._id,
+        voidedAt: null,
+      });
+      if (stored.status === "cancelled") {
+        expect(activePayments).toBe(0);
+      }
+    }
+  });
+
+  it("keeps ledger aligned when complete races with payment", async () => {
+    const trials = Number(process.env.PAYMENT_COMPLETE_RACE_TRIALS) || 25;
+    for (let trial = 0; trial < trials; trial += 1) {
+      const { account, token } = await seedOrgWithRole("account_admin");
+      const order = await seedOpenOrder(account._id);
+      const [completeRes, payRes] = await Promise.all([
+        request(app)
+          .post(`/api/admin/orgs/${account._id}/orders/${order._id}/complete`)
+          .set("Authorization", `Bearer ${token}`)
+          .set("Idempotency-Key", `complete-race-${trial}-${nonce()}`),
+        request(app)
+          .post(`/api/admin/orgs/${account._id}/orders/${order._id}/payments`)
+          .set("Authorization", `Bearer ${token}`)
+          .set("Idempotency-Key", `pay-complete-race-${trial}-${nonce()}`)
+          .send({ amount: 3000, method: "cash" }),
+      ]);
+      expect(completeRes.status).not.toBe(500);
+      expect(payRes.status).not.toBe(500);
+      const payments = await SharedAdminPayment.find({ orderId: order._id }).lean();
+      const activeSum = payments
+        .filter((p) => !p.voidedAt)
+        .reduce((sum, p) => sum + p.amount, 0);
+      const stored = await SharedAdminOrder.findById(order._id).lean();
+      if (activeSum > 0) {
+        expect(stored.ledgerPaymentTotalCents).toBe(activeSum);
+      }
+    }
+  });
+
   it("bounds parallel different-key payments (4 workers, CI trials)", async () => {
     const trials = Number(process.env.PAYMENT_RACE_TRIALS) || 25;
     await assertParallelPaymentsBounded({ parallelCount: 4, amountEach: 3000, trials });
