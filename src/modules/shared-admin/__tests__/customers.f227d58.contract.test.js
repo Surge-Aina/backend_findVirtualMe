@@ -17,8 +17,7 @@ describe("customers OpenAPI contract vs shared-admin f227d58", () => {
     );
 
     const searchSchema = api.components.schemas.CustomerSearchRequest.properties;
-    expect(searchSchema.email["x-pii"]).toBe(true);
-    expect(searchSchema.phone["x-pii"]).toBe(true);
+    expect(searchSchema.q["x-pii"]).toBe(true);
     expect(api.components.schemas.Customer.properties.version).toBeDefined();
 
     const problemEnum = api.components.schemas.Problem.properties.code.enum;

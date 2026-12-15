@@ -87,6 +87,34 @@ exports.updateCustomer = async (req, res) => {
   }
 };
 
+exports.archiveCustomer = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const customer = await customersService.archiveCustomer(
+      req.params.orgId,
+      req.user,
+      req.params.customerId
+    );
+    res.json(customer);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Customer not found" });
+  }
+};
+
+exports.unarchiveCustomer = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const customer = await customersService.unarchiveCustomer(
+      req.params.orgId,
+      req.user,
+      req.params.customerId
+    );
+    res.json(customer);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Customer not found" });
+  }
+};
+
 exports.deleteCustomer = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);

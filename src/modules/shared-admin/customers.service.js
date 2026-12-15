@@ -13,7 +13,7 @@ const {
   completeCustomerCreateIdempotency,
   abandonCustomerCreateIdempotency,
 } = require("./customerIdempotency");
-const { linkOrdersToCustomer, customerHasOrders } = require("./customerOrderLinking");
+const { customerHasOrders } = require("./customerOrderLinking");
 const { emitCustomerIntegrationEvent } = require("./customerIntegrations");
 
 const DEFAULT_LIMIT = 25;
@@ -52,10 +52,16 @@ async function assertOrgPermission(orgId, actor, permission) {
   return org;
 }
 
+function displayName(doc) {
+  const combined = [doc.firstName, doc.lastName].map((v) => cleanString(v)).filter(Boolean).join(" ");
+  return combined || cleanString(doc.firstName);
+}
+
 function formatCustomer(doc, extra = {}) {
   return {
     id: String(doc._id),
-    firstName: doc.firstName,
+    name: displayName(doc),
+    firstName: doc.firstName || "",
     lastName: doc.lastName || "",
     email: doc.email || "",
     phone: doc.phone || "",
@@ -68,6 +74,24 @@ function formatCustomer(doc, extra = {}) {
     ...extra,
   };
 }
+
+function contactRequiredError() {
+  const err = new Error("email or phone is required");
+  err.status = 422;
+  err.code = "unprocessable_entity";
+  return err;
+}
+
+function customerArchivedError() {
+  const err = new Error("Archived customers cannot be modified");
+  err.status = 409;
+  err.code = "customer_archived";
+  return err;
+}
+
+const CANONICAL_FILTER = {
+  $or: [{ duplicateOf: null }, { duplicateOf: { $exists: false } }],
+};
 
 function duplicateCustomerError(existing, matchedField) {
   const err = new Error("A customer with the same contact already exists");
@@ -87,19 +111,33 @@ function mapMongoDuplicateKey(err, fields) {
 }
 
 function parseIdentityFields(body = {}, { partial = false } = {}) {
-  const firstName = body.firstName !== undefined ? cleanString(body.firstName) : undefined;
-  const lastName = body.lastName !== undefined ? cleanString(body.lastName).slice(0, 80) : undefined;
-  const company = body.company !== undefined ? cleanString(body.company).slice(0, 120) : undefined;
-  const notes = body.notes !== undefined ? cleanString(body.notes).slice(0, 4000) : undefined;
-  const statusRaw = body.status !== undefined ? cleanString(body.status).toLowerCase() : undefined;
-  if (statusRaw && !["active", "archived"].includes(statusRaw)) {
-    const err = new Error("status must be active or archived");
+  if (body.status !== undefined) {
+    const err = new Error("Use archive or unarchive to change customer status");
+    err.status = 400;
+    throw err;
+  }
+  if (body.firstName !== undefined || body.lastName !== undefined) {
+    const err = new Error("Use name instead of firstName or lastName");
     err.status = 400;
     throw err;
   }
 
-  let email = body.email !== undefined ? normalizeCustomerEmail(body.email) : undefined;
-  let phoneE164 = body.phone !== undefined ? normalizeCustomerPhoneE164(body.phone) : undefined;
+  const name = body.name !== undefined ? cleanString(body.name).slice(0, 160) : undefined;
+  const company = body.company !== undefined ? cleanString(body.company).slice(0, 120) : undefined;
+  const notes = body.notes !== undefined ? cleanString(body.notes).slice(0, 4000) : undefined;
+
+  let email =
+    body.email !== undefined
+      ? body.email === "" || body.email == null
+        ? ""
+        : normalizeCustomerEmail(body.email)
+      : undefined;
+  let phoneE164 =
+    body.phone !== undefined
+      ? body.phone === "" || body.phone == null
+        ? ""
+        : normalizeCustomerPhoneE164(body.phone)
+      : undefined;
   let phoneDisplay =
     body.phone !== undefined ? cleanString(body.phone).slice(0, 40) : undefined;
 
@@ -107,33 +145,26 @@ function parseIdentityFields(body = {}, { partial = false } = {}) {
     if (email === undefined) email = "";
     if (phoneE164 === undefined) phoneE164 = "";
     if (phoneDisplay === undefined) phoneDisplay = "";
-    if (!email && !phoneE164) {
-      const err = new Error("email or phone is required");
-      err.status = 400;
-      throw err;
-    }
-    const name = firstName !== undefined ? firstName : "";
-    if (!name) {
-      const err = new Error("firstName is required");
-      err.status = 400;
-      throw err;
-    }
+    if (!email && !phoneE164) throw contactRequiredError();
+    const trimmedName = name !== undefined ? name : "";
     return {
-      firstName: name.slice(0, 80),
-      lastName: lastName ?? "",
+      firstName: trimmedName.slice(0, 80),
+      lastName: trimmedName.length > 80 ? trimmedName.slice(80, 160) : "",
       email,
       normalizedEmail: email,
       phone: phoneDisplay,
       phoneE164,
       company: company ?? "",
       notes: notes ?? "",
-      status: statusRaw || "active",
+      status: "active",
     };
   }
 
   const out = {};
-  if (firstName !== undefined) out.firstName = firstName.slice(0, 80);
-  if (lastName !== undefined) out.lastName = lastName;
+  if (name !== undefined) {
+    out.firstName = name.slice(0, 80);
+    out.lastName = name.length > 80 ? name.slice(80, 160) : "";
+  }
   if (email !== undefined) {
     out.email = email;
     out.normalizedEmail = email;
@@ -144,7 +175,6 @@ function parseIdentityFields(body = {}, { partial = false } = {}) {
   }
   if (company !== undefined) out.company = company;
   if (notes !== undefined) out.notes = notes;
-  if (statusRaw) out.status = statusRaw;
   return out;
 }
 
@@ -182,19 +212,32 @@ async function listCustomersPage(orgId, actor, query = {}) {
   return { items: items.map((row) => formatCustomer(row)), nextCursor };
 }
 
-async function searchCustomersPage(orgId, actor, body = {}, query = {}) {
-  await assertOrgPermission(orgId, actor, PERMISSION.CUSTOMERS_READ);
-  const emailRaw = cleanString(body.email);
-  const phoneRaw = cleanString(body.phone);
-  if ((emailRaw && phoneRaw) || (!emailRaw && !phoneRaw)) {
-    const err = new Error("Provide exactly one of email or phone");
+function buildExactSearchFilter(orgId, q) {
+  const raw = cleanString(q);
+  if (!raw) {
+    const err = new Error("q is required");
     err.status = 400;
     throw err;
   }
+  const filter = { org: orgId, ...CANONICAL_FILTER };
+  if (raw.includes("@")) {
+    filter.normalizedEmail = normalizeCustomerEmail(raw);
+    return filter;
+  }
+  try {
+    filter.phoneE164 = normalizeCustomerPhoneE164(raw);
+    return filter;
+  } catch (_err) {
+    const err = new Error("q must be an exact email or phone");
+    err.status = 400;
+    throw err;
+  }
+}
+
+async function searchCustomersPage(orgId, actor, body = {}, query = {}) {
+  await assertOrgPermission(orgId, actor, PERMISSION.CUSTOMERS_READ);
   const lim = Math.min(Math.max(Number(query.limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
-  const filter = { org: orgId };
-  if (emailRaw) filter.normalizedEmail = normalizeCustomerEmail(emailRaw);
-  else filter.phoneE164 = normalizeCustomerPhoneE164(phoneRaw);
+  const filter = buildExactSearchFilter(orgId, body.q);
   const status = cleanString(query.status).toLowerCase();
   if (status && ["active", "archived"].includes(status)) filter.status = status;
   const after = decodeCursor(query.cursor);
@@ -260,7 +303,11 @@ async function findDuplicateExisting(orgId, normalizedEmail, phoneE164) {
   if (normalizedEmail) or.push({ normalizedEmail });
   if (phoneE164) or.push({ phoneE164 });
   if (!or.length) return { existingByEmail: null, existingByPhone: null };
-  const matches = await SharedAdminCustomer.find({ org: orgId, $or: or }).lean();
+  const matches = await SharedAdminCustomer.find({
+    org: orgId,
+    $or: or,
+    ...CANONICAL_FILTER,
+  }).lean();
   const existingByEmail = normalizedEmail
     ? matches.find((row) => row.normalizedEmail === normalizedEmail)
     : null;
@@ -309,12 +356,11 @@ async function createCustomer(orgId, actor, body, idempotencyKey) {
 
   try {
     const doc = await SharedAdminCustomer.create({ org: orgId, ...fields });
-    await linkOrdersToCustomer(orgId, doc);
     await emitCustomerIntegrationEvent(orgId, "customer.created", {
       customerId: doc._id,
       status: doc.status,
       version: doc.version,
-      changedFields: [],
+      changed: [],
     });
     const formatted = formatCustomer(doc);
     await completeCustomerCreateIdempotency(orgId, key, formatted);
@@ -362,6 +408,9 @@ async function updateCustomer(orgId, actor, customerId, body, ifMatch) {
     err.status = 404;
     throw err;
   }
+  if (current.status === "archived") {
+    throw customerArchivedError();
+  }
   if (current.version !== versionNumber) {
     const err = new Error("Customer version does not match");
     err.status = 412;
@@ -374,9 +423,7 @@ async function updateCustomer(orgId, actor, customerId, body, ifMatch) {
   const nextPhone =
     fields.phoneE164 !== undefined ? fields.phoneE164 : current.phoneE164;
   if (!nextEmail && !nextPhone) {
-    const err = new Error("email or phone is required");
-    err.status = 400;
-    throw err;
+    throw contactRequiredError();
   }
 
   const { existingByEmail, existingByPhone } = await findDuplicateExisting(orgId, nextEmail, nextPhone);
@@ -387,11 +434,20 @@ async function updateCustomer(orgId, actor, customerId, body, ifMatch) {
     throw duplicateCustomerError(existingByPhone, "phone");
   }
 
-  const changedFields = Object.keys(fields).filter((key) => {
-    if (key === "normalizedEmail") return fields.normalizedEmail !== current.normalizedEmail;
-    if (key === "phoneE164") return fields.phoneE164 !== current.phoneE164;
-    return fields[key] !== current.get(key);
-  });
+  const changed = [];
+  if (fields.firstName !== undefined || fields.lastName !== undefined) {
+    if (displayName({ ...current.toObject(), ...fields }) !== displayName(current)) {
+      changed.push("name");
+    }
+  }
+  if (fields.email !== undefined && fields.email !== current.email) changed.push("email");
+  if (fields.phone !== undefined && fields.phone !== current.phone) changed.push("phone");
+  if (fields.company !== undefined && fields.company !== current.company) changed.push("company");
+  if (fields.notes !== undefined && fields.notes !== current.notes) changed.push("notes");
+
+  if (!changed.length) {
+    return formatCustomer(current);
+  }
 
   for (const [key, value] of Object.entries(fields)) {
     current.set(key, value);
@@ -407,14 +463,73 @@ async function updateCustomer(orgId, actor, customerId, body, ifMatch) {
     throw err;
   }
 
-  await linkOrdersToCustomer(orgId, current);
   await emitCustomerIntegrationEvent(orgId, "customer.updated", {
     customerId: current._id,
     status: current.status,
     version: current.version,
-    changedFields,
+    changed,
   });
   return formatCustomer(current);
+}
+
+async function archiveCustomer(orgId, actor, customerId) {
+  await assertOrgPermission(orgId, actor, PERMISSION.CUSTOMERS_UPDATE);
+  if (!mongoose.isValidObjectId(customerId)) {
+    const err = new Error("Customer not found");
+    err.status = 404;
+    throw err;
+  }
+  const doc = await SharedAdminCustomer.findOneAndUpdate(
+    { _id: customerId, org: orgId, status: "active" },
+    { $set: { status: "archived" }, $inc: { version: 1 } },
+    { new: true }
+  );
+  if (!doc) {
+    const existing = await SharedAdminCustomer.findOne({ _id: customerId, org: orgId });
+    if (!existing) {
+      const err = new Error("Customer not found");
+      err.status = 404;
+      throw err;
+    }
+    return formatCustomer(existing);
+  }
+  await emitCustomerIntegrationEvent(orgId, "customer.updated", {
+    customerId: doc._id,
+    status: doc.status,
+    version: doc.version,
+    changed: ["status"],
+  });
+  return formatCustomer(doc);
+}
+
+async function unarchiveCustomer(orgId, actor, customerId) {
+  await assertOrgPermission(orgId, actor, PERMISSION.CUSTOMERS_UPDATE);
+  if (!mongoose.isValidObjectId(customerId)) {
+    const err = new Error("Customer not found");
+    err.status = 404;
+    throw err;
+  }
+  const doc = await SharedAdminCustomer.findOneAndUpdate(
+    { _id: customerId, org: orgId, status: "archived" },
+    { $set: { status: "active" }, $inc: { version: 1 } },
+    { new: true }
+  );
+  if (!doc) {
+    const existing = await SharedAdminCustomer.findOne({ _id: customerId, org: orgId });
+    if (!existing) {
+      const err = new Error("Customer not found");
+      err.status = 404;
+      throw err;
+    }
+    return formatCustomer(existing);
+  }
+  await emitCustomerIntegrationEvent(orgId, "customer.updated", {
+    customerId: doc._id,
+    status: doc.status,
+    version: doc.version,
+    changed: ["status"],
+  });
+  return formatCustomer(doc);
 }
 
 async function deleteCustomer(orgId, actor, customerId) {
@@ -449,5 +564,7 @@ module.exports = {
   getCustomer,
   createCustomer,
   updateCustomer,
+  archiveCustomer,
+  unarchiveCustomer,
   deleteCustomer,
 };

@@ -67,8 +67,7 @@ async function seedOrg(role = "account_admin") {
 }
 
 const customerPayload = {
-  firstName: "Jane",
-  lastName: "Doe",
+  name: "Jane Doe",
   email: "jane.doe@example.test",
   phone: "+14155550100",
   company: "North Studio",
@@ -138,7 +137,7 @@ describe("shared-admin customers API", () => {
     const search = await request(app)
       .post(`/api/admin/orgs/${account._id}/customers/search`)
       .set("Authorization", `Bearer ${token}`)
-      .send({ email: "jane.doe@example.test" });
+      .send({ q: "jane.doe@example.test" });
     expect(search.status).toBe(200);
     expect(search.body.items).toHaveLength(1);
 
@@ -170,7 +169,7 @@ describe("shared-admin customers API", () => {
       .post(`/api/admin/orgs/${account._id}/customers`)
       .set("Authorization", `Bearer ${token}`)
       .set("Idempotency-Key", `idem-b-${nonce()}`)
-      .send({ ...customerPayload, firstName: "Other" });
+      .send({ ...customerPayload, name: "Other" });
 
     expect(dup.status).toBe(409);
     expect(dup.body.code).toBe("duplicate_customer");
@@ -191,7 +190,7 @@ describe("shared-admin customers API", () => {
           .set("Authorization", `Bearer ${token}`)
           .set("Idempotency-Key", `race-${nonce()}-${n}`)
           .send({
-            firstName: "Race",
+            name: "Race",
             email,
           })
       )
@@ -209,7 +208,7 @@ describe("shared-admin customers API", () => {
       .set("Authorization", `Bearer ${editorSeed.token}`)
       .set("Idempotency-Key", `idem-${nonce()}`)
       .send({
-        firstName: "Ed",
+        name: "Ed",
         email: `ed.${nonce()}@example.test`,
         phone: "+14155550300",
       });
@@ -226,7 +225,7 @@ describe("shared-admin customers API", () => {
       .set("Authorization", `Bearer ${admin.token}`)
       .set("Idempotency-Key", `idem-${nonce()}`)
       .send({
-        firstName: "Buyer",
+        name: "Buyer",
         email: `buyer.${nonce()}@example.test`,
         phone: "+14155550400",
       });
@@ -250,10 +249,19 @@ describe("shared-admin customers API", () => {
     expect(blocked.body.code).toBe("customer_has_orders");
   });
 
-  it("links orders by email on customer create when orders module is on", async () => {
+  it("links orders on order save when customers module is on", async () => {
     const { account, token } = await seedOrg();
     const email = `link.${nonce()}@example.test`;
-    await SharedAdminOrder.create({
+    const create = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ name: "Link", email, phone: "+14155550500" });
+    expect(create.status).toBe(201);
+    const storedCustomer = await SharedAdminCustomer.findById(create.body.id).lean();
+    expect(storedCustomer?.normalizedEmail).toBe(email);
+
+    const order = await SharedAdminOrder.create({
       org: account._id,
       orderNumber: `O-${nonce()}`,
       status: "open",
@@ -263,17 +271,79 @@ describe("shared-admin customers API", () => {
       taxCents: 0,
       totalCents: 500,
       customerEmail: email,
+      customerFirstName: "Snapshot",
     });
+    const linked = await SharedAdminOrder.findById(order._id).lean();
+    expect(String(linked.customerId)).toBe(create.body.id);
+    expect(linked.customerFirstName).toBe("Snapshot");
+  });
 
+  it("archives and unarchives via POST routes; archived rows are not patchable", async () => {
+    const { account, token } = await seedOrg();
     const create = await request(app)
       .post(`/api/admin/orgs/${account._id}/customers`)
       .set("Authorization", `Bearer ${token}`)
       .set("Idempotency-Key", `idem-${nonce()}`)
-      .send({ firstName: "Link", email, phone: "+14155550500" });
+      .send({ name: "Archive", email: `arch.${nonce()}@example.test`, phone: "+14155550600" });
     expect(create.status).toBe(201);
+    const id = create.body.id;
 
-    const linked = await SharedAdminOrder.findOne({ org: account._id, customerEmail: email }).lean();
-    expect(String(linked.customerId)).toBe(create.body.id);
+    const archive = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers/${id}/archive`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(archive.status).toBe(200);
+    expect(archive.body.status).toBe("archived");
+
+    const archiveAgain = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers/${id}/archive`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(archiveAgain.status).toBe(200);
+    expect(archiveAgain.body.status).toBe("archived");
+
+    const blocked = await request(app)
+      .patch(`/api/admin/orgs/${account._id}/customers/${id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("If-Match", String(archive.body.version))
+      .send({ company: "Nope" });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe("customer_archived");
+
+    const unarchive = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers/${id}/unarchive`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(unarchive.status).toBe(200);
+    expect(unarchive.body.status).toBe("active");
+  });
+
+  it("no-op PATCH does not bump version or write events", async () => {
+    const { account, token } = await seedOrg();
+    const create = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ name: "Noop", email: `noop.${nonce()}@example.test`, phone: "+14155550700" });
+    const id = create.body.id;
+    await SharedAdminCustomerEvent.deleteMany({ customerId: id });
+
+    const patch = await request(app)
+      .patch(`/api/admin/orgs/${account._id}/customers/${id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("If-Match", "1")
+      .send({ company: create.body.company });
+    expect(patch.status).toBe(200);
+    expect(patch.body.version).toBe(1);
+    expect(await SharedAdminCustomerEvent.countDocuments({ customerId: id })).toBe(0);
+  });
+
+  it("returns 422 when create omits email and phone", async () => {
+    const { account, token } = await seedOrg();
+    const res = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ name: "No contact" });
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe("unprocessable_entity");
   });
 
   it("writes integration events only when integrations flag is on", async () => {
@@ -284,7 +354,7 @@ describe("shared-admin customers API", () => {
       .set("Authorization", `Bearer ${token}`)
       .set("Idempotency-Key", `idem-${nonce()}`)
       .send({
-        firstName: "Ev",
+        name: "Ev",
         email: `ev.${nonce()}@example.test`,
         phone: "+14155550600",
       });
@@ -292,14 +362,13 @@ describe("shared-admin customers API", () => {
     const events = await SharedAdminCustomerEvent.find({ org: account._id }).lean();
     expect(events).toHaveLength(1);
     expect(events[0].eventType).toBe("customer.created");
-    expect(events[0].payload.changedFields).toEqual([]);
     expect(events[0].payload).toMatchObject({
       status: "active",
       version: 1,
-      changedFields: [],
+      changed: [],
     });
     expect(Object.keys(events[0].payload).sort()).toEqual(
-      ["changedFields", "customerEventId", "customerId", "status", "version"].sort()
+      ["changed", "customerEventId", "customerId", "status", "version"].sort()
     );
   });
 });

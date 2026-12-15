@@ -81,6 +81,20 @@ orgsRouter.patch(
   validateCustomerIdParam,
   customersCtrl.updateCustomer
 );
+orgsRouter.post(
+  "/:orgId/customers/:customerId/archive",
+  sharedAdminCustomersModuleGate,
+  validateOrgIdParam,
+  validateCustomerIdParam,
+  customersCtrl.archiveCustomer
+);
+orgsRouter.post(
+  "/:orgId/customers/:customerId/unarchive",
+  sharedAdminCustomersModuleGate,
+  validateOrgIdParam,
+  validateCustomerIdParam,
+  customersCtrl.unarchiveCustomer
+);
 orgsRouter.delete(
   "/:orgId/customers/:customerId",
   sharedAdminCustomersModuleGate,

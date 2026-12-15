@@ -39,6 +39,7 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
       "idempotency_in_progress",
       "duplicate_customer",
       "customer_has_orders",
+      "customer_archived",
     ]);
     const code = known.has(err.code) ? err.code : "conflict";
     const title =

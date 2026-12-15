@@ -2,7 +2,7 @@ const crypto = require("crypto");
 const { isSharedAdminIntegrationsModuleEnabled } = require("../../shared/config/sharedAdminIntegrations");
 const SharedAdminCustomerEvent = require("./models/SharedAdminCustomerEvent");
 
-async function emitCustomerIntegrationEvent(orgId, eventType, { customerId, status, version, changedFields }) {
+async function emitCustomerIntegrationEvent(orgId, eventType, { customerId, status, version, changed }) {
   if (!isSharedAdminIntegrationsModuleEnabled()) return;
   await SharedAdminCustomerEvent.create({
     org: orgId,
@@ -13,7 +13,7 @@ async function emitCustomerIntegrationEvent(orgId, eventType, { customerId, stat
       customerId: String(customerId),
       status,
       version,
-      changedFields: changedFields || [],
+      changed: changed || [],
     },
   });
 }

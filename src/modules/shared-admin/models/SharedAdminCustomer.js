@@ -3,7 +3,12 @@ const mongoose = require("mongoose");
 const sharedAdminCustomerSchema = new mongoose.Schema(
   {
     org: { type: mongoose.Schema.Types.ObjectId, ref: "Account", required: true, index: true },
-    firstName: { type: String, required: true, trim: true, maxlength: 80 },
+    firstName: { type: String, trim: true, default: "", maxlength: 80 },
+    duplicateOf: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "SharedAdminCustomer",
+      default: null,
+    },
     lastName: { type: String, trim: true, default: "", maxlength: 80 },
     email: { type: String, trim: true, lowercase: true, default: "", maxlength: 320 },
     normalizedEmail: { type: String, trim: true, lowercase: true, default: "", maxlength: 320 },
@@ -22,14 +27,20 @@ sharedAdminCustomerSchema.index(
   { org: 1, normalizedEmail: 1 },
   {
     unique: true,
-    partialFilterExpression: { normalizedEmail: { $type: "string", $gt: "" } },
+    partialFilterExpression: {
+      normalizedEmail: { $gt: "" },
+      duplicateOf: null,
+    },
   }
 );
 sharedAdminCustomerSchema.index(
   { org: 1, phoneE164: 1 },
   {
     unique: true,
-    partialFilterExpression: { phoneE164: { $type: "string", $gt: "" } },
+    partialFilterExpression: {
+      phoneE164: { $gt: "" },
+      duplicateOf: null,
+    },
   }
 );
 

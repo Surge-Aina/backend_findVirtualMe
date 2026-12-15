@@ -19,7 +19,7 @@ const sharedAdminCustomerEventSchema = new mongoose.Schema(
       customerId: { type: String, required: true },
       status: { type: String, required: true },
       version: { type: Number, required: true },
-      changedFields: { type: [String], default: [] },
+      changed: { type: [String], default: [] },
     },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
