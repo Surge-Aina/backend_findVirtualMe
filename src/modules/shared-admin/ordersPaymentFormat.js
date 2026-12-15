@@ -30,7 +30,6 @@ function applyPaymentFieldsToOrder(orderDoc, computed) {
   orderDoc.paidTotalCents = computed.paidTotalCents;
   orderDoc.refundedTotalCents = computed.refundedTotalCents;
   orderDoc.refundableAmountCents = computed.refundableAmountCents;
-  orderDoc.legacyPaidBaselineCents = computed.legacyPaidBaselineCents;
 }
 
 function formatOrder(doc) {

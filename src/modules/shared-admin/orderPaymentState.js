@@ -41,11 +41,18 @@ function sumActivePaymentAmounts(payments = []) {
   }, 0);
 }
 
+function orderHasPaymentsLedger(orderDoc) {
+  return orderDoc.paymentsLedgerVersion != null && orderDoc.paymentsLedgerVersion >= 1;
+}
+
+/** Effective baseline for totals; pre-ledger completed orders only — never persisted implicitly. */
 function resolveLegacyPaidBaselineCents(orderDoc) {
   if (orderDoc.legacyPaidBaselineCents != null) {
     return Math.max(0, orderDoc.legacyPaidBaselineCents);
   }
-  if (orderDoc.status === "completed") return orderDoc.totalCents;
+  if (!orderHasPaymentsLedger(orderDoc) && orderDoc.status === "completed") {
+    return orderDoc.totalCents;
+  }
   return 0;
 }
 
@@ -97,7 +104,6 @@ function recomputeOrderPaymentFields(orderDoc, payments = []) {
     paidTotalCents: paidTotal,
     refundedTotalCents: refundedTotal,
     refundableAmountCents: refundableAmount,
-    legacyPaidBaselineCents: resolveLegacyPaidBaselineCents(orderDoc),
     balanceDueCents: Math.max(0, total - paidTotal),
   };
 }
@@ -109,6 +115,7 @@ module.exports = {
   REFUNDABLE_PAYMENT_STATUSES,
   serviceError,
   sumActivePaymentAmounts,
+  orderHasPaymentsLedger,
   resolveLegacyPaidBaselineCents,
   computePaidTotalCents,
   recomputeOrderPaymentFields,

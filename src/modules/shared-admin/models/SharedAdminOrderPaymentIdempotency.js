@@ -10,7 +10,12 @@ const sharedAdminOrderPaymentIdempotencySchema = new mongoose.Schema(
     idempotencyKey: { type: String, required: true, trim: true, maxlength: 128 },
     scopeKey: { type: String, required: true, maxlength: 256 },
     requestHash: { type: String, required: true, maxlength: 128 },
-    responseBody: { type: mongoose.Schema.Types.Mixed, required: true },
+    status: {
+      type: String,
+      enum: ["pending", "completed"],
+      default: "completed",
+    },
+    responseBody: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   { timestamps: true }
 );

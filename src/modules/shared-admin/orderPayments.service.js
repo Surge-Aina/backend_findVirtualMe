@@ -33,6 +33,47 @@ function idempotencyKeyReused(detail = "Idempotency-Key was already used for a d
   return serviceError(detail, { status: 422, code: "idempotency_key_reused" });
 }
 
+function validationError(detail) {
+  return serviceError(detail, { status: 422, code: "unprocessable_entity" });
+}
+
+function idempotencyInProgress(detail = "A request with this Idempotency-Key is still in progress") {
+  return serviceError(detail, { status: 409, code: "idempotency_in_progress" });
+}
+
+function idempotencyRecordCompleted(record) {
+  if (!record) return false;
+  if (record.status === "completed") return true;
+  return record.responseBody != null && record.status !== "pending";
+}
+
+function parsePaymentCreateBody(body = {}) {
+  if (body.currency != null) {
+    throw validationError("currency must not be sent on payment create");
+  }
+  if (body.amount === undefined || body.amount === null) {
+    throw validationError("amount is required");
+  }
+  if (typeof body.amount !== "number" || !Number.isInteger(body.amount) || body.amount <= 0) {
+    throw validationError("amount must be a positive integer in minor units");
+  }
+  if (body.method === undefined || body.method === null || body.method === "") {
+    throw validationError("method is required");
+  }
+  if (typeof body.method !== "string") {
+    throw validationError("method must be a supported payment method");
+  }
+  const method = cleanString(body.method);
+  if (!PAYMENT_METHODS.includes(method)) {
+    throw validationError("method must be a supported payment method");
+  }
+  const note = body.note == null ? "" : cleanString(body.note);
+  if (note.length > 500) {
+    throw validationError("note must be at most 500 characters");
+  }
+  return { amount: body.amount, method, note };
+}
+
 function hashRequest(parts) {
   return crypto.createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
@@ -56,7 +97,7 @@ async function findIdempotencyRecord(orgId, operation, idempotencyKey) {
   }).lean();
 }
 
-async function persistIdempotency(orgId, operation, idempotencyKey, scopeKey, requestHash, responseBody) {
+async function reservePaymentIdempotency({ orgId, operation, idempotencyKey, scopeKey, requestHash }) {
   try {
     await SharedAdminOrderPaymentIdempotency.create({
       org: orgId,
@@ -64,14 +105,51 @@ async function persistIdempotency(orgId, operation, idempotencyKey, scopeKey, re
       idempotencyKey,
       scopeKey,
       requestHash,
-      responseBody: JSON.parse(JSON.stringify(responseBody)),
+      status: "pending",
+      responseBody: null,
     });
+    return { reserved: true };
   } catch (err) {
-    if (err.code === 11000) {
+    if (err.code !== 11000) throw err;
+    const existing = await findIdempotencyRecord(orgId, operation, idempotencyKey);
+    if (!existing) throw err;
+    if (existing.scopeKey !== scopeKey || existing.requestHash !== requestHash) {
       throw idempotencyKeyReused();
     }
-    throw err;
+    if (idempotencyRecordCompleted(existing)) {
+      return {
+        reserved: false,
+        replay: JSON.parse(JSON.stringify(existing.responseBody)),
+      };
+    }
+    throw idempotencyInProgress();
   }
+}
+
+async function completePaymentIdempotency(orgId, operation, idempotencyKey, responseBody) {
+  const snapshot = JSON.parse(JSON.stringify(responseBody));
+  const updated = await SharedAdminOrderPaymentIdempotency.findOneAndUpdate(
+    { org: orgId, operation, idempotencyKey, status: "pending" },
+    { status: "completed", responseBody: snapshot },
+    { new: true }
+  );
+  if (!updated) {
+    const existing = await findIdempotencyRecord(orgId, operation, idempotencyKey);
+    if (existing && idempotencyRecordCompleted(existing)) {
+      return JSON.parse(JSON.stringify(existing.responseBody));
+    }
+    throw new Error("Idempotency record missing after payment create");
+  }
+  return snapshot;
+}
+
+async function abandonPaymentIdempotency(orgId, operation, idempotencyKey) {
+  await SharedAdminOrderPaymentIdempotency.deleteOne({
+    org: orgId,
+    operation,
+    idempotencyKey,
+    status: "pending",
+  });
 }
 
 async function checkIdempotency({
@@ -88,7 +166,29 @@ async function checkIdempotency({
   if (existing.scopeKey !== scopeKey || existing.requestHash !== requestHash) {
     throw idempotencyKeyReused();
   }
+  if (!idempotencyRecordCompleted(existing)) {
+    throw idempotencyInProgress();
+  }
   return JSON.parse(JSON.stringify(existing.responseBody));
+}
+
+async function persistIdempotency(orgId, operation, idempotencyKey, scopeKey, requestHash, responseBody) {
+  try {
+    await SharedAdminOrderPaymentIdempotency.create({
+      org: orgId,
+      operation,
+      idempotencyKey,
+      scopeKey,
+      requestHash,
+      status: "completed",
+      responseBody: JSON.parse(JSON.stringify(responseBody)),
+    });
+  } catch (err) {
+    if (err.code === 11000) {
+      throw idempotencyKeyReused();
+    }
+    throw err;
+  }
 }
 
 function formatOrderTotals(doc) {
@@ -164,67 +264,58 @@ async function createOrderPayment(orgId, actor, orderId, body = {}, idempotencyK
       code: "idempotency_key_required",
     });
   }
-  if (body.currency != null) {
-    throw serviceError("currency must not be sent on payment create", {
-      status: 422,
-      code: "unprocessable_entity",
-    });
-  }
-  const amount = Number(body.amount);
-  if (!Number.isInteger(amount) || amount <= 0) {
-    throw serviceError("amount must be a positive integer in minor units", { status: 400 });
-  }
-  const method = cleanString(body.method);
-  if (!PAYMENT_METHODS.includes(method)) {
-    throw serviceError("method must be a supported payment method", { status: 400 });
-  }
-  const note = cleanString(body.note);
-  if (note.length > 500) {
-    throw serviceError("note must be at most 500 characters", { status: 400 });
-  }
+  const { amount, method, note } = parsePaymentCreateBody(body);
 
   const requestBody = { amount, method, ...(note ? { note } : {}) };
   const scopeKey = String(orderId);
   const requestHash = hashRequest([scopeKey, requestBody]);
-  const replay = await checkIdempotency({
+  const idem = await reservePaymentIdempotency({
     orgId,
     operation: RECORD_OPERATION,
     idempotencyKey: key,
     scopeKey,
     requestHash,
   });
-  if (replay) return replay;
+  if (!idem.reserved) return idem.replay;
 
-  const order = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
-  if (!order) throw serviceError("Not found", { status: 404, code: "not_found" });
-  assertRecordAllowed(order);
+  let reserved = true;
+  try {
+    const order = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
+    if (!order) throw serviceError("Not found", { status: 404, code: "not_found" });
+    assertRecordAllowed(order);
 
-  const payments = await loadOrderPayments(orgId, orderId);
-  const beforePaid = recomputeOrderPaymentFields(order, payments).paidTotalCents;
-  const balanceDue = Math.max(0, order.totalCents - beforePaid);
-  if (amount > balanceDue) {
-    throw serviceError("Payment exceeds remaining balance", {
-      status: 409,
-      code: "payment_exceeds_balance",
-      balanceDue,
+    const payments = await loadOrderPayments(orgId, orderId);
+    const beforePaid = recomputeOrderPaymentFields(order, payments).paidTotalCents;
+    const balanceDue = Math.max(0, order.totalCents - beforePaid);
+    if (amount > balanceDue) {
+      throw serviceError("Payment exceeds remaining balance", {
+        status: 409,
+        code: "payment_exceeds_balance",
+        balanceDue,
+      });
+    }
+
+    const payment = await SharedAdminPayment.create({
+      org: orgId,
+      orderId,
+      amount,
+      method,
+      note,
+      recordedBy: actor._id,
     });
+    payments.push(payment.toObject());
+    await syncOrderPaymentState(order, payments);
+    await persistPaymentEvent(orgId, order, payment, "order.payment_recorded");
+
+    const response = formatPayment(payment);
+    reserved = false;
+    return await completePaymentIdempotency(orgId, RECORD_OPERATION, key, response);
+  } catch (err) {
+    if (reserved) {
+      await abandonPaymentIdempotency(orgId, RECORD_OPERATION, key).catch(() => {});
+    }
+    throw err;
   }
-
-  const payment = await SharedAdminPayment.create({
-    org: orgId,
-    orderId,
-    amount,
-    method,
-    note,
-    recordedBy: actor._id,
-  });
-  payments.push(payment.toObject());
-  await syncOrderPaymentState(order, payments);
-  await persistPaymentEvent(orgId, order, payment, "order.payment_recorded");
-
-  const response = formatPayment(payment);
-  await persistIdempotency(orgId, RECORD_OPERATION, key, scopeKey, requestHash, response);
-  return response;
 }
 
 async function voidOrderPayment(orgId, actor, orderId, paymentId, idempotencyKey) {

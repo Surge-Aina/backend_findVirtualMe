@@ -36,6 +36,7 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
       "payment_exceeds_balance",
       "void_exceeds_refundable",
       "balance_not_refunded",
+      "idempotency_in_progress",
     ]);
     const code = known.has(err.code) ? err.code : "conflict";
     const title =

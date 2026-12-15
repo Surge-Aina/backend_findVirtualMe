@@ -196,6 +196,119 @@ describe("shared-admin order payments API", () => {
     expect(cancel.body.code).toBe("balance_not_refunded");
   });
 
+  it("records exactly one payment under concurrent duplicate Idempotency-Key", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const order = await seedOpenOrder(account._id);
+    const key = `concurrent-${nonce()}`;
+    const body = { amount: 1000, method: "cash" };
+    const post = () =>
+      request(app)
+        .post(`/api/admin/orgs/${account._id}/orders/${order._id}/payments`)
+        .set("Authorization", `Bearer ${token}`)
+        .set("Idempotency-Key", key)
+        .send(body);
+
+    const results = await Promise.all([post(), post(), post(), post()]);
+    const successes = results.filter((res) => res.status === 201);
+    const inProgress = results.filter((res) => res.status === 409 && res.body.code === "idempotency_in_progress");
+    expect(successes).toHaveLength(1);
+    expect(inProgress.length + successes.length).toBe(4);
+    expect(await SharedAdminPayment.countDocuments({ orderId: order._id })).toBe(1);
+    expect(await SharedAdminOrderEvent.countDocuments({ orderId: order._id })).toBe(1);
+
+    const stored = await SharedAdminOrder.findById(order._id).lean();
+    expect(stored.paidTotalCents).toBe(1000);
+
+    const retries = await Promise.all([post(), post()]);
+    expect(retries.every((res) => res.status === 201)).toBe(true);
+    expect(retries[0].body).toEqual(successes[0].body);
+    expect(await SharedAdminPayment.countDocuments({ orderId: order._id })).toBe(1);
+  });
+
+  const invalidPaymentBodies = [
+    { label: "amount zero", body: { amount: 0, method: "cash" } },
+    { label: "amount negative", body: { amount: -1, method: "cash" } },
+    { label: "amount fractional", body: { amount: 1.5, method: "cash" } },
+    { label: "amount missing", body: { method: "cash" } },
+    { label: "amount string", body: { amount: "100", method: "cash" } },
+    { label: "amount boolean", body: { amount: true, method: "cash" } },
+    { label: "method missing", body: { amount: 100 } },
+    { label: "method invalid", body: { amount: 100, method: "crypto" } },
+    {
+      label: "note too long",
+      body: { amount: 100, method: "cash", note: "x".repeat(501) },
+    },
+  ];
+
+  it.each(invalidPaymentBodies)("returns 422 unprocessable_entity for $label", async ({ body }) => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const order = await seedOpenOrder(account._id);
+    const res = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders/${order._id}/payments`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `val-${nonce()}`)
+      .send(body);
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe("unprocessable_entity");
+    expect(await SharedAdminPayment.countDocuments({ orderId: order._id })).toBe(0);
+  });
+
+  it("keeps newly completed orders unpaid until a payment is recorded", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const order = await seedOpenOrder(account._id);
+    const complete = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders/${order._id}/complete`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `complete-${nonce()}`);
+    expect(complete.status).toBe(200);
+    expect(complete.body.status).toBe("completed");
+    expect(complete.body.paymentStatus).toBe("notPaid");
+    expect(complete.body.paidTotal).toBe(0);
+    expect(complete.body.totals.totalCents - complete.body.paidTotal).toBe(10000);
+
+    const pay = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders/${order._id}/payments`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `pay-after-complete-${nonce()}`)
+      .send({ amount: 2500, method: "cash" });
+    expect(pay.status).toBe(201);
+    expect(pay.body.amount).toBe(2500);
+  });
+
+  it("reads legacy pre-ledger completed orders as paid without mutating stored baseline", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const legacyId = new mongoose.Types.ObjectId();
+    const orderNumber = `LEG-${nonce()}`;
+    await SharedAdminOrder.collection.insertOne({
+      _id: legacyId,
+      org: account._id,
+      orderNumber,
+      status: "completed",
+      currency: "USD",
+      lineItems: [{ name: "Service", quantity: 1, unitPriceCents: 5000, lineTotalCents: 5000 }],
+      subtotalCents: 5000,
+      taxCents: 0,
+      totalCents: 5000,
+      paymentStatus: "paid",
+      paidTotalCents: 0,
+      refundedTotalCents: 0,
+      refundableAmountCents: 0,
+      createdAt: new Date("2020-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2020-01-01T00:00:00.000Z"),
+    });
+
+    const read = await request(app)
+      .get(`/api/admin/orgs/${account._id}/orders/${legacyId}`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(read.status).toBe(200);
+    expect(read.body.paidTotal).toBe(5000);
+    expect(read.body.paymentStatus).toBe("paid");
+
+    const stored = await SharedAdminOrder.collection.findOne({ _id: legacyId });
+    expect(stored.legacyPaidBaselineCents).toBeFalsy();
+    expect(stored.paymentsLedgerVersion).toBeFalsy();
+  });
+
   it("forbids void without orders:delete", async () => {
     const { account, token } = await seedOrgWithRole("editor");
     const order = await seedOpenOrder(account._id);

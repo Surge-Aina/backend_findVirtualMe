@@ -38,6 +38,8 @@ const sharedAdminOrderSchema = new mongoose.Schema(
     refundedTotalCents: { type: Number, default: 0, min: 0 },
     refundableAmountCents: { type: Number, default: 0, min: 0 },
     legacyPaidBaselineCents: { type: Number, default: null, min: 0 },
+    /** Present on orders created with the payments ledger; omitted on pre-ledger completed orders. */
+    paymentsLedgerVersion: { type: Number, min: 1 },
     currency: { type: String, default: "USD", maxlength: 3 },
     lineItems: { type: [lineItemSchema], default: [] },
     subtotalCents: { type: Number, required: true, min: 0 },
@@ -83,6 +85,12 @@ function tokenizeCustomerSearch(doc) {
   }
   doc.searchTokens = [...new Set(text.split(/\s+/).filter((t) => t.length >= 2))];
 }
+
+sharedAdminOrderSchema.pre("validate", function assignPaymentsLedgerVersion() {
+  if (this.isNew && this.paymentsLedgerVersion == null) {
+    this.paymentsLedgerVersion = 1;
+  }
+});
 
 sharedAdminOrderSchema.pre("save", function assignSearchTokens() {
   tokenizeCustomerSearch(this);
