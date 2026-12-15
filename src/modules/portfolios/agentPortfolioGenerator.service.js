@@ -1497,6 +1497,7 @@ function buildServicesSectionFromPipelineOfferings(
     isLocalBusinessPrompt(prompt) || cleanString(userContext.goal) === "grow-business";
   return sanitizeAnonymousUpliftServicesSection({
     type: "services",
+    visible: true,
     data: {
       sectionTitle: sectionTitle ?? (localBusiness ? "Services" : "What I Offer"),
       sectionIntro: "",
