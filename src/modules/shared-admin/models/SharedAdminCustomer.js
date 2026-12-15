@@ -14,6 +14,7 @@ const sharedAdminCustomerSchema = new mongoose.Schema(
     normalizedEmail: { type: String, trim: true, lowercase: true, default: "", maxlength: 320 },
     phone: { type: String, trim: true, default: "", maxlength: 40 },
     phoneE164: { type: String, trim: true, default: "", maxlength: 20 },
+    identityNormalizedVersion: { type: Number, default: null },
     version: { type: Number, default: 1, min: 1 },
     company: { type: String, trim: true, default: "", maxlength: 120 },
     notes: { type: String, trim: true, default: "", maxlength: 4000 },
@@ -23,25 +24,6 @@ const sharedAdminCustomerSchema = new mongoose.Schema(
 );
 
 sharedAdminCustomerSchema.index({ org: 1, createdAt: -1, _id: -1 });
-sharedAdminCustomerSchema.index(
-  { org: 1, normalizedEmail: 1 },
-  {
-    unique: true,
-    partialFilterExpression: {
-      normalizedEmail: { $gt: "" },
-      duplicateOf: null,
-    },
-  }
-);
-sharedAdminCustomerSchema.index(
-  { org: 1, phoneE164: 1 },
-  {
-    unique: true,
-    partialFilterExpression: {
-      phoneE164: { $gt: "" },
-      duplicateOf: null,
-    },
-  }
-);
+sharedAdminCustomerSchema.index({ identityNormalizedVersion: 1, _id: 1 });
 
 module.exports = mongoose.model("SharedAdminCustomer", sharedAdminCustomerSchema);

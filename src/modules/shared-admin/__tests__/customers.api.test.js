@@ -9,6 +9,7 @@ const SharedAdminCustomer = require("../models/SharedAdminCustomer");
 const SharedAdminCustomerEvent = require("../models/SharedAdminCustomerEvent");
 const SharedAdminOrder = require("../models/SharedAdminOrder");
 const sharedAdminRoutes = require("../sharedAdmin.routes");
+const { ensureCustomerIdentityIndexes } = require("../customerIdentityNormalization");
 
 jest.mock("../../../shared/middleware/auth", () => {
   const jsonwebtoken = require("jsonwebtoken");
@@ -76,6 +77,17 @@ const customerPayload = {
 
 describe("shared-admin customers API", () => {
   const saved = {};
+
+  beforeAll(async () => {
+    await ensureCustomerIdentityIndexes();
+    const indexes = await SharedAdminCustomer.collection.indexes();
+    const hasEmailUnique = indexes.some(
+      (idx) => idx.name === "org_1_normalizedEmail_1" && idx.unique
+    );
+    if (!hasEmailUnique) {
+      throw new Error("customer unique email index was not created");
+    }
+  });
 
   beforeEach(() => {
     saved.teams = process.env.ACCOUNT_TEAMS_ENABLED;
@@ -178,6 +190,66 @@ describe("shared-admin customers API", () => {
     const bodyText = JSON.stringify(dup.body);
     expect(bodyText).not.toContain("jane.doe@example.test");
     expect(bodyText).not.toContain("@example.test");
+  });
+
+  it("returns 409 when create matches a legacy customer email", async () => {
+    const { account, token } = await seedOrg();
+    const email = `legacy.${nonce()}@example.test`;
+    await SharedAdminCustomer.collection.insertOne({
+      org: account._id,
+      firstName: "Legacy",
+      email,
+      normalizedEmail: "",
+      phone: "",
+      phoneE164: "",
+      status: "active",
+      version: 1,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const dup = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-legacy-${nonce()}`)
+      .send({ name: "New", email, phone: "+14155550888" });
+    expect(dup.status).toBe(409);
+    expect(dup.body.code).toBe("duplicate_customer");
+  });
+
+  it("parallel duplicate create keeps one row per email", async () => {
+    const trials = Math.min(Math.max(parseInt(process.env.CUSTOMER_RACE_TRIALS || "20", 10) || 20, 1), 50);
+    const { account, token } = await seedOrg();
+    for (let t = 0; t < trials; t += 1) {
+      const email = `parc.${nonce()}.${t}@example.test`;
+      const attempts = await Promise.all(
+        [1, 2, 3, 4].map((n) =>
+          request(app)
+            .post(`/api/admin/orgs/${account._id}/customers`)
+            .set("Authorization", `Bearer ${token}`)
+            .set("Idempotency-Key", `parc-${nonce()}-${n}`)
+            .send({ name: `P${n}`, email })
+        )
+      );
+      const created = attempts.filter((res) => res.status === 201);
+      const dup = attempts.filter((res) => res.status === 409 && res.body.code === "duplicate_customer");
+      expect(created.length + dup.length).toBe(4);
+      expect(created).toHaveLength(1);
+      const rows = await SharedAdminCustomer.countDocuments({
+        org: account._id,
+        normalizedEmail: email,
+      });
+      expect(rows).toBe(1);
+    }
+  });
+
+  it("returns 422 when search q is not email or phone", async () => {
+    const { account, token } = await seedOrg();
+    const res = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers/search`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ q: "Acme Corp" });
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe("unprocessable_entity");
   });
 
   it("race on duplicate email yields one 201 and one 409", async () => {

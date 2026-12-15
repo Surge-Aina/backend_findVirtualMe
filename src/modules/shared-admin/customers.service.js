@@ -15,6 +15,7 @@ const {
 } = require("./customerIdempotency");
 const { customerHasOrders } = require("./customerOrderLinking");
 const { emitCustomerIntegrationEvent } = require("./customerIntegrations");
+const { IDENTITY_NORMALIZED_VERSION } = require("./customerIdentityNormalization");
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -97,6 +98,7 @@ function duplicateCustomerError(existing, matchedField) {
   const err = new Error("A customer with the same contact already exists");
   err.status = 409;
   err.code = "duplicate_customer";
+  err.isDuplicateCustomer = true;
   err.existingCustomerId = String(existing._id);
   err.matchedField = matchedField;
   return err;
@@ -229,7 +231,8 @@ function buildExactSearchFilter(orgId, q) {
     return filter;
   } catch (_err) {
     const err = new Error("q must be an exact email or phone");
-    err.status = 400;
+    err.status = 422;
+    err.code = "unprocessable_entity";
     throw err;
   }
 }
@@ -300,8 +303,14 @@ async function getCustomer(orgId, actor, customerId) {
 
 async function findDuplicateExisting(orgId, normalizedEmail, phoneE164) {
   const or = [];
-  if (normalizedEmail) or.push({ normalizedEmail });
-  if (phoneE164) or.push({ phoneE164 });
+  if (normalizedEmail) {
+    or.push({ normalizedEmail });
+    or.push({ email: normalizedEmail });
+  }
+  if (phoneE164) {
+    or.push({ phoneE164 });
+    or.push({ phone: phoneE164 });
+  }
   if (!or.length) return { existingByEmail: null, existingByPhone: null };
   const matches = await SharedAdminCustomer.find({
     org: orgId,
@@ -309,10 +318,16 @@ async function findDuplicateExisting(orgId, normalizedEmail, phoneE164) {
     ...CANONICAL_FILTER,
   }).lean();
   const existingByEmail = normalizedEmail
-    ? matches.find((row) => row.normalizedEmail === normalizedEmail)
+    ? matches.find(
+        (row) =>
+          row.normalizedEmail === normalizedEmail ||
+          (row.email && row.email === normalizedEmail)
+      )
     : null;
   const existingByPhone = phoneE164
-    ? matches.find((row) => row.phoneE164 === phoneE164)
+    ? matches.find(
+        (row) => row.phoneE164 === phoneE164 || (row.phone && row.phone === phoneE164)
+      )
     : null;
   return { existingByEmail, existingByPhone };
 }
@@ -340,22 +355,52 @@ async function createCustomer(orgId, actor, body, idempotencyKey) {
     return reservation.replay;
   }
 
-  const { existingByEmail, existingByPhone } = await findDuplicateExisting(
-    orgId,
-    fields.normalizedEmail,
-    fields.phoneE164
-  );
-  if (existingByEmail) {
+  const session = await mongoose.startSession();
+  let doc;
+  try {
+    await session.withTransaction(async () => {
+      const { existingByEmail, existingByPhone } = await findDuplicateExisting(
+        orgId,
+        fields.normalizedEmail,
+        fields.phoneE164
+      );
+      if (existingByEmail) {
+        throw duplicateCustomerError(existingByEmail, "email");
+      }
+      if (existingByPhone) {
+        throw duplicateCustomerError(existingByPhone, "phone");
+      }
+      const [created] = await SharedAdminCustomer.create(
+        [
+          {
+            org: orgId,
+            ...fields,
+            duplicateOf: null,
+            identityNormalizedVersion: IDENTITY_NORMALIZED_VERSION,
+          },
+        ],
+        { session }
+      );
+      doc = created;
+    });
+  } catch (err) {
     await abandonCustomerCreateIdempotency(orgId, key);
-    throw duplicateCustomerError(existingByEmail, "email");
-  }
-  if (existingByPhone) {
-    await abandonCustomerCreateIdempotency(orgId, key);
-    throw duplicateCustomerError(existingByPhone, "phone");
+    if (err?.code === "duplicate_customer" || err?.isDuplicateCustomer) throw err;
+    const dup = await findDuplicateExisting(orgId, fields.normalizedEmail, fields.phoneE164);
+    const mapped = mapMongoDuplicateKey(err, dup);
+    if (mapped) throw mapped;
+    if (err?.code === 11000 && dup.existingByEmail) {
+      throw duplicateCustomerError(dup.existingByEmail, "email");
+    }
+    if (err?.code === 11000 && dup.existingByPhone) {
+      throw duplicateCustomerError(dup.existingByPhone, "phone");
+    }
+    throw err;
+  } finally {
+    await session.endSession();
   }
 
   try {
-    const doc = await SharedAdminCustomer.create({ org: orgId, ...fields });
     await emitCustomerIntegrationEvent(orgId, "customer.created", {
       customerId: doc._id,
       status: doc.status,
@@ -434,6 +479,18 @@ async function updateCustomer(orgId, actor, customerId, body, ifMatch) {
     throw duplicateCustomerError(existingByPhone, "phone");
   }
 
+  let unchanged = true;
+  for (const [key, value] of Object.entries(fields)) {
+    const prev = current.get(key);
+    if (prev !== value) {
+      unchanged = false;
+      break;
+    }
+  }
+  if (unchanged) {
+    return formatCustomer(current);
+  }
+
   const changed = [];
   if (fields.firstName !== undefined || fields.lastName !== undefined) {
     if (displayName({ ...current.toObject(), ...fields }) !== displayName(current)) {
@@ -442,12 +499,6 @@ async function updateCustomer(orgId, actor, customerId, body, ifMatch) {
   }
   if (fields.email !== undefined && fields.email !== current.email) changed.push("email");
   if (fields.phone !== undefined && fields.phone !== current.phone) changed.push("phone");
-  if (fields.company !== undefined && fields.company !== current.company) changed.push("company");
-  if (fields.notes !== undefined && fields.notes !== current.notes) changed.push("notes");
-
-  if (!changed.length) {
-    return formatCustomer(current);
-  }
 
   for (const [key, value] of Object.entries(fields)) {
     current.set(key, value);
@@ -463,12 +514,14 @@ async function updateCustomer(orgId, actor, customerId, body, ifMatch) {
     throw err;
   }
 
-  await emitCustomerIntegrationEvent(orgId, "customer.updated", {
-    customerId: current._id,
-    status: current.status,
-    version: current.version,
-    changed,
-  });
+  if (changed.length) {
+    await emitCustomerIntegrationEvent(orgId, "customer.updated", {
+      customerId: current._id,
+      status: current.status,
+      version: current.version,
+      changed,
+    });
+  }
   return formatCustomer(current);
 }
 

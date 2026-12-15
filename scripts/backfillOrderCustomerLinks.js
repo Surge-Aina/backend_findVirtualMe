@@ -8,7 +8,6 @@ require("dotenv").config();
 const mongoose = require("mongoose");
 const SharedAdminOrder = require("../src/modules/shared-admin/models/SharedAdminOrder");
 const { linkOrderToCustomerFromIdentity } = require("../src/modules/shared-admin/orderCustomerLinking");
-const mongoose = require("mongoose");
 
 async function main() {
   const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
@@ -50,13 +49,17 @@ async function main() {
   await mongoose.disconnect();
 }
 
-main().catch((err) => {
-  console.error(
-    JSON.stringify({
-      event: "order_customer_link_backfill_failed",
-      errorName: err?.name || "Error",
-      errorCode: err?.code,
-    })
-  );
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(
+      JSON.stringify({
+        event: "order_customer_link_backfill_failed",
+        errorName: err?.name || "Error",
+        errorCode: err?.code,
+      })
+    );
+    process.exit(1);
+  });
+}
+
+module.exports = { main };
