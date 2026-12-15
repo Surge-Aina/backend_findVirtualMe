@@ -90,18 +90,20 @@ async function syncOrderPaymentState(orderDoc, payments, { session } = {}) {
   const ledger = sumActivePaymentAmounts(payments);
   const activePaymentCount = payments.filter((row) => !row.voidedAt).length;
   const updateOptions = session ? { session } : undefined;
+  const $set = {
+    paymentStatus: computed.paymentStatus,
+    paidTotalCents: computed.paidTotalCents,
+    refundedTotalCents: computed.refundedTotalCents,
+    refundableAmountCents: computed.refundableAmountCents,
+    ledgerPaymentTotalCents: ledger,
+    activePaymentCount,
+  };
+  if (orderDoc.status != null) {
+    $set.status = orderDoc.status;
+  }
   await SharedAdminOrder.updateOne(
     { _id: orderDoc._id, org: orderDoc.org },
-    {
-      $set: {
-        paymentStatus: computed.paymentStatus,
-        paidTotalCents: computed.paidTotalCents,
-        refundedTotalCents: computed.refundedTotalCents,
-        refundableAmountCents: computed.refundableAmountCents,
-        ledgerPaymentTotalCents: ledger,
-        activePaymentCount,
-      },
-    },
+    { $set },
     updateOptions
   );
   applyPaymentFieldsToOrder(orderDoc, computed);
