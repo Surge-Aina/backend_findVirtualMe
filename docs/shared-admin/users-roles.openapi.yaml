@@ -449,7 +449,7 @@ components:
           enum: [account_admin, editor, viewer]
     Member:
       type: object
-      required: [id, name, role, status]
+      required: [id, name, role, status, isOwner]
       properties:
         id:
           type: string
@@ -477,7 +477,9 @@ components:
           $ref: "#/components/schemas/BuiltinRole"
         status:
           type: string
-          enum: [invited, active]
+          enum: [active]
+        isOwner:
+          type: boolean
         createdAt:
           type: string
           format: date-time
@@ -497,7 +499,7 @@ components:
           nullable: true
     MemberAuditEntry:
       type: object
-      required: [id, action, createdAt]
+      required: [id, action, occurredAt]
       properties:
         id:
           type: string
@@ -506,13 +508,22 @@ components:
         actorUserId:
           type: string
           nullable: true
-        targetMemberId:
+        targetUserId:
           type: string
           nullable: true
-        meta:
-          type: object
-          additionalProperties: true
-        createdAt:
+        memberId:
+          type: string
+          nullable: true
+        inviteId:
+          type: string
+          nullable: true
+        fromRole:
+          type: string
+          nullable: true
+        toRole:
+          type: string
+          nullable: true
+        occurredAt:
           type: string
           format: date-time
     MemberAuditList:
@@ -560,7 +571,7 @@ components:
           $ref: "#/components/schemas/BuiltinRole"
         status:
           type: string
-          enum: [invited]
+          enum: [pending]
         channel:
           type: string
           enum: [email, phone, link]

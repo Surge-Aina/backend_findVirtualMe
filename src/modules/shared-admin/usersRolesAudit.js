@@ -5,8 +5,11 @@ async function appendMemberAudit(orgId, entry) {
     org: orgId,
     action: entry.action,
     actorUserId: entry.actorUserId || null,
-    targetMemberId: entry.targetMemberId || null,
-    meta: entry.meta || {},
+    memberId: entry.memberId || null,
+    inviteId: entry.inviteId || null,
+    targetUserId: entry.targetUserId || null,
+    fromRole: entry.fromRole ?? null,
+    toRole: entry.toRole ?? null,
   });
 }
 
@@ -15,9 +18,12 @@ function formatAuditEntry(row) {
     id: String(row._id),
     action: row.action,
     actorUserId: row.actorUserId ? String(row.actorUserId) : null,
-    targetMemberId: row.targetMemberId ? String(row.targetMemberId) : null,
-    meta: row.meta || {},
-    createdAt: row.createdAt,
+    targetUserId: row.targetUserId ? String(row.targetUserId) : null,
+    memberId: row.memberId ? String(row.memberId) : null,
+    inviteId: row.inviteId ? String(row.inviteId) : null,
+    fromRole: row.fromRole ?? null,
+    toRole: row.toRole ?? null,
+    occurredAt: row.createdAt,
   };
 }
 

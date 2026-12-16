@@ -3,11 +3,13 @@ const Account = require("../account-teams/models/Account");
 const AccountMembership = require("../account-teams/models/AccountMembership");
 const User = require("../../shared/models/User");
 const accountsService = require("../account-teams/accounts.service");
+const { acceptInviteWithToken } = require("../account-teams/accountInvite.service");
+const SharedAdminOrgInvite = require("./models/SharedAdminOrgInvite");
 const {
-  mintInviteForMembership,
-  revokeInvitesForMembership,
-  acceptInviteWithToken,
-} = require("../account-teams/accountInvite.service");
+  mintInviteForOrgInvite,
+  acceptSharedAdminOrgInvite,
+  revokeOrgInvite,
+} = require("./sharedAdminInvite.service");
 const { ASSIGNABLE_ROLES, BUILTIN_ROLES } = require("./rolesCatalog");
 const { PERMISSION, permissionsForRole } = require("./permissionsCatalog");
 const { isSuperAdminUser, logSuperAdminAction } = require("../account-teams/superAdmin.service");
@@ -25,7 +27,7 @@ const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
 const SHARED_ADMIN_INVITE_TTL_MS = 72 * 60 * 60 * 1000;
 const MAX_PENDING_INVITES = 50;
-const LINK_PLACEHOLDER_DOMAIN = "invite.invalid";
+const E164_PHONE_RE = /^\+[1-9]\d{1,14}$/;
 
 function normalizeEmail(email) {
   return String(email || "")
@@ -54,13 +56,25 @@ function encodeMemberCursor(createdAt, id) {
 }
 
 function decodeMemberCursor(cursor) {
-  if (!cursor || typeof cursor !== "string") return null;
+  if (cursor == null || cursor === "") return null;
+  if (typeof cursor !== "string") {
+    const err = new Error("Invalid cursor");
+    err.status = 400;
+    throw err;
+  }
   try {
     const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-    if (!parsed?.createdAt || !mongoose.isValidObjectId(parsed.id)) return null;
+    if (!parsed?.createdAt || !mongoose.isValidObjectId(parsed.id)) {
+      const err = new Error("Invalid cursor");
+      err.status = 400;
+      throw err;
+    }
     return { createdAt: new Date(parsed.createdAt), id: parsed.id };
-  } catch (_err) {
-    return null;
+  } catch (err) {
+    if (err?.status === 400) throw err;
+    const invalid = new Error("Invalid cursor");
+    invalid.status = 400;
+    throw invalid;
   }
 }
 
@@ -70,14 +84,6 @@ function encodeInviteCursor(createdAt, id) {
 
 function decodeInviteCursor(cursor) {
   return decodeMemberCursor(cursor);
-}
-
-function linkPlaceholderEmail() {
-  return `link+${new mongoose.Types.ObjectId().toHexString()}@${LINK_PLACEHOLDER_DOMAIN}`;
-}
-
-function isPlaceholderEmail(email) {
-  return String(email || "").endsWith(`@${LINK_PLACEHOLDER_DOMAIN}`);
 }
 
 function validateAssignableRole(role) {
@@ -95,11 +101,20 @@ function validateAssignableRole(role) {
 }
 
 function remapLastAdminError(err) {
+  if (err?.code === "last_admin") {
+    err.status = 409;
+    return err;
+  }
   if (err?.status === 400 && /last account admin/i.test(err.message || "")) {
     err.status = 409;
     err.code = "last_admin";
   }
   return err;
+}
+
+async function accountOwnerUserId(orgId) {
+  const account = await Account.findById(orgId).select("createdFromOwner createdBy").lean();
+  return account?.createdFromOwner || account?.createdBy || null;
 }
 
 function callerCanSeeMemberContact(callerRole) {
@@ -156,24 +171,25 @@ async function loadMemberDisplayNames(rows) {
       linkedUser?.displayName ||
       linkedUser?.name ||
       linkedUser?.username ||
-      (!isPlaceholderEmail(row.email) && row.email ? row.email : null) ||
+      (row.email ? row.email : null) ||
       (row.phone ? maskPhone(row.phone) : null) ||
-      (row.status === "invited" ? "Invited member" : "Member");
+      "Member";
     return { ...row, displayName: name };
   });
 }
 
-function formatMember(row, { includeContact = false } = {}) {
+function formatMember(row, { includeContact = false, isOwner = false } = {}) {
   const payload = {
     id: String(row._id ?? row.id),
     userId: row.user ? String(row.user) : row.userId ?? null,
     name: row.displayName || row.name,
     role: row.role,
     status: row.status,
+    isOwner: Boolean(isOwner),
     ...(row.createdAt ? { createdAt: row.createdAt } : {}),
     ...(row.updatedAt ? { updatedAt: row.updatedAt } : {}),
   };
-  const email = row.email && !isPlaceholderEmail(row.email) ? row.email : null;
+  const email = row.email || null;
   const phone = row.phone || null;
   if (includeContact) {
     if (email) payload.email = email;
@@ -186,7 +202,7 @@ function formatMember(row, { includeContact = false } = {}) {
 }
 
 function memberListFilter(orgId) {
-  const filter = { account: orgId, role: { $ne: "super_admin" } };
+  const filter = { account: orgId, role: { $ne: "super_admin" }, status: "active" };
   const superEmail = process.env.SUPER_ADMIN_EMAIL
     ? normalizeEmail(process.env.SUPER_ADMIN_EMAIL)
     : null;
@@ -230,11 +246,17 @@ async function listMembersPage(orgId, actor, query = {}) {
   const hasMore = rows.length > lim;
   const slice = hasMore ? rows.slice(0, lim) : rows;
   const decorated = await loadMemberDisplayNames(slice);
+  const ownerUserId = await accountOwnerUserId(orgId);
   const last = slice[slice.length - 1];
   const nextCursor = hasMore && last ? encodeMemberCursor(last.createdAt, last._id) : null;
 
   return {
-    items: decorated.map((row) => formatMember(row, { includeContact })),
+    items: decorated.map((row) =>
+      formatMember(row, {
+        includeContact,
+        isOwner: ownerUserId && row.user && String(row.user) === String(ownerUserId),
+      })
+    ),
     nextCursor,
   };
 }
@@ -249,7 +271,11 @@ async function getMember(orgId, actor, memberId) {
     throw err;
   }
   const [decorated] = await loadMemberDisplayNames([row]);
-  return formatMember(decorated, { includeContact: callerCanSeeMemberContact(org.callerRole) });
+  const ownerUserId = await accountOwnerUserId(orgId);
+  return formatMember(decorated, {
+    includeContact: callerCanSeeMemberContact(org.callerRole),
+    isOwner: ownerUserId && row.user && String(row.user) === String(ownerUserId),
+  });
 }
 
 async function updateMember(orgId, actor, memberId, body) {
@@ -260,16 +286,22 @@ async function updateMember(orgId, actor, memberId, body) {
     await accountsService.updateMemberRole(orgId, actor, memberId, body.role);
     if (before && before.role !== body.role) {
       await appendMemberAudit(orgId, {
-        action: "member_role_changed",
+        action: "member.role_changed",
         actorUserId: actor._id,
-        targetMemberId: memberId,
-        meta: { fromRole: before.role, toRole: body.role },
+        memberId,
+        targetUserId: before.user || null,
+        fromRole: before.role,
+        toRole: body.role,
       });
     }
     const fresh = await AccountMembership.findOne({ _id: memberId, account: orgId }).lean();
     const org = await getOrg(orgId, actor);
     const [decorated] = await loadMemberDisplayNames([fresh]);
-    return formatMember(decorated, { includeContact: callerCanSeeMemberContact(org.callerRole) });
+    const ownerUserId = await accountOwnerUserId(orgId);
+    return formatMember(decorated, {
+      includeContact: callerCanSeeMemberContact(org.callerRole),
+      isOwner: ownerUserId && fresh?.user && String(fresh.user) === String(ownerUserId),
+    });
   } catch (err) {
     throw remapLastAdminError(err);
   }
@@ -277,13 +309,14 @@ async function updateMember(orgId, actor, memberId, body) {
 
 async function deleteMember(orgId, actor, memberId) {
   await assertOrgPermission(orgId, actor, PERMISSION.MEMBERS_REMOVE);
+  const before = await AccountMembership.findOne({ _id: memberId, account: orgId }).lean();
   try {
     await accountsService.removeMember(orgId, actor, memberId);
     await appendMemberAudit(orgId, {
-      action: "member_removed",
+      action: "member.removed",
       actorUserId: actor._id,
-      targetMemberId: memberId,
-      meta: {},
+      memberId,
+      targetUserId: before?.user || null,
     });
   } catch (err) {
     throw remapLastAdminError(err);
@@ -323,19 +356,31 @@ async function updateOrg(orgId, actor, body = {}) {
 function resolveInviteChannel(body) {
   const email = normalizeEmail(body?.email);
   const phone = normalizePhone(body?.phone);
-  if (email) return { channel: "email", email, phone: phone || null };
-  if (phone) return { channel: "phone", email: linkPlaceholderEmail(), phone };
-  return { channel: "link", email: linkPlaceholderEmail(), phone: null };
+  if (email && phone) {
+    const err = new Error("Provide email or phone, not both");
+    err.status = 422;
+    throw err;
+  }
+  if (email) return { channel: "email", email, phone: null };
+  if (phone) {
+    if (!E164_PHONE_RE.test(phone)) {
+      const err = new Error("phone must be in E.164 format");
+      err.status = 422;
+      throw err;
+    }
+    return { channel: "phone", email: null, phone };
+  }
+  return { channel: "link", email: null, phone: null };
 }
 
 function formatInvite(row, { includeContact = false, acceptUrl = null, expiresAt = null } = {}) {
-  const email = row.email && !isPlaceholderEmail(row.email) ? row.email : null;
+  const email = row.email || null;
   const phone = row.phone || null;
   const payload = {
     id: String(row._id),
     role: row.role,
-    status: "invited",
-    channel: row.inviteChannel || "link",
+    status: row.status === "pending" || row.status === "invited" ? "pending" : row.status,
+    channel: row.channel || row.inviteChannel || "link",
     delivery: "link",
     createdAt: row.createdAt,
     ...(expiresAt ? { expiresAt } : {}),
@@ -352,9 +397,9 @@ function formatInvite(row, { includeContact = false, acceptUrl = null, expiresAt
 }
 
 async function assertInviteCapacity(orgId) {
-  const pending = await AccountMembership.countDocuments({
-    account: orgId,
-    status: "invited",
+  const pending = await SharedAdminOrgInvite.countDocuments({
+    org: orgId,
+    status: "pending",
     inviteRevokedAt: null,
   });
   if (pending >= MAX_PENDING_INVITES) {
@@ -368,14 +413,14 @@ async function assertInviteCapacity(orgId) {
 async function findInviteConflict(orgId, email, phone) {
   const emailNorm = email ? normalizeEmail(email) : null;
   const queries = [];
-  if (emailNorm && !isPlaceholderEmail(emailNorm)) {
-    queries.push({ account: orgId, email: emailNorm });
+  if (emailNorm) {
+    queries.push({ org: orgId, email: emailNorm, status: "pending" });
   }
   if (phone) {
-    queries.push({ account: orgId, phone });
+    queries.push({ org: orgId, phone, status: "pending" });
   }
   if (!queries.length) return null;
-  return AccountMembership.findOne({ $or: queries }).lean();
+  return SharedAdminOrgInvite.findOne({ $or: queries }).lean();
 }
 
 async function listInvitesPage(orgId, actor, query = {}) {
@@ -386,13 +431,13 @@ async function listInvitesPage(orgId, actor, query = {}) {
   const lim = Math.min(Math.max(Number(query.limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const cursor = decodeInviteCursor(query.cursor);
   const filter = {
-    account: orgId,
-    status: "invited",
+    org: orgId,
+    status: "pending",
     inviteRevokedAt: null,
   };
   applyDescendingCursor(filter, cursor);
 
-  const rows = await AccountMembership.find(filter)
+  const rows = await SharedAdminOrgInvite.find(filter)
     .sort({ createdAt: -1, _id: -1 })
     .limit(lim + 1)
     .lean();
@@ -437,45 +482,65 @@ async function createInvite(orgId, actor, body, idempotencyKey) {
   const { channel, email, phone } = resolveInviteChannel(body);
   await assertInviteCapacity(orgId);
 
-  const existing = await findInviteConflict(orgId, email, phone);
-  if (existing) {
-    if (existing.status === "active") {
+  if (email) {
+    const activeMember = await AccountMembership.findOne({
+      account: orgId,
+      email,
+      status: "active",
+    }).lean();
+    if (activeMember) {
       const err = new Error("User is already a member of this organization");
       err.status = 409;
       err.code = "already_member";
       throw err;
     }
-    if (existing.status === "invited" && !existing.inviteRevokedAt) {
-      const err = new Error("An invite is already pending for this contact");
+  }
+  if (phone) {
+    const activeByPhone = await AccountMembership.findOne({
+      account: orgId,
+      phone,
+      status: "active",
+    }).lean();
+    if (activeByPhone) {
+      const err = new Error("User is already a member of this organization");
       err.status = 409;
-      err.code = "already_invited";
+      err.code = "already_member";
       throw err;
     }
   }
 
-  const membership = await AccountMembership.create({
-    account: orgId,
-    user: null,
-    email,
-    phone,
-    role: body.role,
-    status: "invited",
-    invitedBy: isSuperAdminUser(actor) ? null : actor._id,
-    inviteChannel: channel,
-  });
+  const existing = await findInviteConflict(orgId, email, phone);
+  if (existing) {
+    const err = new Error("An invite is already pending for this contact");
+    err.status = 409;
+    err.code = "already_invited";
+    throw err;
+  }
 
-  const { inviteLink, expiresAt } = await mintInviteForMembership(membership._id, {
+  const [inviteDoc] = await SharedAdminOrgInvite.create([
+    {
+      org: orgId,
+      role: body.role,
+      channel,
+      email,
+      phone,
+      status: "pending",
+      invitedBy: isSuperAdminUser(actor) ? null : actor._id,
+    },
+  ]);
+
+  const { inviteLink, expiresAt } = await mintInviteForOrgInvite(inviteDoc._id, {
     ttlMs: SHARED_ADMIN_INVITE_TTL_MS,
   });
 
   await appendMemberAudit(orgId, {
-    action: "invite_created",
+    action: "member.invited",
     actorUserId: actor._id,
-    targetMemberId: membership._id,
-    meta: { channel },
+    inviteId: inviteDoc._id,
+    toRole: body.role,
   });
 
-  const invite = formatInvite(membership.toObject(), {
+  const invite = formatInvite(inviteDoc.toObject(), {
     includeContact: true,
     acceptUrl: inviteLink,
     expiresAt,
@@ -488,10 +553,10 @@ async function createInvite(orgId, actor, body, idempotencyKey) {
 async function updateInviteRole(orgId, actor, inviteId, body) {
   validateAssignableRole(body?.role);
   await assertOrgPermission(orgId, actor, PERMISSION.MEMBERS_INVITE);
-  const invite = await AccountMembership.findOne({
+  const invite = await SharedAdminOrgInvite.findOne({
     _id: inviteId,
-    account: orgId,
-    status: "invited",
+    org: orgId,
+    status: "pending",
     inviteRevokedAt: null,
   });
   if (!invite) {
@@ -503,10 +568,11 @@ async function updateInviteRole(orgId, actor, inviteId, body) {
   invite.role = body.role;
   await invite.save();
   await appendMemberAudit(orgId, {
-    action: "invite_role_changed",
+    action: "invite.role_changed",
     actorUserId: actor._id,
-    targetMemberId: inviteId,
-    meta: { fromRole, toRole: body.role },
+    inviteId,
+    fromRole,
+    toRole: body.role,
   });
   const org = await getOrg(orgId, actor);
   return formatInvite(invite.toObject(), {
@@ -517,10 +583,10 @@ async function updateInviteRole(orgId, actor, inviteId, body) {
 
 async function regenerateInvite(orgId, actor, inviteId) {
   await assertOrgPermission(orgId, actor, PERMISSION.MEMBERS_INVITE);
-  const invite = await AccountMembership.findOne({
+  const invite = await SharedAdminOrgInvite.findOne({
     _id: inviteId,
-    account: orgId,
-    status: "invited",
+    org: orgId,
+    status: "pending",
     inviteRevokedAt: null,
   });
   if (!invite) {
@@ -528,14 +594,13 @@ async function regenerateInvite(orgId, actor, inviteId) {
     err.status = 404;
     throw err;
   }
-  const { inviteLink, expiresAt } = await mintInviteForMembership(invite._id, {
+  const { inviteLink, expiresAt } = await mintInviteForOrgInvite(invite._id, {
     ttlMs: SHARED_ADMIN_INVITE_TTL_MS,
   });
   await appendMemberAudit(orgId, {
-    action: "invite_regenerated",
+    action: "invite.link_regenerated",
     actorUserId: actor._id,
-    targetMemberId: inviteId,
-    meta: {},
+    inviteId,
   });
   const org = await getOrg(orgId, actor);
   return formatInvite(invite.toObject(), {
@@ -547,10 +612,10 @@ async function regenerateInvite(orgId, actor, inviteId) {
 
 async function revokeInvite(orgId, actor, inviteId) {
   await assertOrgPermission(orgId, actor, PERMISSION.INVITES_REVOKE);
-  const invite = await AccountMembership.findOne({
+  const invite = await SharedAdminOrgInvite.findOne({
     _id: inviteId,
-    account: orgId,
-    status: "invited",
+    org: orgId,
+    status: "pending",
     inviteRevokedAt: null,
   });
   if (!invite) {
@@ -558,13 +623,11 @@ async function revokeInvite(orgId, actor, inviteId) {
     err.status = 404;
     throw err;
   }
-  await revokeInvitesForMembership(inviteId);
-  await AccountMembership.deleteOne({ _id: inviteId });
+  await revokeOrgInvite(inviteId);
   await appendMemberAudit(orgId, {
-    action: "invite_revoked",
+    action: "invite.revoked",
     actorUserId: actor._id,
-    targetMemberId: inviteId,
-    meta: {},
+    inviteId,
   });
 }
 
@@ -582,7 +645,16 @@ async function acceptInvite(actor, rawToken) {
       userForAccept = { ...userForAccept, email: profile.email };
     }
   }
-  const result = await acceptInviteWithToken(token, userForAccept);
+  let result;
+  try {
+    result = await acceptSharedAdminOrgInvite(token, userForAccept);
+  } catch (err) {
+    if (err?.status === 404 && err?.code === "invalid_invite") {
+      result = await acceptInviteWithToken(token, userForAccept);
+    } else {
+      throw err;
+    }
+  }
   const membership = await AccountMembership.findOne({
     account: result.accountId,
     user: actor._id,
@@ -590,10 +662,11 @@ async function acceptInvite(actor, rawToken) {
   }).lean();
   if (membership) {
     await appendMemberAudit(result.accountId, {
-      action: "invite_accepted",
+      action: "invite.accepted",
       actorUserId: actor._id,
-      targetMemberId: membership._id,
-      meta: {},
+      memberId: membership._id,
+      targetUserId: actor._id,
+      toRole: result.role,
     });
   }
   return {
@@ -609,10 +682,10 @@ async function listMembersAuditPage(orgId, actor, query = {}) {
   const lim = Math.min(Math.max(Number(query.limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const cursor = decodeMemberCursor(query.cursor);
   const filter = { org: orgId };
-  applyAscendingCursor(filter, cursor);
+  applyDescendingCursor(filter, cursor);
 
   const rows = await SharedAdminMemberAuditEvent.find(filter)
-    .sort({ createdAt: 1, _id: 1 })
+    .sort({ createdAt: -1, _id: -1 })
     .limit(lim + 1)
     .lean();
 

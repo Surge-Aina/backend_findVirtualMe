@@ -336,7 +336,7 @@ describe("shared-admin users & roles API", () => {
     expect(res.status).toBe(201);
     expect(res.body.id).toBeTruthy();
     expect(res.body.email).toBe(email);
-    expect(res.body.status).toBe("invited");
+    expect(res.body.status).toBe("pending");
     expect(res.body.role).toBe("editor");
   });
 
@@ -387,10 +387,201 @@ describe("shared-admin users & roles API", () => {
 
     const membership = await AccountMembership.findOne({
       account: account._id,
-      email: inviteeEmail,
+      user: inviteeId,
     }).lean();
     expect(membership.status).toBe("active");
   });
+
+  it("allows many concurrent link invites in one org", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const { account } = await seedOrg(adminId, `admin.multi.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+
+    const invites = await Promise.all(
+      Array.from({ length: 12 }, (_, i) =>
+        request(app)
+          .post(`/api/admin/orgs/${account._id}/invites`)
+          .set("Authorization", auth)
+          .set("Idempotency-Key", `idem-${nonce()}-${i}`)
+          .send({ role: "viewer" })
+      )
+    );
+    expect(invites.every((r) => r.status === 201)).toBe(true);
+    const ids = new Set(invites.map((r) => r.body.id));
+    expect(ids.size).toBe(12);
+  });
+
+  it("accepts link invites for any signed-in user", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const joinerId = new mongoose.Types.ObjectId();
+    const joinerEmail = `linkjoin.${nonce()}@example.test`;
+    await User.create({
+      _id: joinerId,
+      username: `linkjoin_${nonce()}`,
+      email: joinerEmail,
+      password: "synthetic-password",
+      userKey: `uk_${nonce()}`,
+      practiceId: `pid_${nonce()}`,
+      role: "customer",
+    });
+    const { account } = await seedOrg(adminId, `admin.link.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+    const created = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ role: "editor" });
+    expect(created.status).toBe(201);
+    expect(created.body.channel).toBe("link");
+    const token = new URL(created.body.acceptUrl).searchParams.get("token");
+
+    const accept = await request(app)
+      .post("/api/admin/invites/accept")
+      .set("Authorization", `Bearer ${tokenFor(joinerId)}`)
+      .send({ token });
+    expect(accept.status).toBe(200);
+    expect(accept.body.role).toBe("editor");
+  });
+
+  it("accepts phone invites when verified phone matches", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const inviteeId = new mongoose.Types.ObjectId();
+    const inviteeEmail = `phone.${nonce()}@example.test`;
+    const phone = "+15551234567";
+    await User.create({
+      _id: inviteeId,
+      username: `phone_${nonce()}`,
+      email: inviteeEmail,
+      password: "synthetic-password",
+      userKey: `uk_${nonce()}`,
+      practiceId: `pid_${nonce()}`,
+      role: "customer",
+      phone,
+      phoneVerified: true,
+    });
+    const { account } = await seedOrg(adminId, `admin.phone.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+    const created = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ phone, role: "viewer" });
+    expect(created.status).toBe(201);
+    const token = new URL(created.body.acceptUrl).searchParams.get("token");
+
+    const accept = await request(app)
+      .post("/api/admin/invites/accept")
+      .set("Authorization", `Bearer ${tokenFor(inviteeId)}`)
+      .send({ token });
+    expect(accept.status).toBe(200);
+  });
+
+  it("rejects invite body with both email and phone or invalid phone", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const { account } = await seedOrg(adminId, `admin.val.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+
+    const both = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ email: `a.${nonce()}@example.test`, phone: "+15550001111", role: "viewer" });
+    expect(both.status).toBe(422);
+
+    const badPhone = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ phone: "555-0000", role: "viewer" });
+    expect(badPhone.status).toBe(422);
+  });
+
+  it("returns 400 for malformed audit cursors", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const { account } = await seedOrg(adminId, `admin.cursor.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+    const res = await request(app)
+      .get(`/api/admin/orgs/${account._id}/members/audit?cursor=not-a-valid-cursor`)
+      .set("Authorization", auth);
+    expect(res.status).toBe(400);
+  });
+
+  it("serializes last-admin demote races", async () => {
+    const trials = 20;
+    for (let t = 0; t < trials; t += 1) {
+      const ownerId = new mongoose.Types.ObjectId();
+      const adminB = new mongoose.Types.ObjectId();
+      const emailB = `admB.${nonce()}.${t}@example.test`;
+      const { account, adminMembership } = await seedOrg(ownerId, `owner.${nonce()}.${t}@example.test`);
+      const memB = await AccountMembership.create({
+        account: account._id,
+        user: adminB,
+        email: emailB,
+        role: "account_admin",
+        status: "active",
+      });
+
+      const auth = `Bearer ${tokenFor(ownerId)}`;
+      const results = await Promise.all([
+        request(app)
+          .patch(`/api/admin/orgs/${account._id}/members/${adminMembership._id}`)
+          .set("Authorization", auth)
+          .send({ role: "viewer" }),
+        request(app)
+          .patch(`/api/admin/orgs/${account._id}/members/${memB._id}`)
+          .set("Authorization", auth)
+          .send({ role: "viewer" }),
+      ]);
+      const codes = results.map((r) => r.status);
+      expect(codes.filter((s) => s === 409)).toHaveLength(1);
+      expect(codes.filter((s) => s === 200)).toHaveLength(1);
+      const remainingAdmins = await AccountMembership.countDocuments({
+        account: account._id,
+        role: "account_admin",
+        status: "active",
+      });
+      expect(remainingAdmins).toBe(1);
+    }
+  });
+
+  it(
+    "serializes last-admin remove races",
+    async () => {
+    const trials = 20;
+    for (let t = 0; t < trials; t += 1) {
+      const ownerId = new mongoose.Types.ObjectId();
+      const adminB = new mongoose.Types.ObjectId();
+      const emailB = `rmB.${nonce()}.${t}@example.test`;
+      const { account, adminMembership } = await seedOrg(ownerId, `ownerrm.${nonce()}.${t}@example.test`);
+      const memB = await AccountMembership.create({
+        account: account._id,
+        user: adminB,
+        email: emailB,
+        role: "account_admin",
+        status: "active",
+      });
+      const auth = `Bearer ${tokenFor(ownerId)}`;
+      const results = await Promise.all([
+        request(app)
+          .delete(`/api/admin/orgs/${account._id}/members/${adminMembership._id}`)
+          .set("Authorization", auth),
+        request(app)
+          .delete(`/api/admin/orgs/${account._id}/members/${memB._id}`)
+          .set("Authorization", auth),
+      ]);
+      const codes = results.map((r) => r.status);
+      expect(codes.filter((s) => s === 409)).toHaveLength(1);
+      expect(codes.filter((s) => s === 204)).toHaveLength(1);
+      const remainingAdmins = await AccountMembership.countDocuments({
+        account: account._id,
+        role: "account_admin",
+        status: "active",
+      });
+      expect(remainingAdmins).toBe(1);
+    }
+  },
+    120000
+  );
 
   it("blocks members audit for viewers", async () => {
     const ownerId = new mongoose.Types.ObjectId();

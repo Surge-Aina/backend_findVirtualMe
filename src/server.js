@@ -19,6 +19,9 @@ const {
 const {
   startAccountingOrderTimestampBackfill,
 } = require("./modules/shared-admin/accountingStartup");
+const {
+  startMembershipUserPartialUniqueIndex,
+} = require("./modules/shared-admin/membershipIndexStartup");
 
 const PORT = process.env.PORT;
 connectDB()
@@ -27,6 +30,7 @@ connectDB()
     startOrderPaymentsLedgerMigration();
     startCustomerIdentityNormalization();
     startAccountingOrderTimestampBackfill();
+    startMembershipUserPartialUniqueIndex();
     startOrphanImageGcCron();
     startWebhookSweeper();
     app.listen(PORT, () => {
