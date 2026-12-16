@@ -496,13 +496,8 @@ describe("Account teams", () => {
     });
     expect(signup.status).toBe(201);
     const row = await AccountMembership.findOne({ account: account._id, email: inviteEmail }).lean();
-    expect(row).toBeNull();
-    const pending = await SharedAdminOrgInvite.findOne({
-      org: account._id,
-      email: inviteEmail,
-      status: "pending",
-    }).lean();
-    expect(pending).toBeTruthy();
+    expect(row?.status).toBe("invited");
+    expect(row?.user).toBeFalsy();
   });
 
   it("accepts a workspace invite only via explicit token", async () => {

@@ -8,10 +8,10 @@ const SharedAdminOrgInvite = require("./models/SharedAdminOrgInvite");
 const {
   mintInviteForOrgInvite,
   acceptSharedAdminOrgInvite,
-  revokeOrgInvite,
-  syncLegacyMembershipInvitesToOrg,
-  countPendingOrgInvites,
+  revokePendingInviteById,
+  countPendingInvites,
   findPendingInviteByContact,
+  listMergedPendingInvites,
 } = require("./sharedAdminInvite.service");
 const { hashInviteToken } = require("../account-teams/accountInvite.service");
 const { ASSIGNABLE_ROLES, BUILTIN_ROLES } = require("./rolesCatalog");
@@ -400,8 +400,24 @@ function formatInvite(row, { includeContact = false, acceptUrl = null, expiresAt
   return payload;
 }
 
+function formatLegacyMembershipInvite(row, options = {}) {
+  return formatInvite(
+    {
+      _id: row._id,
+      role: row.role,
+      status: "pending",
+      channel: row.inviteChannel || "email",
+      email: row.email,
+      phone: row.phone,
+      createdAt: row.createdAt,
+      inviteTokenExpiresAt: row.inviteTokenExpiresAt,
+    },
+    options
+  );
+}
+
 async function assertInviteCapacity(orgId) {
-  const pending = await countPendingOrgInvites(orgId);
+  const pending = await countPendingInvites(orgId);
   if (pending >= MAX_PENDING_INVITES) {
     const err = new Error("Too many pending invites for this organization");
     err.status = 409;
@@ -419,35 +435,23 @@ async function listInvitesPage(orgId, actor, query = {}) {
   const org = await getOrg(orgId, actor);
   const includeContact = callerCanSeeMemberContact(org.callerRole);
 
-  await syncLegacyMembershipInvitesToOrg(orgId);
-
   const lim = Math.min(Math.max(Number(query.limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const cursor = decodeInviteCursor(query.cursor);
-  const filter = {
-    org: orgId,
-    status: "pending",
-    inviteRevokedAt: null,
-  };
-  applyDescendingCursor(filter, cursor);
-
-  const rows = await SharedAdminOrgInvite.find(filter)
-    .sort({ createdAt: -1, _id: -1 })
-    .limit(lim + 1)
-    .lean();
-
-  const hasMore = rows.length > lim;
-  const slice = hasMore ? rows.slice(0, lim) : rows;
-  const last = slice[slice.length - 1];
-  const nextCursor = hasMore && last ? encodeInviteCursor(last.createdAt, last._id) : null;
+  const { entries, nextCursor } = await listMergedPendingInvites(orgId, { limit: lim, cursor });
 
   return {
-    items: slice.map((row) =>
-      formatInvite(row, {
-        includeContact,
-        expiresAt: row.inviteTokenExpiresAt || undefined,
-      })
+    items: entries.map(({ source, row }) =>
+      source === "legacy"
+        ? formatLegacyMembershipInvite(row, {
+            includeContact,
+            expiresAt: row.inviteTokenExpiresAt || undefined,
+          })
+        : formatInvite(row, {
+            includeContact,
+            expiresAt: row.inviteTokenExpiresAt || undefined,
+          })
     ),
-    nextCursor,
+    nextCursor: nextCursor ? encodeInviteCursor(nextCursor.createdAt, nextCursor.id) : null,
   };
 }
 
@@ -605,18 +609,7 @@ async function regenerateInvite(orgId, actor, inviteId) {
 
 async function revokeInvite(orgId, actor, inviteId) {
   await assertOrgPermission(orgId, actor, PERMISSION.INVITES_REVOKE);
-  const invite = await SharedAdminOrgInvite.findOne({
-    _id: inviteId,
-    org: orgId,
-    status: "pending",
-    inviteRevokedAt: null,
-  });
-  if (!invite) {
-    const err = new Error("Invite not found");
-    err.status = 404;
-    throw err;
-  }
-  await revokeOrgInvite(inviteId);
+  await revokePendingInviteById(orgId, inviteId);
   await appendMemberAudit(orgId, {
     action: "invite.revoked",
     actorUserId: actor._id,

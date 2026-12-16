@@ -8,6 +8,7 @@ const User = require("../../../shared/models/User");
 const sharedAdminRoutes = require("../sharedAdmin.routes");
 const adminRoutes = require("../../admin/admin.routes");
 const accountsService = require("../../account-teams/accounts.service");
+const accountsRoutes = require("../../account-teams/accounts.routes");
 const SharedAdminOrgInvite = require("../models/SharedAdminOrgInvite");
 const { adminApps } = require("../../marketplace/marketplace.routes");
 
@@ -36,6 +37,7 @@ app.use(express.json());
 app.use("/api/admin", adminRoutes);
 app.use("/api/admin", sharedAdminRoutes);
 app.use("/api/admin/apps", adminApps);
+app.use("/api/accounts", accountsRoutes);
 
 function nonce() {
   return `${Date.now().toString(36)}${Math.random().toString(16).slice(2, 8)}`;
@@ -656,36 +658,135 @@ describe("shared-admin users & roles API", () => {
     expect(expired.body.code).toBe("invalid_invite");
   });
 
-  it("lists and revokes account-teams email invites via shared-admin invites API", async () => {
-    const adminId = new mongoose.Types.ObjectId();
-    const { account } = await seedOrg(adminId, `admin.bridge.${nonce()}@example.test`);
-    const email = `bridge.${nonce()}@example.test`;
-    await accountsService.addMemberByEmail(account._id, { _id: adminId }, { email, role: "editor" });
-
+  async function assertAccountTeamsMembersInvite({ accountId, adminId, email, flagOn }) {
+    process.env.SHARED_ADMIN_API_ENABLED = flagOn ? "true" : "false";
     const auth = `Bearer ${tokenFor(adminId)}`;
-    const members = await request(app)
-      .get(`/api/admin/orgs/${account._id}/members`)
+    const before = await request(app)
+      .get(`/api/accounts/${accountId}/members`)
       .set("Authorization", auth);
-    expect(members.status).toBe(200);
-    expect(members.body.items.some((m) => m.email === email || m.emailMasked)).toBe(false);
+    expect(before.status).toBe(200);
+    const emailNorm = email.toLowerCase();
+    expect(
+      before.body.members.some((m) => m.status === "invited" && m.email?.toLowerCase() === emailNorm)
+    ).toBe(false);
 
+    const created = await request(app)
+      .post(`/api/accounts/${accountId}/members`)
+      .set("Authorization", auth)
+      .send({ email, role: "editor" });
+    expect(created.status).toBe(201);
+
+    expect(created.body.member?.status).toBe("invited");
+    expect(created.body.member?.email?.toLowerCase()).toBe(emailNorm);
+
+    const after = await request(app)
+      .get(`/api/accounts/${accountId}/members`)
+      .set("Authorization", auth);
+    expect(after.status).toBe(200);
+    const invited = after.body.members.find(
+      (m) => String(m.id) === String(created.body.member.id)
+    );
+    expect(invited?.status).toBe("invited");
+    expect(invited?.email?.toLowerCase()).toBe(emailNorm);
+    process.env.SHARED_ADMIN_API_ENABLED = "true";
+    return invited || created.body.member;
+  }
+
+  it("keeps account-teams members list invited rows with flag on or off", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const { account } = await seedOrg(adminId, `admin.flag.${nonce()}@example.test`);
+    const emailOff = `off.${nonce()}@example.test`;
+    const invitedOff = await assertAccountTeamsMembersInvite({
+      accountId: account._id,
+      adminId,
+      email: emailOff,
+      flagOn: false,
+    });
+    const legacyOnly = await SharedAdminOrgInvite.findOne({ org: account._id, email: emailOff });
+    expect(legacyOnly).toBeNull();
+
+    const emailOn = `on.${nonce()}@example.test`;
+    const invitedOn = await assertAccountTeamsMembersInvite({
+      accountId: account._id,
+      adminId,
+      email: emailOn,
+      flagOn: true,
+    });
+    const linked = await SharedAdminOrgInvite.findOne({
+      org: account._id,
+      legacyMembershipId: invitedOn.id,
+    }).lean();
+    expect(linked).toBeTruthy();
+    expect(invitedOff.id).not.toEqual(invitedOn.id);
+  });
+
+  it("GET shared-admin invites is read-only and lists both invite sources", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const { account } = await seedOrg(adminId, `admin.read.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+
+    const legacyEmail = `legacy.${nonce()}@example.test`;
+    await AccountMembership.create({
+      account: account._id,
+      email: legacyEmail,
+      role: "viewer",
+      status: "invited",
+      inviteTokenHash: "abc",
+      inviteTokenExpiresAt: new Date(Date.now() + 3600_000),
+    });
+
+    const storeEmail = `store.${nonce()}@example.test`;
+    await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ email: storeEmail, role: "editor" });
+
+    const membershipBefore = await AccountMembership.countDocuments({ account: account._id });
     const invites = await request(app)
       .get(`/api/admin/orgs/${account._id}/invites`)
       .set("Authorization", auth);
+    const membershipAfter = await AccountMembership.countDocuments({ account: account._id });
     expect(invites.status).toBe(200);
-    const row = invites.body.items.find((i) => i.email === email);
-    expect(row).toBeTruthy();
-    expect(row.status).toBe("pending");
+    expect(membershipBefore).toBe(membershipAfter);
+    expect(invites.body.items.some((i) => i.email === legacyEmail)).toBe(true);
+    expect(invites.body.items.some((i) => i.email === storeEmail)).toBe(true);
+  });
 
-    const revoke = await request(app)
-      .delete(`/api/admin/orgs/${account._id}/invites/${row.id}`)
-      .set("Authorization", auth);
-    expect(revoke.status).toBe(204);
+  it("revokes the same invite from shared-admin or account-teams DELETE", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const { account } = await seedOrg(adminId, `admin.revoke.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+    const email = `revokeX.${nonce()}@example.test`;
 
-    const after = await request(app)
-      .get(`/api/admin/orgs/${account._id}/invites`)
+    const invited = await assertAccountTeamsMembersInvite({
+      accountId: account._id,
+      adminId,
+      email,
+      flagOn: true,
+    });
+    const orgInvite = await SharedAdminOrgInvite.findOne({ legacyMembershipId: invited.id }).lean();
+    expect(orgInvite).toBeTruthy();
+
+    const viaSharedAdmin = await request(app)
+      .delete(`/api/admin/orgs/${account._id}/invites/${orgInvite._id}`)
       .set("Authorization", auth);
-    expect(after.body.items.find((i) => i.id === row.id)).toBeUndefined();
+    expect(viaSharedAdmin.status).toBe(204);
+    expect(await AccountMembership.findById(invited.id).lean()).toBeNull();
+
+    const email2 = `revokeY.${nonce()}@example.test`;
+    const invited2 = await assertAccountTeamsMembersInvite({
+      accountId: account._id,
+      adminId,
+      email: email2,
+      flagOn: true,
+    });
+    const viaAccounts = await request(app)
+      .delete(`/api/accounts/${account._id}/members/${invited2.id}`)
+      .set("Authorization", auth);
+    expect(viaAccounts.status).toBe(200);
+    const orgAfter = await SharedAdminOrgInvite.findOne({ legacyMembershipId: invited2.id }).lean();
+    expect(orgAfter?.status).not.toBe("pending");
   });
 
   it("blocks members audit for viewers", async () => {

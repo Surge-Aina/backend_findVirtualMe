@@ -57,6 +57,13 @@ const sharedAdminOrgInviteSchema = new mongoose.Schema(
       ref: "AccountMembership",
       default: null,
     },
+    legacyMembershipId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "AccountMembership",
+      default: null,
+      index: true,
+      sparse: true,
+    },
   },
   { timestamps: true }
 );

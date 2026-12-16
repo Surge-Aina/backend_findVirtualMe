@@ -6,6 +6,7 @@ const Portfolio = require("../portfolios/models/Portfolio");
 const { ROLE_RANK } = require("./accountAccess.service");
 const { isSuperAdminUser, logSuperAdminAction } = require("./superAdmin.service");
 const { isAdminShellEnabledForAccount } = require("../../shared/config/adminShell");
+const { isSharedAdminApiEnabled } = require("../../shared/config/sharedAdminApi");
 
 function normalizeEmail(email) {
   return String(email || "")
@@ -212,7 +213,7 @@ async function listMembers(accountId, actor, options = {}) {
     : [];
   const userById = new Map(users.map((u) => [String(u._id), u]));
 
-  return filtered.map((row) => {
+  const memberPayloads = filtered.map((row) => {
     const linkedUser = row.user ? userById.get(String(row.user)) : null;
     const name =
       memberDisplayName(linkedUser) ||
@@ -232,6 +233,25 @@ async function listMembers(accountId, actor, options = {}) {
     }
     return payload;
   });
+
+  const orgOnlyInvites = await listOrgOnlyPendingInvitesForMembersList(accountId);
+  for (const invite of orgOnlyInvites) {
+    const payload = {
+      id: invite._id,
+      userId: null,
+      name: invite.email || "Invited member",
+      role: invite.role,
+      status: "invited",
+    };
+    if (includeEmails) {
+      payload.email = invite.email;
+      payload.createdAt = invite.createdAt;
+      payload.updatedAt = invite.updatedAt;
+    }
+    memberPayloads.push(payload);
+  }
+
+  return memberPayloads;
 }
 
 /** Same visibility rules as listMembers (viewer+ read, emails for admins only). */
@@ -240,20 +260,21 @@ async function listMembersForOrgReader(accountId, actor) {
 }
 
 const {
+  mintInviteForMembership,
   revokeInvitesForMembership,
   sendInviteEmailIfConfigured,
   acceptInviteWithToken,
+  hashInviteToken,
   INVITE_TTL_MS,
 } = require("./accountInvite.service");
 const SharedAdminOrgInvite = require("../shared-admin/models/SharedAdminOrgInvite");
 const {
-  createEmailOrgInviteForAccount,
   findPendingInviteByContact,
-  syncLegacyMembershipInvitesToOrg,
   acceptSharedAdminOrgInvite,
-  revokeOrgInvite,
+  revokePendingInviteById,
+  linkOrgInviteToLegacyMembership,
+  listOrgOnlyPendingInvitesForMembersList,
 } = require("../shared-admin/sharedAdminInvite.service");
-const { hashInviteToken } = require("./accountInvite.service");
 
 async function addMemberByEmail(accountId, actor, { email, role }) {
   if (!["account_admin", "editor", "viewer"].includes(role)) {
@@ -270,14 +291,11 @@ async function addMemberByEmail(accountId, actor, { email, role }) {
     await requireAccountAdmin(accountId, actor._id);
   }
 
-  await syncLegacyMembershipInvitesToOrg(accountId);
-
   const existingMembership = await AccountMembership.findOne({
     account: accountId,
     email: normalized,
-    status: "active",
   }).lean();
-  if (existingMembership) {
+  if (existingMembership?.status === "active") {
     const err = new Error("This email is already an active member of the workspace");
     err.status = 409;
     throw err;
@@ -291,12 +309,38 @@ async function addMemberByEmail(accountId, actor, { email, role }) {
   }
 
   const invitedBy = isSuperAdminUser(actor) ? null : actor._id;
-  const { inviteDoc, inviteLink, expiresAt } = await createEmailOrgInviteForAccount(accountId, {
-    email: normalized,
-    role,
-    invitedBy,
+  const membership = await AccountMembership.findOneAndUpdate(
+    { account: accountId, email: normalized },
+    {
+      $set: {
+        user: null,
+        role,
+        status: "invited",
+        invitedBy,
+        inviteChannel: "email",
+      },
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
+  );
+
+  const { inviteLink, expiresAt, rawToken } = await mintInviteForMembership(membership._id, {
     ttlMs: INVITE_TTL_MS,
   });
+  const refreshed = await AccountMembership.findById(membership._id)
+    .select("inviteTokenHash inviteTokenExpiresAt")
+    .lean();
+
+  if (isSharedAdminApiEnabled()) {
+    await linkOrgInviteToLegacyMembership({
+      orgId: accountId,
+      membershipId: membership._id,
+      role,
+      email: normalized,
+      invitedBy,
+      inviteTokenHash: refreshed.inviteTokenHash || hashInviteToken(rawToken),
+      inviteTokenExpiresAt: refreshed.inviteTokenExpiresAt || expiresAt,
+    });
+  }
 
   const account = await Account.findById(accountId).select("name").lean();
   const emailResult = await sendInviteEmailIfConfigured({
@@ -310,19 +354,19 @@ async function addMemberByEmail(accountId, actor, { email, role }) {
     JSON.stringify({
       event: "workspace_invite_created",
       accountId: String(accountId),
-      inviteId: String(inviteDoc._id),
+      membershipId: String(membership._id),
       emailSent: emailResult.emailSent,
     })
   );
 
   return {
     member: {
-      id: inviteDoc._id,
+      id: membership._id,
       userId: null,
-      email: normalized,
-      name: normalized,
-      role: inviteDoc.role,
-      status: "invited",
+      email: membership.email,
+      name: membership.email,
+      role: membership.role,
+      status: membership.status,
     },
     invite: {
       inviteLink,
@@ -417,14 +461,20 @@ async function removeMember(accountId, actor, membershipId) {
     await requireAccountAdmin(accountId, actor._id);
   }
 
-  const pendingInvite = await SharedAdminOrgInvite.findOne({
+  const pendingMembership = await AccountMembership.findOne({
+    _id: membershipId,
+    account: accountId,
+    status: "invited",
+    inviteRevokedAt: null,
+  }).lean();
+  const pendingOrgInvite = await SharedAdminOrgInvite.findOne({
     _id: membershipId,
     org: accountId,
     status: "pending",
     inviteRevokedAt: null,
   }).lean();
-  if (pendingInvite) {
-    await revokeOrgInvite(membershipId);
+  if (pendingMembership || pendingOrgInvite) {
+    await revokePendingInviteById(accountId, membershipId);
     return { removed: true };
   }
 
