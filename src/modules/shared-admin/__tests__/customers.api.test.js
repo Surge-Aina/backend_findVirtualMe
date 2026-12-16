@@ -14,6 +14,7 @@ const {
   dropCustomerIdentityIndexes,
 } = require("../customerIdentityNormalization");
 const SharedAdminCustomerIdentityLock = require("../models/SharedAdminCustomerIdentityLock");
+const { emailLockKey } = require("../customerIdentityLocks");
 
 jest.mock("../../../shared/middleware/auth", () => {
   const jsonwebtoken = require("jsonwebtoken");
@@ -367,6 +368,71 @@ describe("shared-admin customers API", () => {
     }
     await ensureCustomerIdentityIndexes();
   }, 60000);
+
+  async function plantStaleEmailLock(orgId, email) {
+    await SharedAdminCustomerIdentityLock.create({
+      org: orgId,
+      lockKey: emailLockKey(email.trim().toLowerCase()),
+      customerId: new mongoose.Types.ObjectId(),
+    });
+  }
+
+  async function expectCreateSucceedsFast(account, token, email, phone) {
+    const started = Date.now();
+    const res = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `stale-${nonce()}`)
+      .send({ name: "Reclaim", email, phone });
+    expect(res.status).toBe(201);
+    expect(res.status).toBeLessThan(500);
+    expect(Date.now() - started).toBeLessThan(1000);
+    return res;
+  }
+
+  it("reclaims a planted stale identity lock quickly with unique indexes", async () => {
+    const { account, token } = await seedOrg();
+    const email = `staleidx.${nonce()}@example.test`;
+    await plantStaleEmailLock(account._id, email);
+    await expectCreateSucceedsFast(account, token, email, "+14155552001");
+  });
+
+  it("reclaims a planted stale identity lock quickly without unique indexes", async () => {
+    await dropCustomerIdentityIndexes();
+    const { account, token } = await seedOrg();
+    const email = `staleno.${nonce()}@example.test`;
+    await plantStaleEmailLock(account._id, email);
+    await expectCreateSucceedsFast(account, token, email, "+14155552002");
+    await ensureCustomerIdentityIndexes();
+  });
+
+  it("parallel create against a planted stale lock keeps one row", async () => {
+    await dropCustomerIdentityIndexes();
+    const { account, token } = await seedOrg();
+    const email = `stalepar.${nonce()}@example.test`;
+    await plantStaleEmailLock(account._id, email);
+    const attempts = await Promise.all(
+      Array.from({ length: 4 }, (_, i) =>
+        request(app)
+          .post(`/api/admin/orgs/${account._id}/customers`)
+          .set("Authorization", `Bearer ${token}`)
+          .set("Idempotency-Key", `stale-par-${nonce()}-${i}`)
+          .send({ name: `P${i}`, email })
+      )
+    );
+    expect(attempts.every((res) => res.status < 500)).toBe(true);
+    const created = attempts.filter((res) => res.status === 201);
+    const dup = attempts.filter((res) => res.status === 409 && res.body.code === "duplicate_customer");
+    expect(created).toHaveLength(1);
+    expect(created.length + dup.length).toBe(4);
+    const rows = await SharedAdminCustomer.countDocuments({
+      org: account._id,
+      normalizedEmail: email,
+      ...canonicalFilter,
+    });
+    expect(rows).toBe(1);
+    await ensureCustomerIdentityIndexes();
+  }, 10000);
 
   it("returns 422 when search q is not email or phone", async () => {
     const { account, token } = await seedOrg();

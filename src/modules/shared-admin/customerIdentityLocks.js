@@ -47,8 +47,36 @@ function customerHoldsLockKey(customer, lockKey) {
   return false;
 }
 
+async function findIdentityLockWithOwner(orgId, lockKey, session) {
+  const lockQ = SharedAdminCustomerIdentityLock.findOne({ org: orgId, lockKey });
+  if (session) lockQ.session(session);
+  const lock = await lockQ.lean();
+  if (!lock) return { lock: null, owner: null };
+  const owner = await loadCustomerForLock(orgId, lock.customerId, session);
+  return { lock, owner };
+}
+
+/**
+ * Remove a stale lock outside any order transaction. Deleting stale rows inside an
+ * active transaction aborts with Mongo 251 and can spin retries indefinitely.
+ */
+async function reclaimStaleIdentityLock(orgId, lockKey) {
+  const { lock, owner } = await findIdentityLockWithOwner(orgId, lockKey, null);
+  if (!lock) return false;
+  if (owner && customerHoldsLockKey(owner, lockKey)) return false;
+  const del = await SharedAdminCustomerIdentityLock.findOneAndDelete({
+    _id: lock._id,
+    org: orgId,
+    lockKey,
+    customerId: lock.customerId,
+  });
+  return Boolean(del);
+}
+
 async function claimOneCustomerIdentityLock(orgId, lockKey, matchedField, customerId, session) {
   for (let attempt = 0; attempt < MAX_LOCK_CLAIM_ATTEMPTS; attempt += 1) {
+    await reclaimStaleIdentityLock(orgId, lockKey);
+
     const owned = await SharedAdminCustomerIdentityLock.findOne({
       org: orgId,
       lockKey,
@@ -58,6 +86,17 @@ async function claimOneCustomerIdentityLock(orgId, lockKey, matchedField, custom
       .lean();
     if (owned) return;
 
+    const { lock: preLock, owner: preOwner } = await findIdentityLockWithOwner(
+      orgId,
+      lockKey,
+      session
+    );
+    if (preLock && String(preLock.customerId) !== String(customerId)) {
+      if (preOwner && customerHoldsLockKey(preOwner, lockKey)) {
+        throw duplicateCustomerError(preOwner, matchedField);
+      }
+    }
+
     try {
       await SharedAdminCustomerIdentityLock.create(
         [{ org: orgId, lockKey, customerId }],
@@ -66,23 +105,15 @@ async function claimOneCustomerIdentityLock(orgId, lockKey, matchedField, custom
       return;
     } catch (err) {
       if (err?.code !== 11000) throw err;
-      const lockQ = SharedAdminCustomerIdentityLock.findOne({ org: orgId, lockKey });
-      lockQ.session(session);
-      const lock = await lockQ.lean();
+      const { lock, owner } = await findIdentityLockWithOwner(orgId, lockKey, session);
       if (!lock) continue;
-
       if (String(lock.customerId) === String(customerId)) return;
-
-      const owner = await loadCustomerForLock(orgId, lock.customerId, session);
       if (owner && customerHoldsLockKey(owner, lockKey)) {
         throw duplicateCustomerError(owner, matchedField);
       }
-
-      const removed = await SharedAdminCustomerIdentityLock.deleteOne(
-        { _id: lock._id, org: orgId },
-        { session }
-      );
-      if (removed.deletedCount) continue;
+      if (!owner && String(lock.customerId) !== String(customerId)) {
+        continue;
+      }
     }
   }
   throw identityLockContentionError();
@@ -184,5 +215,6 @@ module.exports = {
   claimCustomerIdentityLocks,
   releaseCustomerIdentityLocks,
   syncCustomerIdentityLocks,
+  reclaimStaleIdentityLock,
   MAX_LOCK_CLAIM_ATTEMPTS,
 };
