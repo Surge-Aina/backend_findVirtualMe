@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const SharedAdminCustomer = require("../models/SharedAdminCustomer");
 const {
   migrateCustomerIdentityNormalization,
+  migrateCollidingStampedIdentities,
   ensureCustomerIdentityIndexes,
   IDENTITY_NORMALIZED_VERSION,
   INDEX_NAMES,
@@ -114,6 +115,33 @@ describe("customerIdentityNormalization", () => {
 
     const flagged = await SharedAdminCustomer.findOne({ firstName: "Dup" }).lean();
     expect(flagged.duplicateOf).toBeTruthy();
+  });
+
+  it("flags pre-stamped colliding rows so unique indexes build on boot", async () => {
+    const dupEmail = `stamped-dup.${Date.now()}@example.test`;
+    const first = await SharedAdminCustomer.create({
+      org,
+      firstName: "One",
+      email: dupEmail,
+      normalizedEmail: dupEmail,
+      identityNormalizedVersion: IDENTITY_NORMALIZED_VERSION,
+      duplicateOf: null,
+    });
+    await SharedAdminCustomer.create({
+      org,
+      firstName: "Two",
+      email: dupEmail,
+      normalizedEmail: dupEmail,
+      identityNormalizedVersion: IDENTITY_NORMALIZED_VERSION,
+      duplicateOf: null,
+    });
+    await migrateCollidingStampedIdentities();
+    const second = await SharedAdminCustomer.findOne({ org, firstName: "Two" }).lean();
+    expect(second.duplicateOf).toEqual(first._id);
+    await ensureCustomerIdentityIndexes();
+    const indexes = await SharedAdminCustomer.collection.indexes();
+    const byName = Object.fromEntries(indexes.map((idx) => [idx.name, idx]));
+    expect(byName[INDEX_NAMES.email]?.unique).toBe(true);
   });
 
   it("creates both unique partial indexes after normalization", async () => {

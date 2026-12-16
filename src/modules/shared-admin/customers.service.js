@@ -16,6 +16,7 @@ const {
 const { customerHasOrders } = require("./customerOrderLinking");
 const { emitCustomerIntegrationEvent } = require("./customerIntegrations");
 const { IDENTITY_NORMALIZED_VERSION } = require("./customerIdentityNormalization");
+const { claimCustomerIdentityLocks } = require("./customerIdentityLocks");
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -357,6 +358,7 @@ async function createCustomer(orgId, actor, body, idempotencyKey) {
 
   const session = await mongoose.startSession();
   let doc;
+  const customerId = new mongoose.Types.ObjectId();
   try {
     await session.withTransaction(async () => {
       const { existingByEmail, existingByPhone } = await findDuplicateExisting(
@@ -370,9 +372,19 @@ async function createCustomer(orgId, actor, body, idempotencyKey) {
       if (existingByPhone) {
         throw duplicateCustomerError(existingByPhone, "phone");
       }
+      await claimCustomerIdentityLocks(
+        orgId,
+        {
+          normalizedEmail: fields.normalizedEmail,
+          phoneE164: fields.phoneE164,
+        },
+        customerId,
+        session
+      );
       const [created] = await SharedAdminCustomer.create(
         [
           {
+            _id: customerId,
             org: orgId,
             ...fields,
             duplicateOf: null,

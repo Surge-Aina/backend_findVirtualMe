@@ -9,7 +9,11 @@ const SharedAdminCustomer = require("../models/SharedAdminCustomer");
 const SharedAdminCustomerEvent = require("../models/SharedAdminCustomerEvent");
 const SharedAdminOrder = require("../models/SharedAdminOrder");
 const sharedAdminRoutes = require("../sharedAdmin.routes");
-const { ensureCustomerIdentityIndexes } = require("../customerIdentityNormalization");
+const {
+  ensureCustomerIdentityIndexes,
+  dropCustomerIdentityIndexes,
+} = require("../customerIdentityNormalization");
+const SharedAdminCustomerIdentityLock = require("../models/SharedAdminCustomerIdentityLock");
 
 jest.mock("../../../shared/middleware/auth", () => {
   const jsonwebtoken = require("jsonwebtoken");
@@ -216,30 +220,50 @@ describe("shared-admin customers API", () => {
     expect(dup.body.code).toBe("duplicate_customer");
   });
 
-  it("parallel duplicate create keeps one row per email", async () => {
-    const trials = Math.min(Math.max(parseInt(process.env.CUSTOMER_RACE_TRIALS || "20", 10) || 20, 1), 50);
+  const canonicalFilter = {
+    $or: [{ duplicateOf: null }, { duplicateOf: { $exists: false } }],
+  };
+
+  async function parallelCreateTrials(parallelism, trials) {
     const { account, token } = await seedOrg();
     for (let t = 0; t < trials; t += 1) {
-      const email = `parc.${nonce()}.${t}@example.test`;
+      const email = `parc${parallelism}.${nonce()}.${t}@example.test`;
+      await SharedAdminCustomerIdentityLock.deleteMany({ org: account._id });
       const attempts = await Promise.all(
-        [1, 2, 3, 4].map((n) =>
+        Array.from({ length: parallelism }, (_, i) =>
           request(app)
             .post(`/api/admin/orgs/${account._id}/customers`)
             .set("Authorization", `Bearer ${token}`)
-            .set("Idempotency-Key", `parc-${nonce()}-${n}`)
-            .send({ name: `P${n}`, email })
+            .set("Idempotency-Key", `parc-${parallelism}-${nonce()}-${i}`)
+            .send({ name: `P${i}`, email })
         )
       );
+      const serverErrors = attempts.filter((res) => res.status >= 500);
+      expect(serverErrors).toHaveLength(0);
       const created = attempts.filter((res) => res.status === 201);
       const dup = attempts.filter((res) => res.status === 409 && res.body.code === "duplicate_customer");
-      expect(created.length + dup.length).toBe(4);
+      expect(created.length + dup.length).toBe(parallelism);
       expect(created).toHaveLength(1);
       const rows = await SharedAdminCustomer.countDocuments({
         org: account._id,
         normalizedEmail: email,
+        ...canonicalFilter,
       });
       expect(rows).toBe(1);
     }
+  }
+
+  it("parallel duplicate create keeps one row per email", async () => {
+    const trials = Math.min(Math.max(parseInt(process.env.CUSTOMER_RACE_TRIALS || "20", 10) || 20, 1), 50);
+    await parallelCreateTrials(4, trials);
+  });
+
+  it("parallel create stays safe when identity unique indexes are missing", async () => {
+    const trials = Math.min(Math.max(parseInt(process.env.CUSTOMER_RACE_TRIALS || "20", 10) || 20, 1), 50);
+    await dropCustomerIdentityIndexes();
+    await parallelCreateTrials(4, trials);
+    await parallelCreateTrials(8, trials);
+    await ensureCustomerIdentityIndexes();
   });
 
   it("returns 422 when search q is not email or phone", async () => {

@@ -1,5 +1,6 @@
 const {
   migrateCustomerIdentityNormalization,
+  migrateCollidingStampedIdentities,
   ensureCustomerIdentityIndexes,
 } = require("./customerIdentityNormalization");
 
@@ -13,6 +14,7 @@ function formatStartupError(err) {
 
 function startCustomerIdentityNormalization() {
   void migrateCustomerIdentityNormalization()
+    .then(() => migrateCollidingStampedIdentities())
     .then(() => ensureCustomerIdentityIndexes())
     .catch((err) => {
       console.error(JSON.stringify(formatStartupError(err)));
