@@ -16,6 +16,43 @@ const {
 const { customerHasOrders } = require("./customerOrderLinking");
 const { emitCustomerIntegrationEvent } = require("./customerIntegrations");
 const { IDENTITY_NORMALIZED_VERSION } = require("./customerIdentityNormalization");
+const {
+  claimCustomerIdentityLocks,
+  releaseCustomerIdentityLocks,
+  syncCustomerIdentityLocks,
+} = require("./customerIdentityLocks");
+
+const MAX_CUSTOMER_TX_ATTEMPTS = 3;
+
+async function runCustomerTransaction(work) {
+  const session = await mongoose.startSession();
+  try {
+    let lastError;
+    for (let attempt = 0; attempt < MAX_CUSTOMER_TX_ATTEMPTS; attempt += 1) {
+      try {
+        let result;
+        await session.withTransaction(
+          async () => {
+            result = await work(session);
+          },
+          { maxCommitTimeMS: 15000 }
+        );
+        return result;
+      } catch (err) {
+        lastError = err;
+        if (err?.isDuplicateCustomer || (err?.status && err.status < 500)) throw err;
+        const labels = err?.errorLabels || err?.errorLabelSet;
+        const transient =
+          (labels && (labels.has?.("TransientTransactionError") || labels.has?.("UnknownTransactionCommitResult"))) ||
+          err?.code === 251;
+        if (!transient || attempt === MAX_CUSTOMER_TX_ATTEMPTS - 1) throw err;
+      }
+    }
+    throw lastError;
+  } finally {
+    await session.endSession();
+  }
+}
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -355,10 +392,10 @@ async function createCustomer(orgId, actor, body, idempotencyKey) {
     return reservation.replay;
   }
 
-  const session = await mongoose.startSession();
+  const customerId = new mongoose.Types.ObjectId();
   let doc;
   try {
-    await session.withTransaction(async () => {
+    doc = await runCustomerTransaction(async (session) => {
       const { existingByEmail, existingByPhone } = await findDuplicateExisting(
         orgId,
         fields.normalizedEmail,
@@ -370,9 +407,19 @@ async function createCustomer(orgId, actor, body, idempotencyKey) {
       if (existingByPhone) {
         throw duplicateCustomerError(existingByPhone, "phone");
       }
+      await claimCustomerIdentityLocks(
+        orgId,
+        {
+          normalizedEmail: fields.normalizedEmail,
+          phoneE164: fields.phoneE164,
+        },
+        customerId,
+        session
+      );
       const [created] = await SharedAdminCustomer.create(
         [
           {
+            _id: customerId,
             org: orgId,
             ...fields,
             duplicateOf: null,
@@ -381,11 +428,12 @@ async function createCustomer(orgId, actor, body, idempotencyKey) {
         ],
         { session }
       );
-      doc = created;
+      return created;
     });
   } catch (err) {
     await abandonCustomerCreateIdempotency(orgId, key);
     if (err?.code === "duplicate_customer" || err?.isDuplicateCustomer) throw err;
+    if (err?.code === "service_unavailable") throw err;
     const dup = await findDuplicateExisting(orgId, fields.normalizedEmail, fields.phoneE164);
     const mapped = mapMongoDuplicateKey(err, dup);
     if (mapped) throw mapped;
@@ -396,8 +444,6 @@ async function createCustomer(orgId, actor, body, idempotencyKey) {
       throw duplicateCustomerError(dup.existingByPhone, "phone");
     }
     throw err;
-  } finally {
-    await session.endSession();
   }
 
   try {
@@ -500,14 +546,46 @@ async function updateCustomer(orgId, actor, customerId, body, ifMatch) {
   if (fields.email !== undefined && fields.email !== current.email) changed.push("email");
   if (fields.phone !== undefined && fields.phone !== current.phone) changed.push("phone");
 
-  for (const [key, value] of Object.entries(fields)) {
-    current.set(key, value);
-  }
-  current.version = versionNumber + 1;
+  const beforeSnapshot = current.toObject();
 
+  let updated;
   try {
-    await current.save();
+    updated = await runCustomerTransaction(async (session) => {
+      const row = await SharedAdminCustomer.findOne({
+        _id: customerId,
+        org: orgId,
+        version: versionNumber,
+      }).session(session);
+      if (!row) {
+        const err = new Error("Customer version does not match");
+        err.status = 412;
+        err.code = "version_conflict";
+        throw err;
+      }
+      if (row.status === "archived") {
+        throw customerArchivedError();
+      }
+      const { existingByEmail: dupEmail, existingByPhone: dupPhone } = await findDuplicateExisting(
+        orgId,
+        nextEmail,
+        nextPhone
+      );
+      if (dupEmail && String(dupEmail._id) !== String(customerId)) {
+        throw duplicateCustomerError(dupEmail, "email");
+      }
+      if (dupPhone && String(dupPhone._id) !== String(customerId)) {
+        throw duplicateCustomerError(dupPhone, "phone");
+      }
+      await syncCustomerIdentityLocks(orgId, customerId, beforeSnapshot, fields, session);
+      for (const [key, value] of Object.entries(fields)) {
+        row.set(key, value);
+      }
+      row.version = versionNumber + 1;
+      await row.save({ session });
+      return row;
+    });
   } catch (err) {
+    if (err?.isDuplicateCustomer || err?.code === "service_unavailable") throw err;
     const dup = await findDuplicateExisting(orgId, nextEmail, nextPhone);
     const mapped = mapMongoDuplicateKey(err, dup);
     if (mapped) throw mapped;
@@ -516,13 +594,13 @@ async function updateCustomer(orgId, actor, customerId, body, ifMatch) {
 
   if (changed.length) {
     await emitCustomerIntegrationEvent(orgId, "customer.updated", {
-      customerId: current._id,
-      status: current.status,
-      version: current.version,
+      customerId: updated._id,
+      status: updated.status,
+      version: updated.version,
       changed,
     });
   }
-  return formatCustomer(current);
+  return formatCustomer(updated);
 }
 
 async function archiveCustomer(orgId, actor, customerId) {
@@ -603,10 +681,31 @@ async function deleteCustomer(orgId, actor, customerId) {
     err.code = "customer_has_orders";
     throw err;
   }
-  const result = await SharedAdminCustomer.deleteOne({ _id: customerId, org: orgId });
-  if (!result.deletedCount) {
+  const existing = await SharedAdminCustomer.findOne({ _id: customerId, org: orgId });
+  if (!existing) {
     const err = new Error("Customer not found");
     err.status = 404;
+    throw err;
+  }
+  try {
+    await runCustomerTransaction(async (session) => {
+      const row = await SharedAdminCustomer.findOne({ _id: customerId, org: orgId }).session(session);
+      if (!row) {
+        const err = new Error("Customer not found");
+        err.status = 404;
+        throw err;
+      }
+      await releaseCustomerIdentityLocks(orgId, row, session);
+      const result = await SharedAdminCustomer.deleteOne({ _id: customerId, org: orgId }, { session });
+      if (!result.deletedCount) {
+        const err = new Error("Customer not found");
+        err.status = 404;
+        throw err;
+      }
+    });
+  } catch (err) {
+    if (err?.status === 404) throw err;
+    if (err?.code === "service_unavailable") throw err;
     throw err;
   }
 }

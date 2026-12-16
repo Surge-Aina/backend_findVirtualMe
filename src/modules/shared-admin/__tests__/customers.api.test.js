@@ -9,7 +9,11 @@ const SharedAdminCustomer = require("../models/SharedAdminCustomer");
 const SharedAdminCustomerEvent = require("../models/SharedAdminCustomerEvent");
 const SharedAdminOrder = require("../models/SharedAdminOrder");
 const sharedAdminRoutes = require("../sharedAdmin.routes");
-const { ensureCustomerIdentityIndexes } = require("../customerIdentityNormalization");
+const {
+  ensureCustomerIdentityIndexes,
+  dropCustomerIdentityIndexes,
+} = require("../customerIdentityNormalization");
+const SharedAdminCustomerIdentityLock = require("../models/SharedAdminCustomerIdentityLock");
 
 jest.mock("../../../shared/middleware/auth", () => {
   const jsonwebtoken = require("jsonwebtoken");
@@ -216,31 +220,153 @@ describe("shared-admin customers API", () => {
     expect(dup.body.code).toBe("duplicate_customer");
   });
 
-  it("parallel duplicate create keeps one row per email", async () => {
-    const trials = Math.min(Math.max(parseInt(process.env.CUSTOMER_RACE_TRIALS || "20", 10) || 20, 1), 50);
+  const canonicalFilter = {
+    $or: [{ duplicateOf: null }, { duplicateOf: { $exists: false } }],
+  };
+
+  async function parallelCreateTrials(parallelism, trials) {
     const { account, token } = await seedOrg();
     for (let t = 0; t < trials; t += 1) {
-      const email = `parc.${nonce()}.${t}@example.test`;
+      const email = `parc${parallelism}.${nonce()}.${t}@example.test`;
+      await SharedAdminCustomerIdentityLock.deleteMany({ org: account._id });
       const attempts = await Promise.all(
-        [1, 2, 3, 4].map((n) =>
+        Array.from({ length: parallelism }, (_, i) =>
           request(app)
             .post(`/api/admin/orgs/${account._id}/customers`)
             .set("Authorization", `Bearer ${token}`)
-            .set("Idempotency-Key", `parc-${nonce()}-${n}`)
-            .send({ name: `P${n}`, email })
+            .set("Idempotency-Key", `parc-${parallelism}-${nonce()}-${i}`)
+            .send({ name: `P${i}`, email })
         )
       );
+      const serverErrors = attempts.filter((res) => res.status >= 500);
+      expect(serverErrors).toHaveLength(0);
       const created = attempts.filter((res) => res.status === 201);
       const dup = attempts.filter((res) => res.status === 409 && res.body.code === "duplicate_customer");
-      expect(created.length + dup.length).toBe(4);
+      expect(created.length + dup.length).toBe(parallelism);
       expect(created).toHaveLength(1);
       const rows = await SharedAdminCustomer.countDocuments({
         org: account._id,
         normalizedEmail: email,
+        ...canonicalFilter,
       });
       expect(rows).toBe(1);
     }
+  }
+
+  it("parallel duplicate create keeps one row per email", async () => {
+    const trials = Math.min(Math.max(parseInt(process.env.CUSTOMER_RACE_TRIALS || "20", 10) || 20, 1), 50);
+    await parallelCreateTrials(4, trials);
   });
+
+  it("parallel create stays safe when identity unique indexes are missing", async () => {
+    const trials = Math.min(Math.max(parseInt(process.env.CUSTOMER_RACE_TRIALS || "20", 10) || 20, 1), 50);
+    await dropCustomerIdentityIndexes();
+    await parallelCreateTrials(4, trials);
+    await parallelCreateTrials(8, trials);
+    await ensureCustomerIdentityIndexes();
+  });
+
+  it("recreates quickly after delete when identity indexes are missing", async () => {
+    await dropCustomerIdentityIndexes();
+    const { account, token } = await seedOrg();
+    const email = `delrec.${nonce()}@example.test`;
+    const created = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ name: "Once", email, phone: "+14155550901" });
+    expect(created.status).toBe(201);
+    const del = await request(app)
+      .delete(`/api/admin/orgs/${account._id}/customers/${created.body.id}`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(del.status).toBe(204);
+    const again = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ name: "Twice", email, phone: "+14155550902" });
+    expect(again.status).toBe(201);
+    const locks = await SharedAdminCustomerIdentityLock.countDocuments({ org: account._id, lockKey: `email:${email}` });
+    expect(locks).toBe(1);
+    await ensureCustomerIdentityIndexes();
+  }, 10000);
+
+  it("recreates quickly after edit moves email away when indexes are missing", async () => {
+    await dropCustomerIdentityIndexes();
+    const { account, token } = await seedOrg();
+    const email = `movrec.${nonce()}@example.test`;
+    const other = `other.${nonce()}@example.test`;
+    const created = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ name: "Holder", email, phone: "+14155550903" });
+    expect(created.status).toBe(201);
+    const patched = await request(app)
+      .patch(`/api/admin/orgs/${account._id}/customers/${created.body.id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("If-Match", String(created.body.version))
+      .send({ email: other });
+    expect(patched.status).toBe(200);
+    const again = await request(app)
+      .post(`/api/admin/orgs/${account._id}/customers`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ name: "New", email, phone: "+14155550904" });
+    expect(again.status).toBe(201);
+    expect(again.status).toBeLessThan(500);
+    const rows = await SharedAdminCustomer.countDocuments({
+      org: account._id,
+      normalizedEmail: email,
+      ...canonicalFilter,
+    });
+    expect(rows).toBe(1);
+    await ensureCustomerIdentityIndexes();
+  }, 10000);
+
+  it("parallel edit vs create on same email keeps one row when indexes are missing", async () => {
+    const trials = 20;
+    await dropCustomerIdentityIndexes();
+    const { account, token } = await seedOrg();
+    for (let t = 0; t < trials; t += 1) {
+      const email = `editcreate.${nonce()}.${t}@example.test`;
+      const seed = await request(app)
+        .post(`/api/admin/orgs/${account._id}/customers`)
+        .set("Authorization", `Bearer ${token}`)
+        .set("Idempotency-Key", `seed-${nonce()}`)
+        .send({
+          name: "Seed",
+          email: `seed.${nonce()}.${t}@example.test`,
+          phone: `+1415555${String(1000 + t).padStart(4, "0")}`,
+        });
+      expect(seed.status).toBe(201);
+      const attempts = await Promise.all([
+        request(app)
+          .patch(`/api/admin/orgs/${account._id}/customers/${seed.body.id}`)
+          .set("Authorization", `Bearer ${token}`)
+          .set("If-Match", String(seed.body.version))
+          .send({ email }),
+        request(app)
+          .post(`/api/admin/orgs/${account._id}/customers`)
+          .set("Authorization", `Bearer ${token}`)
+          .set("Idempotency-Key", `race-${nonce()}`)
+          .send({
+            name: "Race",
+            email,
+            phone: `+1415556${String(1000 + t).padStart(4, "0")}`,
+          }),
+      ]);
+      const serverErrors = attempts.filter((res) => res.status >= 500);
+      expect(serverErrors).toHaveLength(0);
+      const rows = await SharedAdminCustomer.countDocuments({
+        org: account._id,
+        normalizedEmail: email,
+        ...canonicalFilter,
+      });
+      expect(rows).toBe(1);
+    }
+    await ensureCustomerIdentityIndexes();
+  }, 60000);
 
   it("returns 422 when search q is not email or phone", async () => {
     const { account, token } = await seedOrg();

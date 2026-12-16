@@ -127,6 +127,86 @@ async function migrateCustomerIdentityBatch() {
   return { updated, flagged, skipped, stamped: rows.length };
 }
 
+async function flagCollidingStampedIdentitiesBatch() {
+  const baseMatch = {
+    ...CANONICAL,
+    identityNormalizedVersion: IDENTITY_NORMALIZED_VERSION,
+  };
+  let flagged = 0;
+
+  const emailGroups = await SharedAdminCustomer.aggregate([
+    { $match: { ...baseMatch, normalizedEmail: { $gt: "" } } },
+    {
+      $group: {
+        _id: { org: "$org", normalizedEmail: "$normalizedEmail" },
+        ids: { $push: "$_id" },
+        count: { $sum: 1 },
+      },
+    },
+    { $match: { count: { $gt: 1 } } },
+    { $limit: BATCH_SIZE },
+  ]);
+
+  for (const group of emailGroups) {
+    const sorted = [...group.ids].sort((a, b) => String(a).localeCompare(String(b)));
+    const canonicalId = sorted[0];
+    for (const dupId of sorted.slice(1)) {
+      const res = await SharedAdminCustomer.updateOne(
+        { _id: dupId, duplicateOf: null },
+        { $set: { duplicateOf: canonicalId } }
+      );
+      if (res.modifiedCount) flagged += 1;
+    }
+  }
+
+  const phoneGroups = await SharedAdminCustomer.aggregate([
+    { $match: { ...baseMatch, phoneE164: { $gt: "" } } },
+    {
+      $group: {
+        _id: { org: "$org", phoneE164: "$phoneE164" },
+        ids: { $push: "$_id" },
+        count: { $sum: 1 },
+      },
+    },
+    { $match: { count: { $gt: 1 } } },
+    { $limit: BATCH_SIZE },
+  ]);
+
+  for (const group of phoneGroups) {
+    const sorted = [...group.ids].sort((a, b) => String(a).localeCompare(String(b)));
+    const canonicalId = sorted[0];
+    for (const dupId of sorted.slice(1)) {
+      const res = await SharedAdminCustomer.updateOne(
+        { _id: dupId, duplicateOf: null },
+        { $set: { duplicateOf: canonicalId } }
+      );
+      if (res.modifiedCount) flagged += 1;
+    }
+  }
+
+  return { flagged, batches: emailGroups.length + phoneGroups.length };
+}
+
+async function migrateCollidingStampedIdentities() {
+  let totalFlagged = 0;
+  let iterations = 0;
+  for (;;) {
+    const { flagged, batches } = await flagCollidingStampedIdentitiesBatch();
+    totalFlagged += flagged;
+    if (!batches) break;
+    iterations += 1;
+    if (iterations > 5000) break;
+  }
+  if (totalFlagged) {
+    console.info(
+      JSON.stringify({
+        event: "shared_admin_customer_identity_collision_repair",
+        flagged: totalFlagged,
+      })
+    );
+  }
+}
+
 async function migrateCustomerIdentityNormalization() {
   let totalUpdated = 0;
   let totalFlagged = 0;
@@ -200,11 +280,25 @@ async function ensureCustomerIdentityIndexes() {
   }
 }
 
+async function dropCustomerIdentityIndexes() {
+  const existing = await SharedAdminCustomer.collection.indexes().catch(() => []);
+  const names = new Set(existing.map((idx) => idx.name));
+  if (names.has(INDEX_NAMES.email)) {
+    await SharedAdminCustomer.collection.dropIndex(INDEX_NAMES.email).catch(() => {});
+  }
+  if (names.has(INDEX_NAMES.phone)) {
+    await SharedAdminCustomer.collection.dropIndex(INDEX_NAMES.phone).catch(() => {});
+  }
+}
+
 module.exports = {
   IDENTITY_NORMALIZED_VERSION,
   INDEX_NAMES,
   migrateCustomerIdentityNormalization,
+  migrateCollidingStampedIdentities,
   ensureCustomerIdentityIndexes,
+  dropCustomerIdentityIndexes,
   migrateCustomerIdentityBatch,
+  flagCollidingStampedIdentitiesBatch,
   PENDING_NORMALIZATION_FILTER,
 };

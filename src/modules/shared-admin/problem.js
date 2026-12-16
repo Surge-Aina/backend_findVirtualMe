@@ -93,6 +93,14 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
       code === "idempotency_key_reused" ? "Idempotency key reused" : "Unprocessable entity";
     return sendProblem(res, { status: 422, title, detail: err.message, code });
   }
+  if (status === 503) {
+    return sendProblem(res, {
+      status: 503,
+      title: "Service unavailable",
+      detail: err.message,
+      code: err.code === "service_unavailable" ? "service_unavailable" : "service_unavailable",
+    });
+  }
   if (status === 501) {
     return sendProblem(res, {
       status: 501,
