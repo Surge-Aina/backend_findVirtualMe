@@ -260,7 +260,7 @@ async function listMembersForOrgReader(accountId, actor) {
 }
 
 const {
-  mintInviteForMembership,
+  mintInviteForMembershipIfAbsent,
   revokeInvitesForMembership,
   sendInviteEmailIfConfigured,
   acceptInviteWithToken,
@@ -310,9 +310,22 @@ async function addMemberByEmail(accountId, actor, { email, role }) {
   }
 
   const invitedBy = isSuperAdminUser(actor) ? null : actor._id;
+  const alreadyInvitedError = () => {
+    const dup = new Error("An invite is already pending for this contact");
+    dup.status = 409;
+    dup.code = "already_invited";
+    return dup;
+  };
+
   try {
+    const claimFilter = {
+      account: accountId,
+      email: normalized,
+      status: { $ne: "active" },
+      $nor: [{ status: "invited", inviteRevokedAt: null }],
+    };
     const membership = await AccountMembership.findOneAndUpdate(
-      { account: accountId, email: normalized },
+      claimFilter,
       {
         $set: {
           user: null,
@@ -320,17 +333,31 @@ async function addMemberByEmail(accountId, actor, { email, role }) {
           status: "invited",
           invitedBy,
           inviteChannel: "email",
+          inviteRevokedAt: null,
+          inviteTokenUsedAt: null,
+          inviteTokenHash: null,
+          inviteTokenExpiresAt: null,
+        },
+        $setOnInsert: {
+          account: accountId,
+          email: normalized,
         },
       },
       { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
     );
 
-    const { inviteLink, expiresAt, rawToken } = await mintInviteForMembership(membership._id, {
+    if (!membership) {
+      throw alreadyInvitedError();
+    }
+
+    const minted = await mintInviteForMembershipIfAbsent(membership._id, {
       ttlMs: INVITE_TTL_MS,
     });
-    const refreshed = await AccountMembership.findById(membership._id)
-      .select("inviteTokenHash inviteTokenExpiresAt")
-      .lean();
+    if (!minted) {
+      throw alreadyInvitedError();
+    }
+    const { inviteLink, expiresAt, rawToken, tokenHash: mintedHash } = minted;
+    const refreshed = { inviteTokenHash: mintedHash, inviteTokenExpiresAt: expiresAt };
 
     if (isSharedAdminApiEnabled()) {
       await linkOrgInviteToLegacyMembership({
@@ -379,10 +406,7 @@ async function addMemberByEmail(accountId, actor, { email, role }) {
     };
   } catch (err) {
     if (err?.code === 11000) {
-      const dup = new Error("An invite is already pending for this contact");
-      dup.status = 409;
-      dup.code = "already_invited";
-      throw dup;
+      throw alreadyInvitedError();
     }
     throw err;
   }

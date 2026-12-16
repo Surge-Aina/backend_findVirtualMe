@@ -74,6 +74,32 @@ async function mintInviteForMembership(membershipId, options = {}) {
   return { rawToken, expiresAt, inviteLink: buildInviteLink(rawToken) };
 }
 
+async function mintInviteForMembershipIfAbsent(membershipId, options = {}) {
+  const ttlMs =
+    typeof options.ttlMs === "number" && options.ttlMs > 0 ? options.ttlMs : INVITE_TTL_MS;
+  const rawToken = generateRawInviteToken();
+  const tokenHash = hashInviteToken(rawToken);
+  const expiresAt = new Date(Date.now() + ttlMs);
+  const updated = await AccountMembership.findOneAndUpdate(
+    {
+      _id: membershipId,
+      status: "invited",
+      inviteRevokedAt: null,
+      inviteTokenHash: null,
+    },
+    {
+      $set: {
+        inviteTokenHash: tokenHash,
+        inviteTokenExpiresAt: expiresAt,
+        inviteTokenUsedAt: null,
+      },
+    },
+    { new: true }
+  );
+  if (!updated) return null;
+  return { rawToken, expiresAt, inviteLink: buildInviteLink(rawToken), tokenHash };
+}
+
 function sendInviteEmailIfConfigured({ toEmail, inviteLink, accountName, role }) {
   if (!isSmtpConfigured()) {
     return { emailSent: false, emailProvider: null };
@@ -144,6 +170,7 @@ async function acceptInviteWithToken(rawToken, user) {
 
 module.exports = {
   mintInviteForMembership,
+  mintInviteForMembershipIfAbsent,
   applyInviteTokenToMembership,
   revokeInvitesForMembership,
   acceptInviteWithToken,

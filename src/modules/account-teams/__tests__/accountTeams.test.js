@@ -94,6 +94,7 @@ describe("Account teams", () => {
     process.env.ACCOUNT_TEAMS_ENABLED = "true";
     process.env.SUPER_ADMIN_EMAIL = "super@example.test";
     process.env.SUPER_ADMIN_PASSWORD_HASH = await bcrypt.hash("super-secret", 4);
+    await AccountMembership.syncIndexes();
     mockCurrentUser = {
       _id: OWNER_ID,
       id: OWNER_ID,
@@ -643,5 +644,40 @@ describe("Account teams", () => {
     };
     const res = await request(app).patch(`/api/portfolios/${portfolio._id}`).send({ title: "Nope" });
     expect(res.status).toBe(403);
+  });
+
+  it("maps parallel duplicate invites to 409 with shared-admin flag off", async () => {
+    const prevSharedAdmin = process.env.SHARED_ADMIN_API_ENABLED;
+    process.env.SHARED_ADMIN_API_ENABLED = "false";
+    try {
+      const { account } = await seedWorkspace();
+      const inviteEmail = `parc.off.${nonce()}@example.test`.toLowerCase();
+      const responses = await Promise.all(
+        Array.from({ length: 4 }, () =>
+          request(app)
+            .post(`/api/accounts/${account._id}/members`)
+            .send({ email: inviteEmail, role: "viewer" })
+        )
+      );
+      const created = responses.filter((r) => r.status === 201);
+      const duplicates = responses.filter((r) => r.status === 409);
+      expect(created).toHaveLength(1);
+      expect(duplicates).toHaveLength(3);
+      expect(responses.some((r) => r.status >= 500)).toBe(false);
+      for (const res of duplicates) {
+        expect(res.body.code).toBe("already_invited");
+        expect(JSON.stringify(res.body)).not.toContain(inviteEmail);
+        expect(res.body.error).not.toMatch(/@/);
+      }
+      const rowCount = await AccountMembership.countDocuments({
+        account: account._id,
+        email: inviteEmail,
+        status: "invited",
+      });
+      expect(rowCount).toBe(1);
+    } finally {
+      if (prevSharedAdmin === undefined) delete process.env.SHARED_ADMIN_API_ENABLED;
+      else process.env.SHARED_ADMIN_API_ENABLED = prevSharedAdmin;
+    }
   });
 });
