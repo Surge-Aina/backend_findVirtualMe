@@ -8,6 +8,7 @@ const Portfolio = require("../../portfolios/models/Portfolio");
 const Account = require("../models/Account");
 const AccountMembership = require("../models/AccountMembership");
 const User = require("../../../shared/models/User");
+const SharedAdminOrgInvite = require("../../shared-admin/models/SharedAdminOrgInvite");
 const accountAccess = require("../accountAccess.service");
 
 const OWNER_ID = "507f1f77bcf86cd799439011";
@@ -495,8 +496,13 @@ describe("Account teams", () => {
     });
     expect(signup.status).toBe(201);
     const row = await AccountMembership.findOne({ account: account._id, email: inviteEmail }).lean();
-    expect(row.status).toBe("invited");
-    expect(row.user).toBeFalsy();
+    expect(row).toBeNull();
+    const pending = await SharedAdminOrgInvite.findOne({
+      org: account._id,
+      email: inviteEmail,
+      status: "pending",
+    }).lean();
+    expect(pending).toBeTruthy();
   });
 
   it("accepts a workspace invite only via explicit token", async () => {
@@ -531,8 +537,7 @@ describe("Account teams", () => {
     expect(row.status).toBe("active");
     expect(String(row.user)).toBe(String(joiner._id));
     const reuse = await request(app).post("/api/accounts/invites/accept").send({ token });
-    expect(reuse.status).toBe(200);
-    expect(String(reuse.body.accountId)).toBe(String(account._id));
+    expect(reuse.status).toBe(404);
   });
 
   it("rejects invite tokens for the wrong signed-in user", async () => {
@@ -600,7 +605,7 @@ describe("Account teams", () => {
       email: inviteEmail,
     };
     const res = await request(app).post("/api/accounts/invites/accept").send({ token });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(404);
   });
 
   it("blocks demoting the last account admin", async () => {

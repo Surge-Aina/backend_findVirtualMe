@@ -31,7 +31,8 @@
     "already_member",
     "already_invited",
     "invite_not_pending",
-    "too_many_invites"
+    "too_many_invites",
+    "invalid_invite"
   ],
   "tenantRoles": ["account_admin", "editor", "viewer"]
 }

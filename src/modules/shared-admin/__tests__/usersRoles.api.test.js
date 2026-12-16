@@ -7,6 +7,8 @@ const AccountMembership = require("../../account-teams/models/AccountMembership"
 const User = require("../../../shared/models/User");
 const sharedAdminRoutes = require("../sharedAdmin.routes");
 const adminRoutes = require("../../admin/admin.routes");
+const accountsService = require("../../account-teams/accounts.service");
+const SharedAdminOrgInvite = require("../models/SharedAdminOrgInvite");
 const { adminApps } = require("../../marketplace/marketplace.routes");
 
 jest.mock("../../../shared/services/emailService", () => ({
@@ -582,6 +584,109 @@ describe("shared-admin users & roles API", () => {
   },
     120000
   );
+
+  it("returns 404 invalid_invite (problem+json) for used, revoked, and expired accepts", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const inviteeId = new mongoose.Types.ObjectId();
+    const inviteeEmail = `badaccept.${nonce()}@example.test`;
+    await User.create({
+      _id: inviteeId,
+      username: `badaccept_${nonce()}`,
+      email: inviteeEmail,
+      password: "synthetic-password",
+      userKey: `uk_${nonce()}`,
+      practiceId: `pid_${nonce()}`,
+      role: "customer",
+    });
+    const { account } = await seedOrg(adminId, `admin.badaccept.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+    const created = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ email: inviteeEmail, role: "viewer" });
+    const token = new URL(created.body.acceptUrl).searchParams.get("token");
+    const inviteeAuth = `Bearer ${tokenFor(inviteeId)}`;
+
+    const ok = await request(app)
+      .post("/api/admin/invites/accept")
+      .set("Authorization", inviteeAuth)
+      .send({ token });
+    expect(ok.status).toBe(200);
+
+    const reused = await request(app)
+      .post("/api/admin/invites/accept")
+      .set("Authorization", inviteeAuth)
+      .send({ token });
+    expect(reused.status).toBe(404);
+    expect(reused.headers["content-type"]).toMatch(/application\/problem\+json/);
+    expect(reused.body.code).toBe("invalid_invite");
+
+    const other = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}-revoke`)
+      .send({ role: "viewer" });
+    const revokeToken = new URL(other.body.acceptUrl).searchParams.get("token");
+    await request(app)
+      .delete(`/api/admin/orgs/${account._id}/invites/${other.body.id}`)
+      .set("Authorization", auth);
+    const revoked = await request(app)
+      .post("/api/admin/invites/accept")
+      .set("Authorization", inviteeAuth)
+      .send({ token: revokeToken });
+    expect(revoked.status).toBe(404);
+    expect(revoked.body.code).toBe("invalid_invite");
+
+    const expiredInvite = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}-exp`)
+      .send({ email: `exp.${nonce()}@example.test`, role: "viewer" });
+    const expToken = new URL(expiredInvite.body.acceptUrl).searchParams.get("token");
+    await SharedAdminOrgInvite.updateOne(
+      { _id: expiredInvite.body.id },
+      { $set: { inviteTokenExpiresAt: new Date(Date.now() - 60_000) } }
+    );
+    const expired = await request(app)
+      .post("/api/admin/invites/accept")
+      .set("Authorization", inviteeAuth)
+      .send({ token: expToken });
+    expect(expired.status).toBe(404);
+    expect(expired.body.code).toBe("invalid_invite");
+  });
+
+  it("lists and revokes account-teams email invites via shared-admin invites API", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const { account } = await seedOrg(adminId, `admin.bridge.${nonce()}@example.test`);
+    const email = `bridge.${nonce()}@example.test`;
+    await accountsService.addMemberByEmail(account._id, { _id: adminId }, { email, role: "editor" });
+
+    const auth = `Bearer ${tokenFor(adminId)}`;
+    const members = await request(app)
+      .get(`/api/admin/orgs/${account._id}/members`)
+      .set("Authorization", auth);
+    expect(members.status).toBe(200);
+    expect(members.body.items.some((m) => m.email === email || m.emailMasked)).toBe(false);
+
+    const invites = await request(app)
+      .get(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth);
+    expect(invites.status).toBe(200);
+    const row = invites.body.items.find((i) => i.email === email);
+    expect(row).toBeTruthy();
+    expect(row.status).toBe("pending");
+
+    const revoke = await request(app)
+      .delete(`/api/admin/orgs/${account._id}/invites/${row.id}`)
+      .set("Authorization", auth);
+    expect(revoke.status).toBe(204);
+
+    const after = await request(app)
+      .get(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth);
+    expect(after.body.items.find((i) => i.id === row.id)).toBeUndefined();
+  });
 
   it("blocks members audit for viewers", async () => {
     const ownerId = new mongoose.Types.ObjectId();

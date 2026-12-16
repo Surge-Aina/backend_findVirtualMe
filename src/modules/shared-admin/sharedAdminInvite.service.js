@@ -4,7 +4,12 @@ const Account = require("../account-teams/models/Account");
 const AccountMembership = require("../account-teams/models/AccountMembership");
 const User = require("../../shared/models/User");
 const SharedAdminOrgInvite = require("./models/SharedAdminOrgInvite");
-const { hashInviteToken, buildInviteLink } = require("../account-teams/accountInvite.service");
+const {
+  hashInviteToken,
+  buildInviteLink,
+  invalidInviteError,
+  INVITE_TTL_MS: ACCOUNT_TEAMS_INVITE_TTL_MS,
+} = require("../account-teams/accountInvite.service");
 
 function generateRawInviteToken() {
   return crypto.randomBytes(32).toString("hex");
@@ -45,40 +50,26 @@ async function loadUserVerifiedPhoneE164(userId) {
 
 async function acceptSharedAdminOrgInvite(rawToken, user) {
   if (!rawToken || !user?._id) {
-    const err = new Error("Invalid invite");
-    err.status = 404;
-    err.code = "invalid_invite";
-    throw err;
+    throw invalidInviteError();
   }
   const profile = await User.findById(user._id).select("email phone phoneVerified").lean();
   const email = normalizeEmail(profile?.email || user.email);
   if (!email) {
-    const err = new Error("Invalid invite");
-    err.status = 404;
-    err.code = "invalid_invite";
-    throw err;
+    throw invalidInviteError();
   }
 
   const tokenHash = hashInviteToken(rawToken);
   const now = new Date();
   const invite = await SharedAdminOrgInvite.findOne({ inviteTokenHash: tokenHash });
-  if (!invite || invite.status !== "pending" || invite.inviteRevokedAt) {
-    const err = new Error("Invite is not valid");
-    err.status = 404;
-    err.code = "invalid_invite";
-    throw err;
-  }
-  if (!invite.inviteTokenExpiresAt || invite.inviteTokenExpiresAt < now) {
-    const err = new Error("Invite is not valid");
-    err.status = 404;
-    err.code = "invalid_invite";
-    throw err;
-  }
-  if (invite.inviteTokenUsedAt) {
-    const err = new Error("Invite is not valid");
-    err.status = 404;
-    err.code = "invalid_invite";
-    throw err;
+  if (
+    !invite ||
+    invite.status !== "pending" ||
+    invite.inviteRevokedAt ||
+    invite.inviteTokenUsedAt ||
+    !invite.inviteTokenExpiresAt ||
+    invite.inviteTokenExpiresAt < now
+  ) {
+    throw invalidInviteError();
   }
 
   if (invite.channel === "email") {
@@ -114,10 +105,7 @@ async function acceptSharedAdminOrgInvite(rawToken, user) {
     await session.withTransaction(async () => {
       const fresh = await SharedAdminOrgInvite.findOne({ _id: invite._id }).session(session);
       if (!fresh || fresh.status !== "pending" || fresh.inviteTokenUsedAt) {
-        const err = new Error("Invite is not valid");
-        err.status = 404;
-        err.code = "invalid_invite";
-        throw err;
+        throw invalidInviteError();
       }
       const dup = await AccountMembership.findOne({
         account: invite.org,
@@ -184,9 +172,92 @@ async function revokeOrgInvite(inviteId) {
   );
 }
 
+async function syncLegacyMembershipInvitesToOrg(orgId) {
+  const legacyRows = await AccountMembership.find({
+    account: orgId,
+    status: "invited",
+    inviteRevokedAt: null,
+    inviteTokenHash: { $ne: null },
+  }).lean();
+
+  for (const row of legacyRows) {
+    const email = row.email ? normalizeEmail(row.email) : null;
+    const pendingDup =
+      email &&
+      (await SharedAdminOrgInvite.findOne({
+        org: orgId,
+        email,
+        status: "pending",
+      }).lean());
+    if (pendingDup) {
+      await AccountMembership.deleteOne({ _id: row._id });
+      continue;
+    }
+    await SharedAdminOrgInvite.create({
+      org: orgId,
+      role: row.role,
+      channel: row.inviteChannel || "email",
+      email,
+      phone: row.phone || null,
+      status: "pending",
+      invitedBy: row.invitedBy || null,
+      inviteTokenHash: row.inviteTokenHash,
+      inviteTokenExpiresAt: row.inviteTokenExpiresAt,
+      inviteTokenUsedAt: row.inviteTokenUsedAt,
+    });
+    await AccountMembership.deleteOne({ _id: row._id });
+  }
+}
+
+async function createEmailOrgInviteForAccount(accountId, { email, role, invitedBy, ttlMs }) {
+  const normalized = normalizeEmail(email);
+  const [inviteDoc] = await SharedAdminOrgInvite.create([
+    {
+      org: accountId,
+      role,
+      channel: "email",
+      email: normalized,
+      phone: null,
+      status: "pending",
+      invitedBy: invitedBy || null,
+    },
+  ]);
+  const minted = await mintInviteForOrgInvite(inviteDoc._id, {
+    ttlMs: typeof ttlMs === "number" && ttlMs > 0 ? ttlMs : ACCOUNT_TEAMS_INVITE_TTL_MS,
+  });
+  return { inviteDoc, ...minted };
+}
+
+async function countPendingOrgInvites(orgId) {
+  await syncLegacyMembershipInvitesToOrg(orgId);
+  return SharedAdminOrgInvite.countDocuments({
+    org: orgId,
+    status: "pending",
+    inviteRevokedAt: null,
+  });
+}
+
+async function findPendingInviteByContact(orgId, email, phone) {
+  await syncLegacyMembershipInvitesToOrg(orgId);
+  const emailNorm = email ? normalizeEmail(email) : null;
+  const queries = [];
+  if (emailNorm) {
+    queries.push({ org: orgId, email: emailNorm, status: "pending" });
+  }
+  if (phone) {
+    queries.push({ org: orgId, phone, status: "pending" });
+  }
+  if (!queries.length) return null;
+  return SharedAdminOrgInvite.findOne({ $or: queries }).lean();
+}
+
 module.exports = {
   mintInviteForOrgInvite,
   acceptSharedAdminOrgInvite,
   revokeOrgInvite,
   loadUserVerifiedPhoneE164,
+  syncLegacyMembershipInvitesToOrg,
+  createEmailOrgInviteForAccount,
+  countPendingOrgInvites,
+  findPendingInviteByContact,
 };

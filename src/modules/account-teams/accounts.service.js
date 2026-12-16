@@ -240,11 +240,20 @@ async function listMembersForOrgReader(accountId, actor) {
 }
 
 const {
-  mintInviteForMembership,
   revokeInvitesForMembership,
   sendInviteEmailIfConfigured,
   acceptInviteWithToken,
+  INVITE_TTL_MS,
 } = require("./accountInvite.service");
+const SharedAdminOrgInvite = require("../shared-admin/models/SharedAdminOrgInvite");
+const {
+  createEmailOrgInviteForAccount,
+  findPendingInviteByContact,
+  syncLegacyMembershipInvitesToOrg,
+  acceptSharedAdminOrgInvite,
+  revokeOrgInvite,
+} = require("../shared-admin/sharedAdminInvite.service");
+const { hashInviteToken } = require("./accountInvite.service");
 
 async function addMemberByEmail(accountId, actor, { email, role }) {
   if (!["account_admin", "editor", "viewer"].includes(role)) {
@@ -261,31 +270,35 @@ async function addMemberByEmail(accountId, actor, { email, role }) {
     await requireAccountAdmin(accountId, actor._id);
   }
 
+  await syncLegacyMembershipInvitesToOrg(accountId);
+
   const existingMembership = await AccountMembership.findOne({
     account: accountId,
     email: normalized,
+    status: "active",
   }).lean();
-  if (existingMembership?.status === "active") {
+  if (existingMembership) {
     const err = new Error("This email is already an active member of the workspace");
     err.status = 409;
     throw err;
   }
 
-  const membership = await AccountMembership.findOneAndUpdate(
-    { account: accountId, email: normalized },
-    {
-      $set: {
-        user: null,
-        role,
-        status: "invited",
-        invitedBy: isSuperAdminUser(actor) ? null : actor._id,
-      },
-    },
-    { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
-  );
+  const pendingInvite = await findPendingInviteByContact(accountId, normalized, null);
+  if (pendingInvite) {
+    const err = new Error("An invite is already pending for this email");
+    err.status = 409;
+    throw err;
+  }
+
+  const invitedBy = isSuperAdminUser(actor) ? null : actor._id;
+  const { inviteDoc, inviteLink, expiresAt } = await createEmailOrgInviteForAccount(accountId, {
+    email: normalized,
+    role,
+    invitedBy,
+    ttlMs: INVITE_TTL_MS,
+  });
 
   const account = await Account.findById(accountId).select("name").lean();
-  const { inviteLink, expiresAt } = await mintInviteForMembership(membership._id);
   const emailResult = await sendInviteEmailIfConfigured({
     toEmail: normalized,
     inviteLink,
@@ -297,19 +310,19 @@ async function addMemberByEmail(accountId, actor, { email, role }) {
     JSON.stringify({
       event: "workspace_invite_created",
       accountId: String(accountId),
-      membershipId: String(membership._id),
+      inviteId: String(inviteDoc._id),
       emailSent: emailResult.emailSent,
     })
   );
 
   return {
     member: {
-      id: membership._id,
+      id: inviteDoc._id,
       userId: null,
-      email: membership.email,
-      name: membership.email,
-      role: membership.role,
-      status: membership.status,
+      email: normalized,
+      name: normalized,
+      role: inviteDoc.role,
+      status: "invited",
     },
     invite: {
       inviteLink,
@@ -404,6 +417,17 @@ async function removeMember(accountId, actor, membershipId) {
     await requireAccountAdmin(accountId, actor._id);
   }
 
+  const pendingInvite = await SharedAdminOrgInvite.findOne({
+    _id: membershipId,
+    org: accountId,
+    status: "pending",
+    inviteRevokedAt: null,
+  }).lean();
+  if (pendingInvite) {
+    await revokeOrgInvite(membershipId);
+    return { removed: true };
+  }
+
   await withAccountMembershipSerialization(accountId, async (session) => {
     const target = await AccountMembership.findOne({
       _id: membershipId,
@@ -440,6 +464,11 @@ async function removeMember(accountId, actor, membershipId) {
 }
 
 async function acceptAccountInvite(actor, rawToken) {
+  const tokenHash = hashInviteToken(rawToken);
+  const hasOrgInvite = await SharedAdminOrgInvite.exists({ inviteTokenHash: tokenHash });
+  if (hasOrgInvite) {
+    return acceptSharedAdminOrgInvite(rawToken, actor);
+  }
   return acceptInviteWithToken(rawToken, actor);
 }
 

@@ -9,7 +9,11 @@ const {
   mintInviteForOrgInvite,
   acceptSharedAdminOrgInvite,
   revokeOrgInvite,
+  syncLegacyMembershipInvitesToOrg,
+  countPendingOrgInvites,
+  findPendingInviteByContact,
 } = require("./sharedAdminInvite.service");
+const { hashInviteToken } = require("../account-teams/accountInvite.service");
 const { ASSIGNABLE_ROLES, BUILTIN_ROLES } = require("./rolesCatalog");
 const { PERMISSION, permissionsForRole } = require("./permissionsCatalog");
 const { isSuperAdminUser, logSuperAdminAction } = require("../account-teams/superAdmin.service");
@@ -397,11 +401,7 @@ function formatInvite(row, { includeContact = false, acceptUrl = null, expiresAt
 }
 
 async function assertInviteCapacity(orgId) {
-  const pending = await SharedAdminOrgInvite.countDocuments({
-    org: orgId,
-    status: "pending",
-    inviteRevokedAt: null,
-  });
+  const pending = await countPendingOrgInvites(orgId);
   if (pending >= MAX_PENDING_INVITES) {
     const err = new Error("Too many pending invites for this organization");
     err.status = 409;
@@ -411,22 +411,15 @@ async function assertInviteCapacity(orgId) {
 }
 
 async function findInviteConflict(orgId, email, phone) {
-  const emailNorm = email ? normalizeEmail(email) : null;
-  const queries = [];
-  if (emailNorm) {
-    queries.push({ org: orgId, email: emailNorm, status: "pending" });
-  }
-  if (phone) {
-    queries.push({ org: orgId, phone, status: "pending" });
-  }
-  if (!queries.length) return null;
-  return SharedAdminOrgInvite.findOne({ $or: queries }).lean();
+  return findPendingInviteByContact(orgId, email, phone);
 }
 
 async function listInvitesPage(orgId, actor, query = {}) {
   await assertOrgPermission(orgId, actor, PERMISSION.INVITES_READ);
   const org = await getOrg(orgId, actor);
   const includeContact = callerCanSeeMemberContact(org.callerRole);
+
+  await syncLegacyMembershipInvitesToOrg(orgId);
 
   const lim = Math.min(Math.max(Number(query.limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const cursor = decodeInviteCursor(query.cursor);
@@ -645,16 +638,11 @@ async function acceptInvite(actor, rawToken) {
       userForAccept = { ...userForAccept, email: profile.email };
     }
   }
-  let result;
-  try {
-    result = await acceptSharedAdminOrgInvite(token, userForAccept);
-  } catch (err) {
-    if (err?.status === 404 && err?.code === "invalid_invite") {
-      result = await acceptInviteWithToken(token, userForAccept);
-    } else {
-      throw err;
-    }
-  }
+  const tokenHash = hashInviteToken(token);
+  const hasOrgInvite = await SharedAdminOrgInvite.exists({ inviteTokenHash: tokenHash });
+  const result = hasOrgInvite
+    ? await acceptSharedAdminOrgInvite(token, userForAccept)
+    : await acceptInviteWithToken(token, userForAccept);
   const membership = await AccountMembership.findOne({
     account: result.accountId,
     user: actor._id,
