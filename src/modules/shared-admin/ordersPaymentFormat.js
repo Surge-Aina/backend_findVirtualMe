@@ -155,6 +155,12 @@ async function syncOrderPaymentState(orderDoc, payments, { session } = {}) {
   if (orderDoc.status != null) {
     $set.status = orderDoc.status;
   }
+  if (orderDoc.openedAt != null) {
+    $set.openedAt = orderDoc.openedAt;
+  }
+  if (orderDoc.cancelledAt != null) {
+    $set.cancelledAt = orderDoc.cancelledAt;
+  }
   await SharedAdminOrder.updateOne(
     { _id: orderDoc._id, org: orderDoc.org },
     { $set },

@@ -4,10 +4,12 @@ const {
   sharedAdminApiGate,
   sharedAdminCustomersModuleGate,
   sharedAdminOrdersModuleGate,
+  sharedAdminAccountingModuleGate,
 } = require("./sharedAdminApi.gate");
 const ctrl = require("./usersRoles.controller");
 const customersCtrl = require("./customers.controller");
 const ordersCtrl = require("./orders.controller");
+const accountingCtrl = require("./accounting.controller");
 const {
   validateOrgIdParam,
   validateMemberIdParam,
@@ -157,6 +159,33 @@ orgsRouter.post(
   validateOrderIdParam,
   validatePaymentIdParam,
   ordersCtrl.voidOrderPayment
+);
+
+const accountingGate = [sharedAdminAccountingModuleGate, validateOrgIdParam];
+
+orgsRouter.get("/:orgId/accounting/settings", ...accountingGate, accountingCtrl.getAccountingSettings);
+orgsRouter.put("/:orgId/accounting/settings", ...accountingGate, accountingCtrl.updateAccountingSettings);
+orgsRouter.get("/:orgId/accounting/ledger", ...accountingGate, accountingCtrl.listLedger);
+orgsRouter.get("/:orgId/accounting/ledger.csv", ...accountingGate, accountingCtrl.exportLedgerCsv);
+orgsRouter.get("/:orgId/accounting/summary", ...accountingGate, accountingCtrl.getAccountingSummary);
+orgsRouter.get("/:orgId/accounting/documents", ...accountingGate, accountingCtrl.listDocuments);
+orgsRouter.post("/:orgId/accounting/documents", ...accountingGate, accountingCtrl.issueAccountingDocument);
+orgsRouter.get(
+  "/:orgId/accounting/documents/:documentId",
+  ...accountingGate,
+  accountingCtrl.getAccountingDocument
+);
+orgsRouter.get(
+  "/:orgId/accounting/documents/:documentId/print",
+  ...accountingGate,
+  accountingCtrl.printAccountingDocument
+);
+orgsRouter.get("/:orgId/accounting/period-lock", ...accountingGate, accountingCtrl.getPeriodLock);
+orgsRouter.put("/:orgId/accounting/period-lock", ...accountingGate, accountingCtrl.setPeriodLock);
+orgsRouter.get(
+  "/:orgId/accounting/period-lock/history",
+  ...accountingGate,
+  accountingCtrl.listPeriodLockHistory
 );
 
 router.use("/orgs", orgsRouter);

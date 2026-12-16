@@ -16,6 +16,9 @@ const {
 const {
   startCustomerIdentityNormalization,
 } = require("./modules/shared-admin/customerIdentityStartup");
+const {
+  startAccountingOrderTimestampBackfill,
+} = require("./modules/shared-admin/accountingStartup");
 
 const PORT = process.env.PORT;
 connectDB()
@@ -23,6 +26,7 @@ connectDB()
     void ensureAccountsCreatedFromOwnerIndex();
     startOrderPaymentsLedgerMigration();
     startCustomerIdentityNormalization();
+    startAccountingOrderTimestampBackfill();
     startOrphanImageGcCron();
     startWebhookSweeper();
     app.listen(PORT, () => {

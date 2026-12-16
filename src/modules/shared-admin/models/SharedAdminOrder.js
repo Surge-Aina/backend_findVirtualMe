@@ -65,12 +65,18 @@ const sharedAdminOrderSchema = new mongoose.Schema(
     searchTokens: { type: [String], default: [], index: true, select: false },
     completeIdempotencyKey: { type: String, default: null, maxlength: 128 },
     completeIdempotencyResponse: { type: mongoose.Schema.Types.Mixed, default: null },
+    openedAt: { type: Date, default: null, index: true },
+    cancelledAt: { type: Date, default: null },
+    billedAt: { type: Date, default: null },
+    orderTimestampsBackfillVersion: { type: Number, default: null },
+    timestampsDerived: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
 
 sharedAdminOrderSchema.index({ org: 1, orderNumber: 1 }, { unique: true });
 sharedAdminOrderSchema.index({ org: 1, createdAt: -1 });
+sharedAdminOrderSchema.index({ org: 1, openedAt: 1 });
 sharedAdminOrderSchema.index({ org: 1, customerEmail: 1 });
 
 function tokenizeCustomerSearch(doc) {
