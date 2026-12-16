@@ -39,22 +39,54 @@ function orgInviteFilter(orgId) {
 }
 
 async function mintInviteForOrgInvite(inviteId, { ttlMs }) {
+  return rotatePendingOrgInviteToken(inviteId, { ttlMs });
+}
+
+async function rotatePendingOrgInviteToken(orgInviteId, { ttlMs }) {
+  const invite = await SharedAdminOrgInvite.findById(orgInviteId).select("legacyMembershipId").lean();
+  if (!invite) {
+    const err = new Error("Invite not found");
+    err.status = 404;
+    throw err;
+  }
   const rawToken = generateRawInviteToken();
   const tokenHash = hashInviteToken(rawToken);
   const expiresAt = new Date(Date.now() + ttlMs);
-  await SharedAdminOrgInvite.updateOne(
-    { _id: inviteId },
-    {
-      $set: {
-        inviteTokenHash: tokenHash,
-        inviteTokenExpiresAt: expiresAt,
-        inviteTokenUsedAt: null,
-        inviteRevokedAt: null,
-        status: "pending",
-      },
-    }
-  );
-  return { rawToken, expiresAt, inviteLink: buildInviteLink(rawToken) };
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await SharedAdminOrgInvite.updateOne(
+        { _id: orgInviteId },
+        {
+          $set: {
+            inviteTokenHash: tokenHash,
+            inviteTokenExpiresAt: expiresAt,
+            inviteTokenUsedAt: null,
+            inviteRevokedAt: null,
+            status: "pending",
+          },
+        },
+        { session }
+      );
+      if (invite.legacyMembershipId) {
+        await AccountMembership.updateOne(
+          { _id: invite.legacyMembershipId, status: "invited" },
+          {
+            $set: {
+              inviteTokenHash: tokenHash,
+              inviteTokenExpiresAt: expiresAt,
+              inviteTokenUsedAt: null,
+              inviteRevokedAt: null,
+            },
+          },
+          { session }
+        );
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
+  return { rawToken, expiresAt, inviteLink: buildInviteLink(rawToken), tokenHash };
 }
 
 async function loadUserVerifiedPhoneE164(userId) {
@@ -398,6 +430,7 @@ async function listOrgOnlyPendingInvitesForMembersList(accountId) {
 
 module.exports = {
   mintInviteForOrgInvite,
+  rotatePendingOrgInviteToken,
   acceptSharedAdminOrgInvite,
   revokePendingInviteById,
   loadUserVerifiedPhoneE164,

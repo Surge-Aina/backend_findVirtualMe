@@ -40,9 +40,19 @@ exports.acceptInvite = async (req, res) => {
   } catch (err) {
     const status = err.status || 500;
     if (status >= 500) {
-      console.error("accounts.acceptInvite error:", err.message || err);
+      console.error(
+        JSON.stringify({
+          event: "accounts_accept_invite_failed",
+          code: err.code || null,
+          status,
+        })
+      );
     }
-    res.status(status).json({ error: err.message || "Server error" });
+    const payload = {
+      error: status < 500 ? err.message || "Request failed" : "Server error",
+    };
+    if (err.code) payload.code = err.code;
+    res.status(status).json(payload);
   }
 };
 
@@ -84,8 +94,27 @@ exports.addMember = async (req, res) => {
     });
     res.status(201).json({ success: true, ...result });
   } catch (err) {
-    console.error("accounts.addMember error:", err);
-    res.status(err.status || 500).json({ error: err.message || "Server error" });
+    const status = err.status || 500;
+    if (status >= 500) {
+      console.error(
+        JSON.stringify({
+          event: "accounts_add_member_failed",
+          accountId: String(req.params.accountId || ""),
+          code: err.code || null,
+          status,
+        })
+      );
+    }
+    const payload = {
+      error:
+        err.code === "already_invited"
+          ? "An invite is already pending for this contact"
+          : status < 500
+            ? err.message || "Request failed"
+            : "Server error",
+    };
+    if (err.code) payload.code = err.code;
+    res.status(status).json(payload);
   }
 };
 

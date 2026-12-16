@@ -38,6 +38,22 @@ async function revokeInvitesForMembership(membershipId) {
   );
 }
 
+async function applyInviteTokenToMembership(membershipId, { rawToken, expiresAt }) {
+  const tokenHash = hashInviteToken(rawToken);
+  await AccountMembership.updateOne(
+    { _id: membershipId },
+    {
+      $set: {
+        inviteTokenHash: tokenHash,
+        inviteTokenExpiresAt: expiresAt,
+        inviteTokenUsedAt: null,
+        inviteRevokedAt: null,
+      },
+    }
+  );
+  return tokenHash;
+}
+
 async function mintInviteForMembership(membershipId, options = {}) {
   const ttlMs =
     typeof options.ttlMs === "number" && options.ttlMs > 0 ? options.ttlMs : INVITE_TTL_MS;
@@ -128,6 +144,7 @@ async function acceptInviteWithToken(rawToken, user) {
 
 module.exports = {
   mintInviteForMembership,
+  applyInviteTokenToMembership,
   revokeInvitesForMembership,
   acceptInviteWithToken,
   sendInviteEmailIfConfigured,

@@ -303,78 +303,89 @@ async function addMemberByEmail(accountId, actor, { email, role }) {
 
   const pendingInvite = await findPendingInviteByContact(accountId, normalized, null);
   if (pendingInvite) {
-    const err = new Error("An invite is already pending for this email");
+    const err = new Error("An invite is already pending for this contact");
     err.status = 409;
+    err.code = "already_invited";
     throw err;
   }
 
   const invitedBy = isSuperAdminUser(actor) ? null : actor._id;
-  const membership = await AccountMembership.findOneAndUpdate(
-    { account: accountId, email: normalized },
-    {
-      $set: {
-        user: null,
-        role,
-        status: "invited",
-        invitedBy,
-        inviteChannel: "email",
+  try {
+    const membership = await AccountMembership.findOneAndUpdate(
+      { account: accountId, email: normalized },
+      {
+        $set: {
+          user: null,
+          role,
+          status: "invited",
+          invitedBy,
+          inviteChannel: "email",
+        },
       },
-    },
-    { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
-  );
+      { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
+    );
 
-  const { inviteLink, expiresAt, rawToken } = await mintInviteForMembership(membership._id, {
-    ttlMs: INVITE_TTL_MS,
-  });
-  const refreshed = await AccountMembership.findById(membership._id)
-    .select("inviteTokenHash inviteTokenExpiresAt")
-    .lean();
-
-  if (isSharedAdminApiEnabled()) {
-    await linkOrgInviteToLegacyMembership({
-      orgId: accountId,
-      membershipId: membership._id,
-      role,
-      email: normalized,
-      invitedBy,
-      inviteTokenHash: refreshed.inviteTokenHash || hashInviteToken(rawToken),
-      inviteTokenExpiresAt: refreshed.inviteTokenExpiresAt || expiresAt,
+    const { inviteLink, expiresAt, rawToken } = await mintInviteForMembership(membership._id, {
+      ttlMs: INVITE_TTL_MS,
     });
-  }
+    const refreshed = await AccountMembership.findById(membership._id)
+      .select("inviteTokenHash inviteTokenExpiresAt")
+      .lean();
 
-  const account = await Account.findById(accountId).select("name").lean();
-  const emailResult = await sendInviteEmailIfConfigured({
-    toEmail: normalized,
-    inviteLink,
-    accountName: account?.name || "Workspace",
-    role,
-  });
+    if (isSharedAdminApiEnabled()) {
+      await linkOrgInviteToLegacyMembership({
+        orgId: accountId,
+        membershipId: membership._id,
+        role,
+        email: normalized,
+        invitedBy,
+        inviteTokenHash: refreshed.inviteTokenHash || hashInviteToken(rawToken),
+        inviteTokenExpiresAt: refreshed.inviteTokenExpiresAt || expiresAt,
+      });
+    }
 
-  console.log(
-    JSON.stringify({
-      event: "workspace_invite_created",
-      accountId: String(accountId),
-      membershipId: String(membership._id),
-      emailSent: emailResult.emailSent,
-    })
-  );
-
-  return {
-    member: {
-      id: membership._id,
-      userId: null,
-      email: membership.email,
-      name: membership.email,
-      role: membership.role,
-      status: membership.status,
-    },
-    invite: {
+    const account = await Account.findById(accountId).select("name").lean();
+    const emailResult = await sendInviteEmailIfConfigured({
+      toEmail: normalized,
       inviteLink,
-      expiresAt,
-      emailSent: emailResult.emailSent,
-      emailProvider: emailResult.emailProvider,
-    },
-  };
+      accountName: account?.name || "Workspace",
+      role,
+    });
+
+    console.log(
+      JSON.stringify({
+        event: "workspace_invite_created",
+        accountId: String(accountId),
+        membershipId: String(membership._id),
+        emailSent: emailResult.emailSent,
+      })
+    );
+
+    return {
+      member: {
+        id: membership._id,
+        userId: null,
+        email: membership.email,
+        name: membership.email,
+        role: membership.role,
+        status: membership.status,
+      },
+      invite: {
+        inviteLink,
+        expiresAt,
+        emailSent: emailResult.emailSent,
+        emailProvider: emailResult.emailProvider,
+      },
+    };
+  } catch (err) {
+    if (err?.code === 11000) {
+      const dup = new Error("An invite is already pending for this contact");
+      dup.status = 409;
+      dup.code = "already_invited";
+      throw dup;
+    }
+    throw err;
+  }
 }
 
 function lastAdminError(message) {

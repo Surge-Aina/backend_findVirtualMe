@@ -600,7 +600,8 @@ async function regenerateInvite(orgId, actor, inviteId) {
     inviteId,
   });
   const org = await getOrg(orgId, actor);
-  return formatInvite(invite.toObject(), {
+  const fresh = await SharedAdminOrgInvite.findById(invite._id).lean();
+  return formatInvite(fresh || invite.toObject(), {
     includeContact: callerCanSeeMemberContact(org.callerRole),
     acceptUrl: inviteLink,
     expiresAt,

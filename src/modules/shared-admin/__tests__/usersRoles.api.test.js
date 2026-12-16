@@ -788,6 +788,92 @@ describe("shared-admin users & roles API", () => {
     expect(orgAfter?.status).not.toBe("pending");
   });
 
+  function tokenFromInviteLink(link) {
+    return new URL(link).searchParams.get("token");
+  }
+
+  it("invalidates superseded tokens on both accept routes after regenerate", async () => {
+    process.env.SHARED_ADMIN_API_ENABLED = "true";
+    const adminId = new mongoose.Types.ObjectId();
+    const inviteeId = new mongoose.Types.ObjectId();
+    const inviteeEmail = `regen.${nonce()}@example.test`;
+    await User.create({
+      _id: inviteeId,
+      username: `regen_${nonce()}`,
+      email: inviteeEmail,
+      password: "synthetic-password",
+      userKey: `uk_${nonce()}`,
+      practiceId: `pid_${nonce()}`,
+      role: "customer",
+    });
+    const { account } = await seedOrg(adminId, `admin.regen.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+    const created = await request(app)
+      .post(`/api/accounts/${account._id}/members`)
+      .set("Authorization", auth)
+      .send({ email: inviteeEmail, role: "viewer" });
+    expect(created.status).toBe(201);
+    const oldToken = tokenFromInviteLink(created.body.invite.inviteLink);
+    const orgInvite = await SharedAdminOrgInvite.findOne({
+      legacyMembershipId: created.body.member.id,
+    }).lean();
+    expect(orgInvite).toBeTruthy();
+
+    const regen = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites/${orgInvite._id}/regenerate`)
+      .set("Authorization", auth);
+    expect(regen.status).toBe(200);
+    const newToken = tokenFromInviteLink(regen.body.acceptUrl);
+    const inviteeAuth = `Bearer ${tokenFor(inviteeId)}`;
+
+    const oldAdmin = await request(app)
+      .post("/api/admin/invites/accept")
+      .set("Authorization", inviteeAuth)
+      .send({ token: oldToken });
+    expect(oldAdmin.status).toBe(404);
+    expect(oldAdmin.body.code).toBe("invalid_invite");
+
+    const oldAccounts = await request(app)
+      .post("/api/accounts/invites/accept")
+      .set("Authorization", inviteeAuth)
+      .send({ token: oldToken });
+    expect(oldAccounts.status).toBe(404);
+    expect(oldAccounts.body.code).toBe("invalid_invite");
+
+    const newAdmin = await request(app)
+      .post("/api/admin/invites/accept")
+      .set("Authorization", inviteeAuth)
+      .send({ token: newToken });
+    expect(newAdmin.status).toBe(200);
+  });
+
+  it("maps parallel duplicate account-teams invites to 409 without echoing email", async () => {
+    process.env.SHARED_ADMIN_API_ENABLED = "true";
+    const adminId = new mongoose.Types.ObjectId();
+    const { account } = await seedOrg(adminId, `admin.parc.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+    const email = `parc.${nonce()}@example.test`.toLowerCase();
+
+    const responses = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        request(app)
+          .post(`/api/accounts/${account._id}/members`)
+          .set("Authorization", auth)
+          .send({ email, role: "viewer" })
+      )
+    );
+    const created = responses.filter((r) => r.status === 201);
+    const duplicates = responses.filter((r) => r.status === 409);
+    expect(created).toHaveLength(1);
+    expect(duplicates).toHaveLength(3);
+    expect(responses.some((r) => r.status >= 500)).toBe(false);
+    for (const res of duplicates) {
+      expect(res.body.code).toBe("already_invited");
+      expect(JSON.stringify(res.body)).not.toContain(email);
+      expect(res.body.error).not.toMatch(/@/);
+    }
+  });
+
   it("blocks members audit for viewers", async () => {
     const ownerId = new mongoose.Types.ObjectId();
     const viewerId = new mongoose.Types.ObjectId();
