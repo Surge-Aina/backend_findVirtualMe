@@ -53,9 +53,10 @@ describe("accountInvite.service", () => {
     const row = await AccountMembership.findById(membership._id).lean();
     expect(row.status).toBe("active");
 
-    const again = await acceptInviteWithToken(rawToken, user);
-    expect(String(again.accountId)).toBe(String(account._id));
-    expect(again.role).toBe("editor");
+    await expect(acceptInviteWithToken(rawToken, user)).rejects.toMatchObject({
+      status: 404,
+      code: "invalid_invite",
+    });
   });
 
   it("rejects revoked tokens before acceptance", async () => {
@@ -81,6 +82,9 @@ describe("accountInvite.service", () => {
     });
     const { rawToken } = await mintInviteForMembership(membership._id);
     await revokeInvitesForMembership(membership._id);
-    await expect(acceptInviteWithToken(rawToken, user)).rejects.toMatchObject({ status: 400 });
+    await expect(acceptInviteWithToken(rawToken, user)).rejects.toMatchObject({
+      status: 404,
+      code: "invalid_invite",
+    });
   });
 });

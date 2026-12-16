@@ -24,11 +24,34 @@ function buildInviteLink(rawToken) {
   return `${base}/invite/accept?token=${encodeURIComponent(rawToken)}`;
 }
 
+function invalidInviteError(message = "Invite is not valid") {
+  const err = new Error(message);
+  err.status = 404;
+  err.code = "invalid_invite";
+  return err;
+}
+
 async function revokeInvitesForMembership(membershipId) {
   await AccountMembership.updateOne(
     { _id: membershipId },
     { $set: { inviteRevokedAt: new Date(), inviteTokenHash: null, inviteTokenExpiresAt: null } }
   );
+}
+
+async function applyInviteTokenToMembership(membershipId, { rawToken, expiresAt }) {
+  const tokenHash = hashInviteToken(rawToken);
+  await AccountMembership.updateOne(
+    { _id: membershipId },
+    {
+      $set: {
+        inviteTokenHash: tokenHash,
+        inviteTokenExpiresAt: expiresAt,
+        inviteTokenUsedAt: null,
+        inviteRevokedAt: null,
+      },
+    }
+  );
+  return tokenHash;
 }
 
 async function mintInviteForMembership(membershipId, options = {}) {
@@ -77,9 +100,7 @@ function sendInviteEmailIfConfigured({ toEmail, inviteLink, accountName, role })
 
 async function acceptInviteWithToken(rawToken, user) {
   if (!rawToken || !user?._id || !user?.email) {
-    const err = new Error("Invalid invite");
-    err.status = 400;
-    throw err;
+    throw invalidInviteError();
   }
   const tokenHash = hashInviteToken(rawToken);
   const now = new Date();
@@ -87,34 +108,17 @@ async function acceptInviteWithToken(rawToken, user) {
     inviteTokenHash: tokenHash,
   });
 
-  if (!membership || membership.inviteRevokedAt) {
-    const err = new Error("Invite is not valid");
-    err.status = 400;
-    throw err;
-  }
-
   if (
-    membership.status === "active" &&
-    membership.user &&
-    String(membership.user) === String(user._id)
+    !membership ||
+    membership.inviteRevokedAt ||
+    membership.inviteTokenUsedAt ||
+    membership.status !== "invited"
   ) {
-    const account = await Account.findById(membership.account).select("name").lean();
-    return {
-      accountId: membership.account,
-      accountName: account?.name || "Workspace",
-      role: membership.role,
-    };
+    throw invalidInviteError();
   }
 
-  if (membership.status !== "invited" || membership.inviteTokenUsedAt) {
-    const err = new Error("Invite is not valid");
-    err.status = 400;
-    throw err;
-  }
   if (!membership.inviteTokenExpiresAt || membership.inviteTokenExpiresAt < now) {
-    const err = new Error("Invite has expired");
-    err.status = 410;
-    throw err;
+    throw invalidInviteError();
   }
   if (normalizeEmail(membership.email) !== normalizeEmail(user.email)) {
     const err = new Error("This invite was sent to a different email address");
@@ -124,6 +128,7 @@ async function acceptInviteWithToken(rawToken, user) {
 
   membership.inviteTokenUsedAt = now;
   membership.inviteTokenExpiresAt = null;
+  membership.inviteTokenHash = null;
   membership.user = user._id;
   membership.status = "active";
   await membership.save();
@@ -139,10 +144,12 @@ async function acceptInviteWithToken(rawToken, user) {
 
 module.exports = {
   mintInviteForMembership,
+  applyInviteTokenToMembership,
   revokeInvitesForMembership,
   acceptInviteWithToken,
   sendInviteEmailIfConfigured,
   buildInviteLink,
   hashInviteToken,
+  invalidInviteError,
   INVITE_TTL_MS,
 };

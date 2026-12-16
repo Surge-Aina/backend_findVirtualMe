@@ -8,8 +8,12 @@ const SharedAdminOrgInvite = require("./models/SharedAdminOrgInvite");
 const {
   mintInviteForOrgInvite,
   acceptSharedAdminOrgInvite,
-  revokeOrgInvite,
+  revokePendingInviteById,
+  countPendingInvites,
+  findPendingInviteByContact,
+  listMergedPendingInvites,
 } = require("./sharedAdminInvite.service");
+const { hashInviteToken } = require("../account-teams/accountInvite.service");
 const { ASSIGNABLE_ROLES, BUILTIN_ROLES } = require("./rolesCatalog");
 const { PERMISSION, permissionsForRole } = require("./permissionsCatalog");
 const { isSuperAdminUser, logSuperAdminAction } = require("../account-teams/superAdmin.service");
@@ -396,12 +400,24 @@ function formatInvite(row, { includeContact = false, acceptUrl = null, expiresAt
   return payload;
 }
 
+function formatLegacyMembershipInvite(row, options = {}) {
+  return formatInvite(
+    {
+      _id: row._id,
+      role: row.role,
+      status: "pending",
+      channel: row.inviteChannel || "email",
+      email: row.email,
+      phone: row.phone,
+      createdAt: row.createdAt,
+      inviteTokenExpiresAt: row.inviteTokenExpiresAt,
+    },
+    options
+  );
+}
+
 async function assertInviteCapacity(orgId) {
-  const pending = await SharedAdminOrgInvite.countDocuments({
-    org: orgId,
-    status: "pending",
-    inviteRevokedAt: null,
-  });
+  const pending = await countPendingInvites(orgId);
   if (pending >= MAX_PENDING_INVITES) {
     const err = new Error("Too many pending invites for this organization");
     err.status = 409;
@@ -411,16 +427,7 @@ async function assertInviteCapacity(orgId) {
 }
 
 async function findInviteConflict(orgId, email, phone) {
-  const emailNorm = email ? normalizeEmail(email) : null;
-  const queries = [];
-  if (emailNorm) {
-    queries.push({ org: orgId, email: emailNorm, status: "pending" });
-  }
-  if (phone) {
-    queries.push({ org: orgId, phone, status: "pending" });
-  }
-  if (!queries.length) return null;
-  return SharedAdminOrgInvite.findOne({ $or: queries }).lean();
+  return findPendingInviteByContact(orgId, email, phone);
 }
 
 async function listInvitesPage(orgId, actor, query = {}) {
@@ -430,31 +437,21 @@ async function listInvitesPage(orgId, actor, query = {}) {
 
   const lim = Math.min(Math.max(Number(query.limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const cursor = decodeInviteCursor(query.cursor);
-  const filter = {
-    org: orgId,
-    status: "pending",
-    inviteRevokedAt: null,
-  };
-  applyDescendingCursor(filter, cursor);
-
-  const rows = await SharedAdminOrgInvite.find(filter)
-    .sort({ createdAt: -1, _id: -1 })
-    .limit(lim + 1)
-    .lean();
-
-  const hasMore = rows.length > lim;
-  const slice = hasMore ? rows.slice(0, lim) : rows;
-  const last = slice[slice.length - 1];
-  const nextCursor = hasMore && last ? encodeInviteCursor(last.createdAt, last._id) : null;
+  const { entries, nextCursor } = await listMergedPendingInvites(orgId, { limit: lim, cursor });
 
   return {
-    items: slice.map((row) =>
-      formatInvite(row, {
-        includeContact,
-        expiresAt: row.inviteTokenExpiresAt || undefined,
-      })
+    items: entries.map(({ source, row }) =>
+      source === "legacy"
+        ? formatLegacyMembershipInvite(row, {
+            includeContact,
+            expiresAt: row.inviteTokenExpiresAt || undefined,
+          })
+        : formatInvite(row, {
+            includeContact,
+            expiresAt: row.inviteTokenExpiresAt || undefined,
+          })
     ),
-    nextCursor,
+    nextCursor: nextCursor ? encodeInviteCursor(nextCursor.createdAt, nextCursor.id) : null,
   };
 }
 
@@ -603,7 +600,8 @@ async function regenerateInvite(orgId, actor, inviteId) {
     inviteId,
   });
   const org = await getOrg(orgId, actor);
-  return formatInvite(invite.toObject(), {
+  const fresh = await SharedAdminOrgInvite.findById(invite._id).lean();
+  return formatInvite(fresh || invite.toObject(), {
     includeContact: callerCanSeeMemberContact(org.callerRole),
     acceptUrl: inviteLink,
     expiresAt,
@@ -612,18 +610,7 @@ async function regenerateInvite(orgId, actor, inviteId) {
 
 async function revokeInvite(orgId, actor, inviteId) {
   await assertOrgPermission(orgId, actor, PERMISSION.INVITES_REVOKE);
-  const invite = await SharedAdminOrgInvite.findOne({
-    _id: inviteId,
-    org: orgId,
-    status: "pending",
-    inviteRevokedAt: null,
-  });
-  if (!invite) {
-    const err = new Error("Invite not found");
-    err.status = 404;
-    throw err;
-  }
-  await revokeOrgInvite(inviteId);
+  await revokePendingInviteById(orgId, inviteId);
   await appendMemberAudit(orgId, {
     action: "invite.revoked",
     actorUserId: actor._id,
@@ -645,16 +632,11 @@ async function acceptInvite(actor, rawToken) {
       userForAccept = { ...userForAccept, email: profile.email };
     }
   }
-  let result;
-  try {
-    result = await acceptSharedAdminOrgInvite(token, userForAccept);
-  } catch (err) {
-    if (err?.status === 404 && err?.code === "invalid_invite") {
-      result = await acceptInviteWithToken(token, userForAccept);
-    } else {
-      throw err;
-    }
-  }
+  const tokenHash = hashInviteToken(token);
+  const hasOrgInvite = await SharedAdminOrgInvite.exists({ inviteTokenHash: tokenHash });
+  const result = hasOrgInvite
+    ? await acceptSharedAdminOrgInvite(token, userForAccept)
+    : await acceptInviteWithToken(token, userForAccept);
   const membership = await AccountMembership.findOne({
     account: result.accountId,
     user: actor._id,
