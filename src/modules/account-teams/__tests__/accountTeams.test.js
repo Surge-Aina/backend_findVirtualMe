@@ -612,7 +612,7 @@ describe("Account teams", () => {
     const res = await request(app)
       .patch(`/api/accounts/${account._id}/members/${ownerMembership._id}`)
       .send({ role: "editor" });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/last account admin/i);
   });
 
