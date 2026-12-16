@@ -31,10 +31,12 @@ async function revokeInvitesForMembership(membershipId) {
   );
 }
 
-async function mintInviteForMembership(membershipId) {
+async function mintInviteForMembership(membershipId, options = {}) {
+  const ttlMs =
+    typeof options.ttlMs === "number" && options.ttlMs > 0 ? options.ttlMs : INVITE_TTL_MS;
   const rawToken = generateRawInviteToken();
   const tokenHash = hashInviteToken(rawToken);
-  const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
+  const expiresAt = new Date(Date.now() + ttlMs);
   await AccountMembership.updateOne(
     { _id: membershipId },
     {

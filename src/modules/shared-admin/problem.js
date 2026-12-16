@@ -51,6 +51,11 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
       "document_exists",
       "refunds_not_supported",
       "order_not_cancelled",
+      "last_admin",
+      "already_member",
+      "already_invited",
+      "invite_not_pending",
+      "too_many_invites",
     ]);
     const code = known.has(err.code) ? err.code : "conflict";
     const title =
@@ -88,9 +93,14 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
     });
   }
   if (status === 422) {
-    const code = err.code === "idempotency_key_reused" ? "idempotency_key_reused" : "unprocessable_entity";
+    const known422 = new Set(["idempotency_key_reused", "role_not_assignable"]);
+    const code = known422.has(err.code) ? err.code : "unprocessable_entity";
     const title =
-      code === "idempotency_key_reused" ? "Idempotency key reused" : "Unprocessable entity";
+      code === "idempotency_key_reused"
+        ? "Idempotency key reused"
+        : code === "role_not_assignable"
+          ? "Role not assignable"
+          : "Unprocessable entity";
     return sendProblem(res, { status: 422, title, detail: err.message, code });
   }
   if (status === 503) {

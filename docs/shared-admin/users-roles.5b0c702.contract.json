@@ -1,0 +1,37 @@
+{
+  "commit": "5b0c702",
+  "paths": {
+    "/invites/accept": {
+      "post": { "operationId": "acceptInvite", "x-permission": null }
+    },
+    "/orgs/{orgId}/members/audit": {
+      "get": { "operationId": "listMembersAudit", "x-permission": "members:audit" }
+    },
+    "/orgs/{orgId}/members/{memberId}": {
+      "get": { "operationId": "getMember", "x-permission": "members:read" }
+    },
+    "/orgs/{orgId}/invites": {
+      "get": { "operationId": "listInvites", "x-permission": "invites:read" },
+      "post": { "operationId": "createInvite", "x-permission": "members:invite" }
+    },
+    "/orgs/{orgId}/invites/{inviteId}": {
+      "patch": { "operationId": "updateInvite", "x-permission": "members:invite" },
+      "delete": { "operationId": "revokeInvite", "x-permission": "invites:revoke" }
+    },
+    "/orgs/{orgId}/invites/{inviteId}/regenerate": {
+      "post": { "operationId": "regenerateInvite", "x-permission": "members:invite" }
+    }
+  },
+  "problemCodes": [
+    "idempotency_key_required",
+    "idempotency_key_reused",
+    "idempotency_in_progress",
+    "role_not_assignable",
+    "last_admin",
+    "already_member",
+    "already_invited",
+    "invite_not_pending",
+    "too_many_invites"
+  ],
+  "tenantRoles": ["account_admin", "editor", "viewer"]
+}

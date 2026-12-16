@@ -120,11 +120,15 @@ describe("shared-admin users & roles API", () => {
     expect(list.status).toBe(200);
     expect(list.body.items.length).toBeGreaterThanOrEqual(1);
     expect(list.body.items.every((m) => m.email === undefined)).toBe(true);
+    expect(list.body.items.every((m) => m.emailMasked === undefined || typeof m.emailMasked === "string")).toBe(
+      true
+    );
     expect(list.body.items.every((m) => typeof m.name === "string")).toBe(true);
 
     const post = await request(app)
-      .post(`/api/admin/orgs/${account._id}/members`)
+      .post(`/api/admin/orgs/${account._id}/invites`)
       .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}`)
       .send({ email: `new.${nonce()}@example.test`, role: "editor" });
     expect(post.status).toBe(403);
     expect(post.headers["content-type"]).toMatch(/application\/problem\+json/);
@@ -162,14 +166,14 @@ describe("shared-admin users & roles API", () => {
       .patch(`/api/admin/orgs/${account._id}/members/${adminMembership._id}`)
       .set("Authorization", auth)
       .send({ role: "editor" });
-    expect(demote.status).toBe(400);
-    expect(demote.body.detail).toMatch(/last account admin/i);
+    expect(demote.status).toBe(409);
+    expect(demote.body.code).toBe("last_admin");
 
     const remove = await request(app)
       .delete(`/api/admin/orgs/${account._id}/members/${adminMembership._id}`)
       .set("Authorization", auth);
-    expect(remove.status).toBe(400);
-    expect(remove.body.detail).toMatch(/last account admin/i);
+    expect(remove.status).toBe(409);
+    expect(remove.body.code).toBe("last_admin");
   });
 
   it("returns caller permissions for viewer vs account_admin", async () => {
@@ -216,6 +220,7 @@ describe("shared-admin users & roles API", () => {
         "members:invite",
         "members:update_role",
         "members:remove",
+        "members:audit",
         "roles:read",
         "invites:read",
         "invites:revoke",
@@ -229,7 +234,7 @@ describe("shared-admin users & roles API", () => {
     );
   });
 
-  it("updates org name for account_admin and returns 501 for invite endpoints", async () => {
+  it("updates org name and manages link-only invites with idempotency", async () => {
     const adminId = new mongoose.Types.ObjectId();
     const { account } = await seedOrg(adminId, `admin.org.${nonce()}@example.test`);
     const auth = `Bearer ${tokenFor(adminId)}`;
@@ -245,21 +250,34 @@ describe("shared-admin users & roles API", () => {
     const invites = await request(app)
       .get(`/api/admin/orgs/${account._id}/invites`)
       .set("Authorization", auth);
-    expect(invites.status).toBe(501);
-    expect(invites.headers["content-type"]).toMatch(/application\/problem\+json/);
-    expect(invites.body.code).toBe("not_implemented");
+    expect(invites.status).toBe(200);
+    expect(Array.isArray(invites.body.items)).toBe(true);
 
+    const idem = `idem-${nonce()}`;
+    const email = `invite.${nonce()}@example.test`;
     const postInvite = await request(app)
       .post(`/api/admin/orgs/${account._id}/invites`)
       .set("Authorization", auth)
-      .send({ email: `invite.${nonce()}@example.test`, role: "editor" });
-    expect(postInvite.status).toBe(501);
-    expect(postInvite.body.code).toBe("not_implemented");
+      .set("Idempotency-Key", idem)
+      .send({ email, role: "editor" });
+    expect(postInvite.status).toBe(201);
+    expect(postInvite.body.delivery).toBe("link");
+    expect(postInvite.body.channel).toBe("email");
+    expect(postInvite.body.acceptUrl).toMatch(/token=/);
+
+    const replay = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .set("Idempotency-Key", idem)
+      .send({ email, role: "editor" });
+    expect(replay.status).toBe(201);
+    expect(replay.headers["idempotent-replayed"]).toBe("true");
+    expect(replay.body.acceptUrl).toBeUndefined();
 
     const revoke = await request(app)
-      .delete(`/api/admin/orgs/${account._id}/invites/${new mongoose.Types.ObjectId()}`)
+      .delete(`/api/admin/orgs/${account._id}/invites/${postInvite.body.id}`)
       .set("Authorization", auth);
-    expect(revoke.status).toBe(501);
+    expect(revoke.status).toBe(204);
   });
 
   it("forbids org update and invite read for viewers", async () => {
@@ -297,15 +315,22 @@ describe("shared-admin users & roles API", () => {
     expect(invites.status).toBe(403);
   });
 
-  it("creates invited members when addMemberByEmail returns { member, invite }", async () => {
+  it("creates invites without POST /members", async () => {
     const adminId = new mongoose.Types.ObjectId();
     const { account } = await seedOrg(adminId, `admin.invite.${nonce()}@example.test`);
     const auth = `Bearer ${tokenFor(adminId)}`;
     const email = `adapter.${nonce()}@example.test`;
 
-    const res = await request(app)
+    const blocked = await request(app)
       .post(`/api/admin/orgs/${account._id}/members`)
       .set("Authorization", auth)
+      .send({ email, role: "editor" });
+    expect(blocked.status).toBe(404);
+
+    const res = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}`)
       .send({ email, role: "editor" });
 
     expect(res.status).toBe(201);
@@ -315,15 +340,82 @@ describe("shared-admin users & roles API", () => {
     expect(res.body.role).toBe("editor");
   });
 
-  it("rejects super_admin as an assignable role", async () => {
+  it("rejects super_admin as an assignable role with 422", async () => {
     const adminId = new mongoose.Types.ObjectId();
     const { account } = await seedOrg(adminId, `admin.${nonce()}@example.test`);
     const auth = `Bearer ${tokenFor(adminId)}`;
 
     const res = await request(app)
-      .post(`/api/admin/orgs/${account._id}/members`)
+      .post(`/api/admin/orgs/${account._id}/invites`)
       .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}`)
       .send({ email: `evil.${nonce()}@example.test`, role: "super_admin" });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe("role_not_assignable");
+  });
+
+  it("accepts invite via /api/admin/invites/accept", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const inviteeId = new mongoose.Types.ObjectId();
+    const inviteeEmail = `accept.${nonce()}@example.test`;
+    await User.create({
+      _id: inviteeId,
+      username: `accept_${nonce()}`,
+      email: inviteeEmail,
+      password: "synthetic-password",
+      userKey: `uk_${nonce()}`,
+      practiceId: `pid_${nonce()}`,
+      role: "customer",
+    });
+    const { account } = await seedOrg(adminId, `admin.accept.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+    const created = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites`)
+      .set("Authorization", auth)
+      .set("Idempotency-Key", `idem-${nonce()}`)
+      .send({ email: inviteeEmail, role: "viewer" });
+    expect(created.status).toBe(201);
+    const token = new URL(created.body.acceptUrl).searchParams.get("token");
+
+    const accept = await request(app)
+      .post("/api/admin/invites/accept")
+      .set("Authorization", `Bearer ${tokenFor(inviteeId)}`)
+      .send({ token });
+    expect(accept.status).toBe(200);
+    expect(accept.body.status).toBe("active");
+    expect(accept.body.role).toBe("viewer");
+
+    const membership = await AccountMembership.findOne({
+      account: account._id,
+      email: inviteeEmail,
+    }).lean();
+    expect(membership.status).toBe("active");
+  });
+
+  it("blocks members audit for viewers", async () => {
+    const ownerId = new mongoose.Types.ObjectId();
+    const viewerId = new mongoose.Types.ObjectId();
+    const email = `viewer.audit.${nonce()}@example.test`;
+    await User.create({
+      _id: viewerId,
+      username: `vieweraudit_${nonce()}`,
+      email,
+      password: "synthetic-password",
+      userKey: `uk_${nonce()}`,
+      practiceId: `pid_${nonce()}`,
+      role: "customer",
+    });
+    const { account } = await seedOrg(ownerId, `owner.audit.${nonce()}@example.test`);
+    await AccountMembership.create({
+      account: account._id,
+      user: viewerId,
+      email,
+      role: "viewer",
+      status: "active",
+    });
+    const res = await request(app)
+      .get(`/api/admin/orgs/${account._id}/members/audit`)
+      .set("Authorization", `Bearer ${tokenFor(viewerId)}`);
+    expect(res.status).toBe(403);
   });
 });

@@ -15,11 +15,12 @@ describe("permissionsCatalog", () => {
         "members:invite",
         "members:update_role",
         "members:remove",
+        "members:audit",
         "roles:read",
       ])
     );
     expect(ALL_ORG_PERMISSIONS).toEqual(AGREED_USERS_ROLES_PERMISSIONS);
-    expect(ALL_ORG_PERMISSIONS).toHaveLength(23);
+    expect(ALL_ORG_PERMISSIONS).toHaveLength(24);
     expect(ALL_ORG_PERMISSIONS).toEqual(
       expect.arrayContaining([
         "org:update",
@@ -70,7 +71,9 @@ describe("permissionsCatalog", () => {
   it("maps built-in roles to matching x-permissions in the catalog", () => {
     const admin = BUILTIN_ROLES.find((r) => r.id === "account_admin");
     expect(admin["x-permissions"]).toEqual(ALL_ORG_PERMISSIONS);
+    expect(admin["x-permissions"]).toContain(PERMISSION.MEMBERS_AUDIT);
     const viewer = BUILTIN_ROLES.find((r) => r.id === "viewer");
     expect(viewer["x-permissions"]).not.toContain(PERMISSION.MEMBERS_INVITE);
+    expect(viewer["x-permissions"]).not.toContain(PERMISSION.MEMBERS_AUDIT);
   });
 });

@@ -22,6 +22,8 @@ const {
 const router = express.Router();
 const orgsRouter = express.Router({ mergeParams: true });
 
+router.post("/invites/accept", sharedAdminApiGate, auth, ctrl.acceptInvite);
+
 orgsRouter.use(sharedAdminApiGate, auth);
 
 orgsRouter.get("/:orgId", validateOrgIdParam, ctrl.getOrg);
@@ -29,6 +31,18 @@ orgsRouter.patch("/:orgId", validateOrgIdParam, ctrl.updateOrg);
 orgsRouter.get("/:orgId/me/permissions", validateOrgIdParam, ctrl.getMyPermissions);
 orgsRouter.get("/:orgId/invites", validateOrgIdParam, ctrl.listInvites);
 orgsRouter.post("/:orgId/invites", validateOrgIdParam, ctrl.createInvite);
+orgsRouter.patch(
+  "/:orgId/invites/:inviteId",
+  validateOrgIdParam,
+  validateInviteIdParam,
+  ctrl.updateInvite
+);
+orgsRouter.post(
+  "/:orgId/invites/:inviteId/regenerate",
+  validateOrgIdParam,
+  validateInviteIdParam,
+  ctrl.regenerateInvite
+);
 orgsRouter.delete(
   "/:orgId/invites/:inviteId",
   validateOrgIdParam,
@@ -36,7 +50,17 @@ orgsRouter.delete(
   ctrl.revokeInvite
 );
 orgsRouter.get("/:orgId/members", validateOrgIdParam, ctrl.listMembers);
-orgsRouter.post("/:orgId/members", validateOrgIdParam, ctrl.createMember);
+orgsRouter.get(
+  "/:orgId/members/audit",
+  validateOrgIdParam,
+  ctrl.listMembersAudit
+);
+orgsRouter.get(
+  "/:orgId/members/:memberId",
+  validateOrgIdParam,
+  validateMemberIdParam,
+  ctrl.getMember
+);
 orgsRouter.patch(
   "/:orgId/members/:memberId",
   validateOrgIdParam,

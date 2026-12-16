@@ -23,6 +23,18 @@ const membershipSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    phone: {
+      type: String,
+      trim: true,
+      default: null,
+      index: true,
+      sparse: true,
+    },
+    inviteChannel: {
+      type: String,
+      enum: ["email", "phone", "link"],
+      default: null,
+    },
     role: {
       type: String,
       enum: ROLES,

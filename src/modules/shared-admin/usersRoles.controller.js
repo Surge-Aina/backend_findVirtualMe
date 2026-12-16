@@ -11,6 +11,11 @@ function teamsUnavailable(res) {
   });
 }
 
+function readIdempotencyKey(req) {
+  const raw = req.get("Idempotency-Key") || req.get("idempotency-key");
+  return raw == null ? "" : String(raw).trim();
+}
+
 exports.getOrg = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
@@ -31,23 +36,29 @@ exports.listMembers = async (req, res) => {
   }
 };
 
-exports.createMember = async (req, res) => {
+exports.getMember = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
-    const { email, role } = req.body || {};
-    if (!email || !role) {
-      return sendProblem(res, {
-        status: 400,
-        title: "Bad request",
-        detail: "email and role are required",
-        code: "bad_request",
-      });
-    }
-    const member = await usersRolesService.createMember(req.params.orgId, req.user, {
-      email,
-      role,
-    });
-    res.status(201).json(member);
+    const member = await usersRolesService.getMember(
+      req.params.orgId,
+      req.user,
+      req.params.memberId
+    );
+    res.json(member);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Member not found" });
+  }
+};
+
+exports.listMembersAudit = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const page = await usersRolesService.listMembersAuditPage(
+      req.params.orgId,
+      req.user,
+      req.query
+    );
+    res.json(page);
   } catch (err) {
     fromServiceError(res, err, { notFoundTitle: "Organization not found" });
   }
@@ -119,7 +130,8 @@ exports.updateOrg = async (req, res) => {
 exports.listInvites = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
-    await usersRolesService.listInvites(req.params.orgId, req.user);
+    const page = await usersRolesService.listInvitesPage(req.params.orgId, req.user, req.query);
+    res.json(page);
   } catch (err) {
     fromServiceError(res, err, { notFoundTitle: "Organization not found" });
   }
@@ -128,18 +140,86 @@ exports.listInvites = async (req, res) => {
 exports.createInvite = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
-    await usersRolesService.createInvite(req.params.orgId, req.user);
+    const { role } = req.body || {};
+    if (!role) {
+      return sendProblem(res, {
+        status: 400,
+        title: "Bad request",
+        detail: "role is required",
+        code: "bad_request",
+      });
+    }
+    const result = await usersRolesService.createInvite(
+      req.params.orgId,
+      req.user,
+      req.body || {},
+      readIdempotencyKey(req)
+    );
+    if (result.replayed) {
+      res.set("Idempotent-Replayed", "true");
+    }
+    res.status(201).json(result.invite);
   } catch (err) {
-    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+    fromServiceError(res, err, { notFoundTitle: "Organization not found", req });
+  }
+};
+
+exports.updateInvite = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const { role } = req.body || {};
+    if (!role) {
+      return sendProblem(res, {
+        status: 400,
+        title: "Bad request",
+        detail: "role is required",
+        code: "bad_request",
+      });
+    }
+    const invite = await usersRolesService.updateInviteRole(
+      req.params.orgId,
+      req.user,
+      req.params.inviteId,
+      { role }
+    );
+    res.json(invite);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Invite not found" });
+  }
+};
+
+exports.regenerateInvite = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const invite = await usersRolesService.regenerateInvite(
+      req.params.orgId,
+      req.user,
+      req.params.inviteId
+    );
+    res.json(invite);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Invite not found" });
   }
 };
 
 exports.revokeInvite = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
-    await usersRolesService.revokeInvite(req.params.orgId, req.user);
+    await usersRolesService.revokeInvite(req.params.orgId, req.user, req.params.inviteId);
+    res.status(204).end();
   } catch (err) {
-    fromServiceError(res, err, { notFoundTitle: "Organization not found" });
+    fromServiceError(res, err, { notFoundTitle: "Invite not found" });
+  }
+};
+
+exports.acceptInvite = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const { token } = req.body || {};
+    const payload = await usersRolesService.acceptInvite(req.user, token);
+    res.json(payload);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Invite not found", req });
   }
 };
 
