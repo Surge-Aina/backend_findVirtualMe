@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Account = require("./models/Account");
 const AccountMembership = require("./models/AccountMembership");
 const User = require("../../shared/models/User");
@@ -319,6 +320,36 @@ async function addMemberByEmail(accountId, actor, { email, role }) {
   };
 }
 
+function lastAdminError(message) {
+  const err = new Error(message);
+  err.status = 409;
+  err.code = "last_admin";
+  return err;
+}
+
+async function withAccountMembershipSerialization(accountId, work) {
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      await Account.updateOne({ _id: accountId }, { $set: { updatedAt: new Date() } }, { session });
+      result = await work(session);
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
+
+async function countOtherActiveAdmins(accountId, excludeMembershipId, session) {
+  return AccountMembership.countDocuments({
+    account: accountId,
+    role: "account_admin",
+    status: "active",
+    _id: { $ne: excludeMembershipId },
+  }).session(session);
+}
+
 async function updateMemberRole(accountId, actor, membershipId, role) {
   if (!["account_admin", "editor", "viewer"].includes(role)) {
     const err = new Error("Invalid role");
@@ -331,48 +362,39 @@ async function updateMemberRole(accountId, actor, membershipId, role) {
     await requireAccountAdmin(accountId, actor._id);
   }
 
-  const target = await AccountMembership.findOne({ _id: membershipId, account: accountId }).lean();
-  if (!target) {
-    const err = new Error("Membership not found");
-    err.status = 404;
-    throw err;
-  }
-
-  if (
-    !isSuperAdminUser(actor) &&
-    target.role === "account_admin" &&
-    role !== "account_admin" &&
-    target.status === "active"
-  ) {
-    const adminCount = await AccountMembership.countDocuments({
+  return withAccountMembershipSerialization(accountId, async (session) => {
+    const target = await AccountMembership.findOne({
+      _id: membershipId,
       account: accountId,
-      role: "account_admin",
-      status: "active",
-    });
-    if (adminCount <= 1) {
-      const err = new Error("Cannot demote the last account admin");
-      err.status = 400;
+    }).session(session);
+    if (!target) {
+      const err = new Error("Membership not found");
+      err.status = 404;
       throw err;
     }
-  }
 
-  const updated = await AccountMembership.findOneAndUpdate(
-    { _id: membershipId, account: accountId },
-    { $set: { role } },
-    { new: true }
-  ).lean();
-  if (!updated) {
-    const err = new Error("Membership not found");
-    err.status = 404;
-    throw err;
-  }
-  return {
-    id: updated._id,
-    userId: updated.user ? String(updated.user) : null,
-    email: updated.email,
-    role: updated.role,
-    status: updated.status,
-  };
+    if (
+      !isSuperAdminUser(actor) &&
+      target.role === "account_admin" &&
+      role !== "account_admin" &&
+      target.status === "active"
+    ) {
+      const others = await countOtherActiveAdmins(accountId, membershipId, session);
+      if (others < 1) {
+        throw lastAdminError("Cannot demote the last account admin");
+      }
+    }
+
+    target.role = role;
+    await target.save({ session });
+    return {
+      id: target._id,
+      userId: target.user ? String(target.user) : null,
+      email: target.email,
+      role: target.role,
+      status: target.status,
+    };
+  });
 }
 
 async function removeMember(accountId, actor, membershipId) {
@@ -382,28 +404,38 @@ async function removeMember(accountId, actor, membershipId) {
     await requireAccountAdmin(accountId, actor._id);
   }
 
-  const target = await AccountMembership.findOne({ _id: membershipId, account: accountId }).lean();
-  if (!target) {
-    const err = new Error("Membership not found");
-    err.status = 404;
-    throw err;
-  }
-
-  if (!isSuperAdminUser(actor) && target.role === "account_admin") {
-    const adminCount = await AccountMembership.countDocuments({
+  await withAccountMembershipSerialization(accountId, async (session) => {
+    const target = await AccountMembership.findOne({
+      _id: membershipId,
       account: accountId,
-      role: "account_admin",
-      status: "active",
-    });
-    if (adminCount <= 1) {
-      const err = new Error("Cannot remove the last account admin");
-      err.status = 400;
+    }).session(session);
+    if (!target) {
+      const err = new Error("Membership not found");
+      err.status = 404;
       throw err;
     }
-  }
 
-  await revokeInvitesForMembership(membershipId);
-  await AccountMembership.deleteOne({ _id: membershipId });
+    if (!isSuperAdminUser(actor) && target.role === "account_admin" && target.status === "active") {
+      const others = await countOtherActiveAdmins(accountId, membershipId, session);
+      if (others < 1) {
+        throw lastAdminError("Cannot remove the last account admin");
+      }
+    }
+
+    await AccountMembership.updateOne(
+      { _id: membershipId },
+      {
+        $set: {
+          inviteRevokedAt: new Date(),
+          inviteTokenHash: null,
+          inviteTokenExpiresAt: null,
+        },
+      }
+    ).session(session);
+    await AccountMembership.deleteOne({ _id: membershipId }).session(session);
+    return { removed: true };
+  });
+
   return { removed: true };
 }
 

@@ -23,6 +23,18 @@ const membershipSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    phone: {
+      type: String,
+      trim: true,
+      default: null,
+      index: true,
+      sparse: true,
+    },
+    inviteChannel: {
+      type: String,
+      enum: ["email", "phone", "link"],
+      default: null,
+    },
     role: {
       type: String,
       enum: ROLES,
@@ -59,7 +71,13 @@ const membershipSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-membershipSchema.index({ account: 1, user: 1 }, { unique: true, sparse: true });
+membershipSchema.index(
+  { account: 1, user: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { user: { $exists: true, $type: "objectId" } },
+  }
+);
 membershipSchema.index({ account: 1, email: 1 }, { unique: true });
 
 module.exports =
