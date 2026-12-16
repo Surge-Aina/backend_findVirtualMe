@@ -1,7 +1,28 @@
 const SharedAdminOrder = require("../models/SharedAdminOrder");
 
 const BATCH_SIZE = 200;
-const BACKFILL_VERSION = 1;
+const BACKFILL_VERSION = 2;
+
+/**
+ * Status-change history is not persisted on orders today; when none exists, approximate
+ * using createdAt only (never updatedAt or process boot time).
+ */
+function deriveTimestampFields(row) {
+  const set = { orderTimestampsBackfillVersion: BACKFILL_VERSION };
+  let derived = false;
+  if (row.status !== "draft" && !row.openedAt) {
+    set.openedAt = row.createdAt;
+    derived = true;
+  }
+  if (row.status === "cancelled" && !row.cancelledAt) {
+    set.cancelledAt = row.createdAt;
+    derived = true;
+  }
+  if (derived) {
+    set.timestampsDerived = true;
+  }
+  return set;
+}
 
 async function backfillOrderTimestampsBatch() {
   const rows = await SharedAdminOrder.find({
@@ -23,13 +44,8 @@ async function backfillOrderTimestampsBatch() {
 
   let updated = 0;
   for (const row of rows) {
-    const set = { orderTimestampsBackfillVersion: BACKFILL_VERSION };
-    if (row.status !== "draft" && !row.openedAt) {
-      set.openedAt = row.createdAt;
-    }
-    if (row.status === "cancelled" && !row.cancelledAt) {
-      set.cancelledAt = row.updatedAt || row.createdAt;
-    }
+    const set = deriveTimestampFields(row);
+    if (Object.keys(set).length === 1) continue;
     await SharedAdminOrder.updateOne({ _id: row._id }, { $set: set });
     updated += 1;
   }
@@ -59,5 +75,6 @@ async function migrateOrderTimestampsBackfill() {
 module.exports = {
   migrateOrderTimestampsBackfill,
   backfillOrderTimestampsBatch,
+  deriveTimestampFields,
   BACKFILL_VERSION,
 };

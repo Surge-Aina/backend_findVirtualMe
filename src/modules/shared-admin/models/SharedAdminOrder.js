@@ -69,6 +69,7 @@ const sharedAdminOrderSchema = new mongoose.Schema(
     cancelledAt: { type: Date, default: null },
     billedAt: { type: Date, default: null },
     orderTimestampsBackfillVersion: { type: Number, default: null },
+    timestampsDerived: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

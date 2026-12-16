@@ -308,6 +308,9 @@ describe("shared-admin orders API", () => {
       .send({ status: "open" });
     expect(toOpen.status).toBe(200);
     expect(toOpen.body.status).toBe("open");
+    const afterOpen = await SharedAdminOrder.findById(openOrder._id).lean();
+    expect(afterOpen.openedAt).toBeInstanceOf(Date);
+    expect(afterOpen.timestampsDerived).not.toBe(true);
 
     const editorOpen = await SharedAdminOrder.create({
       org: editorAccount._id,
@@ -329,6 +332,20 @@ describe("shared-admin orders API", () => {
       .send({ status: "cancelled" });
     expect(adminCancel.status).toBe(200);
     expect(adminCancel.body.status).toBe("cancelled");
+    const afterCancel = await SharedAdminOrder.findById(openOrder._id).lean();
+    expect(afterCancel.cancelledAt).toBeInstanceOf(Date);
+    expect(afterCancel.openedAt).toBeInstanceOf(Date);
+    const {
+      chargeOccurredAt,
+      buildChargeEntry,
+      buildCancellationEntry,
+    } = require("../accounting/accounting.ledger");
+    expect(chargeOccurredAt(afterCancel).getTime()).toBe(afterCancel.openedAt.getTime());
+    const charge = buildChargeEntry(afterCancel);
+    expect(charge.occurredAt.getTime()).toBe(afterCancel.openedAt.getTime());
+    const cancellation = buildCancellationEntry(afterCancel);
+    expect(cancellation).toBeTruthy();
+    expect(cancellation.occurredAt.getTime()).toBe(afterCancel.cancelledAt.getTime());
 
     const reopenCancelled = await request(app)
       .patch(`/api/admin/orgs/${adminAccount._id}/orders/${openOrder._id}`)

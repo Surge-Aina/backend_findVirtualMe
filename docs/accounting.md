@@ -8,7 +8,7 @@ After any period close, `timezoneLocked` is set and remains true even if books a
 
 ## Order timestamps
 
-`openedAt` and `cancelledAt` are persisted on status transitions (transactional) and backfilled once at startup for legacy rows. Ledger **charge** entries use `openedAt` only; **cancellation** entries use `cancelledAt`.
+`openedAt` and `cancelledAt` are persisted on status transitions (transactional) and backfilled once at startup for legacy rows. Backfill never uses `updatedAt` or process boot time; when no status history exists, both fields default to `createdAt` and `timestampsDerived` is set. Ledger **charge** entries use `openedAt` only; **cancellation** entries use `cancelledAt`.
 
 ## Credit notes
 

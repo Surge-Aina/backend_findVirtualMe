@@ -12,7 +12,7 @@ function formatAddress(addr) {
     line1: addr.line1 || "",
     line2: addr.line2 || "",
     city: addr.city || "",
-    state: addr.state || "",
+    region: addr.state || addr.region || "",
     postalCode: addr.postalCode || "",
     country: addr.country || "",
   };

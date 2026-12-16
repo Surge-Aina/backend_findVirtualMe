@@ -308,6 +308,8 @@ module.exports = {
   encodeLedgerCursor,
   decodeLedgerCursor,
   chargeOccurredAt,
+  buildChargeEntry,
+  buildCancellationEntry,
   assertCsvDateRange,
   buildSummaryRows,
   daysBetweenInclusive,
