@@ -11,6 +11,8 @@ const componentService = require("../portfolios/component.service");
 const siteTools = require("./siteTools.service");
 const { isMcpSiteToolsEnabled } = require("../../shared/config/mcpSiteTools");
 const { isFeatureVersionDiffEnabled } = require("../../shared/config/featureVersionDiff");
+const { isMcpDomainToolsEnabled } = require("../../shared/config/mcpDomainTools");
+const domainToolsService = require("./domainTools.service");
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
@@ -267,6 +269,59 @@ function registerTools(server, auth) {
   if (isMcpSiteToolsEnabled()) {
     registerSiteTools(server, auth, { ownerId, onlySiteId });
   }
+
+  if (isMcpDomainToolsEnabled()) {
+    registerDomainTools(server, auth, { ownerId, onlySiteId });
+  }
+}
+
+const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false };
+
+function registerDomainTools(server, auth, ctx) {
+  const { ownerId, onlySiteId } = ctx;
+
+  server.registerTool(
+    "list_domains",
+    {
+      description: "List custom domains attached to websites owned by the authenticated account.",
+      inputSchema: { siteId: z.string().optional() },
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
+    },
+    async ({ siteId }) => {
+      if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+      if (onlySiteId && siteId && String(siteId) !== onlySiteId) {
+        return { isError: true, content: [{ type: "text", text: "not_found" }] };
+      }
+      const data = await domainToolsService.listDomains({
+        ownerId,
+        onlySiteId,
+        siteId: siteId || null,
+      });
+      return textResult(data);
+    }
+  );
+
+  server.registerTool(
+    "get_domain_status",
+    {
+      description:
+        "Read DNS setup status and instructions for a custom domain on an owned website (read-only).",
+      inputSchema: { domain: z.string().min(1).max(253) },
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
+    },
+    async ({ domain }) => {
+      if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+      const status = await domainToolsService.getDomainStatus({
+        ownerId,
+        onlySiteId,
+        domain,
+      });
+      if (!status) {
+        return { isError: true, content: [{ type: "text", text: "not_found" }] };
+      }
+      return textResult(status);
+    }
+  );
 }
 
 function registerSiteTools(server, auth, ctx) {
