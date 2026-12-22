@@ -17,7 +17,6 @@ const {
 const usersRolesService = require("./usersRoles.service");
 const { PERMISSION, permissionsForRole } = require("./permissionsCatalog");
 const SharedAdminPayment = require("./models/SharedAdminPayment");
-const { emitOrderIntegrationEvent } = require("./orderIntegrations");
 const {
   formatOrder,
   loadOrderPayments,
@@ -724,7 +723,7 @@ async function applyOrderStatusTransitionTransactional(orgId, orderId, status, o
         if (!order.cancelledAt) {
           order.cancelledAt = new Date();
         }
-        if (options.cancelReason) {
+        if (options.cancelReason !== undefined && options.cancelReason !== null) {
           order.cancelReason = options.cancelReason;
         }
       }
