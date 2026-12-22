@@ -342,10 +342,12 @@ async function removeDraftSection(portfolioId, sectionId) {
   const draft = await ensureDraft(portfolioId);
   if (!draft) return null;
 
-  const section = draft.sections.id(sectionId);
-  if (!section) return null;
+  const sid = String(sectionId);
+  const beforeLen = draft.sections.length;
+  draft.sections = draft.sections.filter((s) => sectionIdStr(s) !== sid);
+  if (draft.sections.length === beforeLen) return null;
 
-  section.deleteOne();
+  draft.markModified("sections");
   draft.approvalState = "pending_owner";
   return draft.save();
 }

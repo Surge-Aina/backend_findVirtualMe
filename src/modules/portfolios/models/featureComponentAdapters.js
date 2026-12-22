@@ -445,6 +445,39 @@ function bookingRequestSectionToPuck(sectionData = {}) {
   };
 }
 
+function blogSectionToPuck(sectionData = {}) {
+  const banner = sectionData.pageBanner && typeof sectionData.pageBanner === "object"
+    ? sectionData.pageBanner
+    : null;
+  return {
+    sectionTitle:
+      sectionData.sectionTitle ||
+      (typeof banner?.title === "string" ? banner.title : "") ||
+      "Blog",
+    sectionSubtitle:
+      sectionData.sectionSubtitle ||
+      (typeof banner?.subtitle === "string" ? banner.subtitle : "") ||
+      "",
+    readMoreText: sectionData.readMoreText || "Read More",
+    viewAllText: sectionData.viewAllText || "View All Posts",
+    posts: Array.isArray(sectionData.posts) ? copyJson(sectionData.posts) : [],
+  };
+}
+
+function blogPuckToSection(puckProps = {}, existing = {}) {
+  const merged = {
+    ...preserveEditorMeta(existing),
+    ...existing,
+    sectionTitle: puckProps.sectionTitle ?? existing.sectionTitle,
+    sectionSubtitle: puckProps.sectionSubtitle ?? existing.sectionSubtitle ?? "",
+    readMoreText: puckProps.readMoreText ?? existing.readMoreText ?? "Read More",
+    viewAllText: puckProps.viewAllText ?? existing.viewAllText ?? "View All Posts",
+    posts: copyJson(puckProps.posts || []),
+  };
+  delete merged.title;
+  return merged;
+}
+
 function bookingRequestPuckToSection(puckProps = {}, existing = {}) {
   const services = (puckProps.services || [])
     .map((entry) => String(entry?.name || entry || "").trim())
@@ -515,6 +548,10 @@ const ADAPTERS = {
     toPuck: bookingRequestSectionToPuck,
     toSection: bookingRequestPuckToSection,
   },
+  Blog: {
+    toPuck: blogSectionToPuck,
+    toSection: blogPuckToSection,
+  },
 };
 
 function sectionDataToPuckProps(puckType, sectionData, template) {
@@ -554,4 +591,6 @@ module.exports = {
   voucherOfferPuckToSection,
   bookingRequestSectionToPuck,
   bookingRequestPuckToSection,
+  blogSectionToPuck,
+  blogPuckToSection,
 };

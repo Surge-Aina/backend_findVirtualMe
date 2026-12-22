@@ -470,6 +470,37 @@ function validateComponentProps(typeOrLegacyId, props) {
       validateTextValue(merged.ctaUrl, { maxLength: 2048 }, "ctaUrl", { httpUrl: true });
     }
   }
+  if (type === "Blog") {
+    if (Array.isArray(merged.posts)) {
+      merged.posts = merged.posts.map((post, index) => {
+        const out = { ...post };
+        const rawImage = props?.posts?.[index]?.image ?? out.image;
+        const rawUrl = props?.posts?.[index]?.url ?? out.url;
+        for (const [raw, field] of [
+          [rawImage, `posts[${index}].image`],
+          [rawUrl, `posts[${index}].url`],
+        ]) {
+          if (typeof raw === "string" && /^\s*(javascript|data):/i.test(raw.trim())) {
+            throw new ComponentConfigError(`${field} must use http(s) or a same-site path`, {
+              code: "invalid_component_config",
+              details: { field },
+            });
+          }
+        }
+        if (out.image !== undefined && out.image !== null && out.image !== "") {
+          out.image = normalizeQrCodeTarget(out.image, `posts[${index}].image`);
+        } else if (out.image === "") {
+          out.image = "";
+        }
+        if (out.url !== undefined && out.url !== null && out.url !== "") {
+          out.url = normalizeQrCodeTarget(out.url, `posts[${index}].url`);
+        } else if (out.url === "") {
+          out.url = "";
+        }
+        return out;
+      });
+    }
+  }
   if (type === "BookingRequest") {
     try {
       merged.timezone = assertValidIanaTimezone(merged.timezone, "timezone");
