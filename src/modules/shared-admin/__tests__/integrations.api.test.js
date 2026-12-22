@@ -301,6 +301,77 @@ describe("shared-admin integrations API (#26 webhooks)", () => {
     expect(detail.body.payload.id).toBe(before.envelopeId);
   });
 
+  it("delivers to a webhook URL longer than 500 characters without url_blocked", async () => {
+    const { account, token } = await seedOrg();
+    const pathPad = "x".repeat(620);
+    const longUrl = `https://hooks.example.test/${pathPad}`;
+    expect(longUrl.length).toBeGreaterThan(500);
+    expect(longUrl.length).toBeLessThanOrEqual(2000);
+    const created = await createEndpoint(account, token, { url: longUrl });
+    const captured = [];
+    setWebhookTransport(async (_url, init) => {
+      captured.push(init.body);
+      return { status: 200 };
+    });
+    const test = await request(app)
+      .post(`/api/admin/orgs/${account._id}/webhook-endpoints/${created.endpoint.id}/test`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(test.status).toBe(202);
+    await flushDeliveries();
+    const stored = await SharedAdminWebhookDelivery.findById(test.body.id).lean();
+    expect(stored.status).toBe("delivered");
+    expect(stored.lastError).toBeNull();
+    expect(captured[0]).toBeTruthy();
+    expect(JSON.parse(captured[0]).type).toBe("webhook.test");
+  });
+
+  it("fails delivery at send time when webhook URL uses a non-443 https port", async () => {
+    const { account, token } = await seedOrg();
+    const created = await createEndpoint(account, token);
+    const test = await request(app)
+      .post(`/api/admin/orgs/${account._id}/webhook-endpoints/${created.endpoint.id}/test`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(test.status).toBe(202);
+    await SharedAdminWebhookEndpoint.updateOne(
+      { _id: created.endpoint.id },
+      { $set: { url: "https://hooks.example.test:8443/shared-admin" } }
+    );
+    await flushDeliveries();
+    const stored = await SharedAdminWebhookDelivery.findById(test.body.id).lean();
+    expect(stored.status).toBe("failed");
+    expect(stored.lastError).toBe("url_blocked");
+  });
+
+  it("redelivers finished webhook.test with envelopeSnapshot body", async () => {
+    const { account, token } = await seedOrg();
+    const created = await createEndpoint(account, token);
+    const test = await request(app)
+      .post(`/api/admin/orgs/${account._id}/webhook-endpoints/${created.endpoint.id}/test`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(test.status).toBe(202);
+    const before = await SharedAdminWebhookDelivery.findById(test.body.id).lean();
+    await flushDeliveries();
+    const afterFirst = await SharedAdminWebhookDelivery.findById(test.body.id).lean();
+    expect(afterFirst.status).toBe("delivered");
+    expect(afterFirst.rawBody).toBe("");
+
+    const captured = [];
+    setWebhookTransport(async (_url, init) => {
+      captured.push(init.body);
+      return { status: 200 };
+    });
+    const redeliver = await request(app)
+      .post(`/api/admin/orgs/${account._id}/webhook-deliveries/${test.body.id}/redeliver`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(redeliver.status).toBe(202);
+    await flushDeliveries();
+    expect(captured.length).toBeGreaterThanOrEqual(1);
+    const body = captured[captured.length - 1];
+    expect(body).toBeTruthy();
+    expect(body.length).toBeGreaterThan(0);
+    expect(JSON.parse(body)).toEqual(before.envelopeSnapshot);
+  });
+
   it("rotate-secret with gracePeriodSeconds 0 retires previous secret immediately", async () => {
     const { account, token } = await seedOrg();
     const created = await createEndpoint(account, token);

@@ -243,8 +243,13 @@ function httpsPost(target, { headers, body }) {
   });
 }
 
-async function postWebhook(rawUrl, init) {
-  const safeUrl = assertPublicHttpsUrl(rawUrl);
+async function postWebhook(rawUrl, init, options = {}) {
+  const safeUrl =
+    options.skipUrlValidation === true
+      ? rawUrl
+      : assertPublicHttpsUrl(rawUrl, {
+          maxLength: typeof options.maxLength === "number" ? options.maxLength : 500,
+        });
   if (transportOverride) return transportOverride(safeUrl, init);
   const url = new URL(safeUrl);
   const records = await resolvePublicAddresses(url.hostname);

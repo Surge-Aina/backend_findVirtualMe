@@ -3,8 +3,11 @@ const SharedAdminWebhookEndpoint = require("../models/SharedAdminWebhookEndpoint
 const SharedAdminWebhookDelivery = require("../models/SharedAdminWebhookDelivery");
 const SharedAdminWebhookDeliveryAttempt = require("../models/SharedAdminWebhookDeliveryAttempt");
 const SharedAdminIntegrationOutboxEvent = require("../models/SharedAdminIntegrationOutboxEvent");
-const { assertSharedAdminIntegrationWebhookUrl } = require("./integrationsWebhookUrls");
-const { postWebhook, setWebhookTransport } = require("../../public-api/webhookUrls");
+const {
+  assertSharedAdminIntegrationWebhookUrl,
+  postSharedAdminIntegrationWebhook,
+} = require("./integrationsWebhookUrls");
+const { setWebhookTransport } = require("../../public-api/webhookUrls");
 const {
   adminSignatureHeader,
   nextBackoffMs,
@@ -189,7 +192,7 @@ async function attemptDelivery(delivery) {
   let transportError = null;
   try {
     const sig = adminSignatureHeader(secrets, timestamp, rawBody);
-    const response = await postWebhook(endpoint.url, {
+    const response = await postSharedAdminIntegrationWebhook(endpoint.url, {
       headers: {
         "Content-Type": "application/json",
         "Admin-Signature": sig,

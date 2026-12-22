@@ -1,4 +1,4 @@
-const { assertPublicHttpsUrl } = require("../../public-api/webhookUrls");
+const { assertPublicHttpsUrl, postWebhook } = require("../../public-api/webhookUrls");
 
 function blocked(message) {
   const err = new Error(message || "url must be an https URL");
@@ -23,6 +23,13 @@ function assertSharedAdminIntegrationWebhookUrl(raw) {
   return normalized;
 }
 
+/** Send-time delivery: 2000-char cap and HTTPS port 443 (same rules as create/PATCH). */
+async function postSharedAdminIntegrationWebhook(rawUrl, init) {
+  const safeUrl = assertSharedAdminIntegrationWebhookUrl(rawUrl);
+  return postWebhook(safeUrl, init, { skipUrlValidation: true });
+}
+
 module.exports = {
   assertSharedAdminIntegrationWebhookUrl,
+  postSharedAdminIntegrationWebhook,
 };

@@ -767,6 +767,8 @@ async function redeliverWebhookDelivery(orgId, actor, deliveryId) {
     });
     if (outbox?.envelope) {
       doc.rawBody = JSON.stringify(outbox.envelope);
+    } else if (doc.envelopeSnapshot) {
+      doc.rawBody = JSON.stringify(doc.envelopeSnapshot);
     }
   }
   doc.status = "pending";
