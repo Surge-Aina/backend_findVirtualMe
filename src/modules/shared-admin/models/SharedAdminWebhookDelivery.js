@@ -36,6 +36,7 @@ const sharedAdminWebhookDeliverySchema = new mongoose.Schema(
       default: "initial",
     },
     rawBody: { type: String, default: "" },
+    envelopeSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },
     expiresAt: { type: Date, default: deliveryExpiresAt },
   },
   { timestamps: true }

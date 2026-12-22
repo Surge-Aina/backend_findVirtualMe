@@ -284,6 +284,7 @@ async function setPeriodLock(orgId, actor, body) {
     emitPeriodLockIntegrationEvent(orgId, eventType, {
       closedThrough,
       previousClosedThrough: previous,
+      changedBy: actor._id,
     }).catch(() => {});
   });
   return { closedThrough };

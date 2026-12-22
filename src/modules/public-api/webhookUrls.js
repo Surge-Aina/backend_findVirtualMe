@@ -139,9 +139,10 @@ function isPrivateIp(address) {
   return isBlockedIp(address);
 }
 
-function assertPublicHttpsUrl(raw) {
-  if (typeof raw !== "string" || raw.length === 0 || raw.length > 2000 || /[\u0000-\u0020\\#]/.test(raw)) {
-    throw blocked(raw && raw.length > 2000 ? "url is too long" : "url must be an https URL");
+function assertPublicHttpsUrl(raw, options = {}) {
+  const maxLength = typeof options.maxLength === "number" ? options.maxLength : 500;
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > maxLength || /[\u0000-\u0020\\#]/.test(raw)) {
+    throw blocked(raw && raw.length > maxLength ? "url is too long" : "url must be an https URL");
   }
   let url;
   try {

@@ -3,13 +3,17 @@ const { isSharedAdminAccountingModuleEnabled } = require("../../../shared/config
 const { emitIntegrationEvent } = require("./integrationsEventBus");
 const crypto = require("crypto");
 
-async function emitPeriodLockIntegrationEvent(orgId, eventType, { closedThrough, previousClosedThrough }) {
+async function emitPeriodLockIntegrationEvent(
+  orgId,
+  eventType,
+  { closedThrough, previousClosedThrough, changedBy }
+) {
   if (!isSharedAdminIntegrationsModuleEnabled() || !isSharedAdminAccountingModuleEnabled()) return;
   const data = {
     periodEventId: crypto.randomUUID(),
-    orgId: String(orgId),
     closedThrough: closedThrough ?? null,
     previousClosedThrough: previousClosedThrough ?? null,
+    changedBy: changedBy != null ? String(changedBy) : null,
   };
   await emitIntegrationEvent(orgId, eventType, data);
 }

@@ -1,4 +1,5 @@
 const SharedAdminIntegrationsIdempotency = require("../models/SharedAdminIntegrationsIdempotency");
+const { sealSecret, openSecret } = require("./integrationsCrypto");
 
 const CREATE_INTEGRATION_OPERATION = "integrations.create";
 
@@ -64,6 +65,25 @@ async function completeIntegrationsIdempotency(orgId, operation, idempotencyKey,
   return responseBody;
 }
 
+function sealCreateIntegrationIdempotencyBody(response) {
+  if (!response || response.inboundWebhookSecret == null) return response;
+  const { inboundWebhookSecret, ...rest } = response;
+  return {
+    ...rest,
+    inboundWebhookSecretSealed: sealSecret(inboundWebhookSecret),
+  };
+}
+
+function openCreateIntegrationIdempotencyBody(stored) {
+  if (!stored) return stored;
+  if (!stored.inboundWebhookSecretSealed) return stored;
+  const { inboundWebhookSecretSealed, ...rest } = stored;
+  return {
+    ...rest,
+    inboundWebhookSecret: openSecret(inboundWebhookSecretSealed),
+  };
+}
+
 async function abandonIntegrationsIdempotency(orgId, operation, idempotencyKey) {
   await SharedAdminIntegrationsIdempotency.deleteOne({
     org: orgId,
@@ -79,4 +99,6 @@ module.exports = {
   completeIntegrationsIdempotency,
   abandonIntegrationsIdempotency,
   findIdempotencyRecord,
+  sealCreateIntegrationIdempotencyBody,
+  openCreateIntegrationIdempotencyBody,
 };

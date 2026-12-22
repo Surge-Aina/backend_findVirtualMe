@@ -38,6 +38,7 @@ async function emitOrderPaymentIntegrationEvent(orgId, eventType, payload) {
 }
 
 module.exports = {
+  orderTotalsForEvent,
   orderEventData,
   emitOrderIntegrationEvent,
   emitOrderPaymentIntegrationEvent,

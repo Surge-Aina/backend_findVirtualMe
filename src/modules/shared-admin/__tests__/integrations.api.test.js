@@ -13,6 +13,9 @@ const { resetWriteRateLimitsForTests } = require("../integrations/integrationsRa
 const { signAdminPayload } = require("../integrations/adminWebhookSignature");
 const { openSecret } = require("../integrations/integrationsCrypto");
 const SharedAdminWebhookEndpoint = require("../models/SharedAdminWebhookEndpoint");
+const SharedAdminIntegrationsIdempotency = require("../models/SharedAdminIntegrationsIdempotency");
+const SharedAdminIntegration = require("../models/SharedAdminIntegration");
+const { CREATE_INTEGRATION_OPERATION } = require("../integrations/integrationsIdempotency");
 const { processDueDeliveries } = require("../integrations/integrationsDelivery");
 
 jest.mock("../../../shared/middleware/auth", () => {
@@ -220,6 +223,82 @@ describe("shared-admin integrations API (#26 webhooks)", () => {
     const signatures = [...captured[0].sig.matchAll(/v1=([0-9a-f]+)/gi)].map((m) => m[1]);
     expect(signatures).toContain(signAdminPayload(newSecret, t, rawBody));
     expect(signatures).toContain(signAdminPayload(previousSecret, t, rawBody));
+  });
+
+  it("rejects webhook URLs that specify a non-443 https port", async () => {
+    const { account, token } = await seedOrg();
+    const res = await request(app)
+      .post(`/api/admin/orgs/${account._id}/webhook-endpoints`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        url: "https://hooks.example.test:8443/hook",
+        events: ["integration.connected"],
+      });
+    expect(res.status).toBe(422);
+  });
+
+  it("rejects creating more than 25 webhook endpoints per org", async () => {
+    const { account, token } = await seedOrg();
+    for (let i = 0; i < 25; i += 1) {
+      const created = await createEndpoint(account, token, {
+        url: `${HOOK_URL}/${i}`,
+        events: ["integration.connected"],
+      });
+      expect(created.endpoint).toBeTruthy();
+    }
+    const overflow = await request(app)
+      .post(`/api/admin/orgs/${account._id}/webhook-endpoints`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ url: `${HOOK_URL}/overflow`, events: ["integration.connected"] });
+    expect(overflow.status).toBe(409);
+    expect(overflow.body.code).toBe("too_many_webhook_endpoints");
+  });
+
+  it("stores inboundWebhookSecret sealed in create-integration idempotency replay", async () => {
+    const { account, token } = await seedOrg();
+    const idem = `idem-${nonce()}`;
+    const body = { provider: "acme", externalRef: "default", apiKey: "key_example_value_01" };
+    const first = await request(app)
+      .post(`/api/admin/orgs/${account._id}/integrations`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", idem)
+      .send(body);
+    expect(first.status).toBe(201);
+    expect(first.body.inboundWebhookSecret).toMatch(/^iwsec_/);
+    const stored = await SharedAdminIntegrationsIdempotency.findOne({
+      org: account._id,
+      operation: CREATE_INTEGRATION_OPERATION,
+      idempotencyKey: idem,
+    }).lean();
+    expect(stored.responseBody.inboundWebhookSecret).toBeUndefined();
+    expect(stored.responseBody.inboundWebhookSecretSealed).toBeTruthy();
+    const replay = await request(app)
+      .post(`/api/admin/orgs/${account._id}/integrations`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", idem)
+      .send(body);
+    expect(replay.status).toBe(201);
+    expect(replay.body.inboundWebhookSecret).toBe(first.body.inboundWebhookSecret);
+    const integrationCount = await SharedAdminIntegration.countDocuments({ org: account._id });
+    expect(integrationCount).toBe(1);
+  });
+
+  it("returns the exact webhook.test envelope after delivery", async () => {
+    const { account, token } = await seedOrg();
+    const created = await createEndpoint(account, token);
+    const test = await request(app)
+      .post(`/api/admin/orgs/${account._id}/webhook-endpoints/${created.endpoint.id}/test`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(test.status).toBe(202);
+    const before = await SharedAdminWebhookDelivery.findById(test.body.id).lean();
+    const sentCreatedAt = before.envelopeSnapshot.createdAt;
+    await flushDeliveries();
+    const detail = await request(app)
+      .get(`/api/admin/orgs/${account._id}/webhook-deliveries/${test.body.id}`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.payload.createdAt).toBe(sentCreatedAt);
+    expect(detail.body.payload.id).toBe(before.envelopeId);
   });
 
   it("rotate-secret with gracePeriodSeconds 0 retires previous secret immediately", async () => {

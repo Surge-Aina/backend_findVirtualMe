@@ -2,18 +2,20 @@ const crypto = require("crypto");
 const SharedAdminWebhookEndpoint = require("../models/SharedAdminWebhookEndpoint");
 const SharedAdminWebhookDelivery = require("../models/SharedAdminWebhookDelivery");
 const SharedAdminWebhookDeliveryAttempt = require("../models/SharedAdminWebhookDeliveryAttempt");
-const { assertPublicHttpsUrl, postWebhook, setWebhookTransport } = require("../../public-api/webhookUrls");
+const SharedAdminIntegrationOutboxEvent = require("../models/SharedAdminIntegrationOutboxEvent");
+const { assertSharedAdminIntegrationWebhookUrl } = require("./integrationsWebhookUrls");
+const { postWebhook, setWebhookTransport } = require("../../public-api/webhookUrls");
 const {
   adminSignatureHeader,
   nextBackoffMs,
   MAX_ATTEMPTS,
+  newEnvelopeId,
 } = require("./adminWebhookSignature");
 const { openSecret } = require("./integrationsCrypto");
 const { endpointMatchesEvent } = require("./integrationsEventTypes");
 const { INTEGRATIONS_API_VERSION } = require("./integrationsConstants");
 const { DELIVERY_LOCK_MS, SWEEPER_INTERVAL_MS } = require("./integrationsConstants");
 const { logIntegrationEvent } = require("./integrationsPii");
-const { newEnvelopeId } = require("./adminWebhookSignature");
 
 let sweeper = null;
 
@@ -52,11 +54,16 @@ function formatAttemptRow(doc) {
 }
 
 async function fanOutDeliveriesForEnvelope(outboxDoc) {
-  if (!outboxDoc || outboxDoc.fanOutStarted) return [];
-  await outboxDoc.updateOne({ $set: { fanOutStarted: true } });
-  const orgId = outboxDoc.org;
-  const envelope = outboxDoc.envelope;
-  const eventType = outboxDoc.eventType;
+  if (!outboxDoc) return [];
+  const claimed = await SharedAdminIntegrationOutboxEvent.findOneAndUpdate(
+    { _id: outboxDoc._id, fanOutStarted: false },
+    { $set: { fanOutStarted: true } },
+    { new: true }
+  );
+  if (!claimed) return [];
+  const orgId = claimed.org;
+  const envelope = claimed.envelope;
+  const eventType = claimed.eventType;
   const rawBody = stringifyEnvelope(envelope);
 
   const endpoints = await SharedAdminWebhookEndpoint.find({
@@ -77,17 +84,34 @@ async function fanOutDeliveriesForEnvelope(outboxDoc) {
         status: "pending",
         attemptCount: 0,
         nextAttemptAt: new Date(),
-        lockedUntil: new Date(Date.now() + DELIVERY_LOCK_MS),
+        lockedUntil: null,
         nextAttemptTrigger: "initial",
         rawBody,
+        envelopeSnapshot: envelope,
       });
       created.push(delivery);
     } catch (err) {
       if (err?.code === 11000) continue;
+      await claimed.updateOne({ $set: { fanOutStarted: false } });
       throw err;
     }
   }
   return created;
+}
+
+async function recoverOutboxFanOutBacklog(limit = 10) {
+  const rows = await SharedAdminIntegrationOutboxEvent.find({ fanOutStarted: false })
+    .sort({ createdAt: 1 })
+    .limit(limit)
+    .lean();
+  for (const row of rows) {
+    try {
+      const doc = await SharedAdminIntegrationOutboxEvent.findById(row._id);
+      await fanOutDeliveriesForEnvelope(doc);
+    } catch (_err) {
+      console.error("shared_admin_integration_outbox_fanout_recovery_error");
+    }
+  }
 }
 
 function testWebhookEnvelope(orgId, endpointId) {
@@ -102,6 +126,7 @@ function testWebhookEnvelope(orgId, endpointId) {
 }
 
 async function queueWebhookTestDelivery(orgId, endpointDoc) {
+  assertSharedAdminIntegrationWebhookUrl(endpointDoc.url);
   const envelope = testWebhookEnvelope(orgId, endpointDoc._id);
   const rawBody = stringifyEnvelope(envelope);
   const delivery = await SharedAdminWebhookDelivery.create({
@@ -113,12 +138,10 @@ async function queueWebhookTestDelivery(orgId, endpointDoc) {
     status: "pending",
     attemptCount: 0,
     nextAttemptAt: new Date(),
-    lockedUntil: new Date(Date.now() + DELIVERY_LOCK_MS),
+    lockedUntil: null,
     nextAttemptTrigger: "initial",
     rawBody,
-  });
-  setImmediate(() => {
-    attemptDelivery(delivery).catch(() => {});
+    envelopeSnapshot: envelope,
   });
   return delivery;
 }
@@ -132,6 +155,7 @@ async function attemptDelivery(delivery) {
     delivery.status = "failed";
     delivery.rawBody = "";
     delivery.lockedUntil = null;
+    delivery.nextAttemptAt = null;
     delivery.lastError = "endpoint_missing";
     await delivery.save();
     return delivery;
@@ -144,6 +168,7 @@ async function attemptDelivery(delivery) {
     delivery.status = "failed";
     delivery.rawBody = "";
     delivery.lockedUntil = null;
+    delivery.nextAttemptAt = null;
     delivery.lastError = "secret_unavailable";
     await delivery.save();
     logIntegrationEvent({ deliveryId: String(delivery._id), reason: "secret_unavailable" });
@@ -188,6 +213,7 @@ async function attemptDelivery(delivery) {
     delivery.status = "failed";
     delivery.rawBody = "";
     delivery.lockedUntil = null;
+    delivery.nextAttemptAt = null;
     await delivery.save();
     await SharedAdminWebhookDeliveryAttempt.create({
       org: delivery.org,
@@ -282,9 +308,11 @@ async function processDueDeliveries(limit = 20) {
 function startSharedAdminIntegrationsDeliverySweeper() {
   if (sweeper) return;
   sweeper = setInterval(() => {
-    processDueDeliveries().catch(() => {
-      console.error("shared_admin_integration_sweeper_error");
-    });
+    recoverOutboxFanOutBacklog()
+      .then(() => processDueDeliveries())
+      .catch(() => {
+        console.error("shared_admin_integration_sweeper_error");
+      });
   }, SWEEPER_INTERVAL_MS);
   if (typeof sweeper.unref === "function") sweeper.unref();
 }
@@ -296,6 +324,7 @@ function stopSharedAdminIntegrationsDeliverySweeper() {
 
 module.exports = {
   fanOutDeliveriesForEnvelope,
+  recoverOutboxFanOutBacklog,
   queueWebhookTestDelivery,
   attemptDelivery,
   processDueDeliveries,

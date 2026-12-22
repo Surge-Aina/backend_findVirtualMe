@@ -59,6 +59,7 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
       "invite_not_pending",
       "too_many_invites",
       "endpoint_disabled",
+      "too_many_webhook_endpoints",
     ]);
     const code = known.has(err.code) ? err.code : "conflict";
     const title =

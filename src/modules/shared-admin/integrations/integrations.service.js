@@ -3,7 +3,7 @@ const mongoose = require("mongoose");
 const Portfolio = require("../../portfolios/models/Portfolio");
 const usersRolesService = require("../usersRoles.service");
 const { PERMISSION, permissionsForRole } = require("../permissionsCatalog");
-const { assertPublicHttpsUrl } = require("../../public-api/webhookUrls");
+const { assertSharedAdminIntegrationWebhookUrl } = require("./integrationsWebhookUrls");
 const SharedAdminIntegration = require("../models/SharedAdminIntegration");
 const SharedAdminAppIntegrationLink = require("../models/SharedAdminAppIntegrationLink");
 const SharedAdminPartnerApiKey = require("../models/SharedAdminPartnerApiKey");
@@ -13,7 +13,7 @@ const SharedAdminWebhookDeliveryAttempt = require("../models/SharedAdminWebhookD
 const SharedAdminInboundIntegrationEvent = require("../models/SharedAdminInboundIntegrationEvent");
 const SharedAdminIntegrationOutboxEvent = require("../models/SharedAdminIntegrationOutboxEvent");
 const { WEBHOOK_EVENT_CATALOG, EVENT_TYPE_SET } = require("./integrationsEventTypes");
-const { PROVIDER_PATTERN } = require("./integrationsConstants");
+const { PROVIDER_PATTERN, MAX_WEBHOOK_ENDPOINTS_PER_ORG } = require("./integrationsConstants");
 const {
   assertEncryptionConfigured,
   sealSecret,
@@ -29,13 +29,14 @@ const {
   reserveIntegrationsIdempotency,
   completeIntegrationsIdempotency,
   abandonIntegrationsIdempotency,
+  sealCreateIntegrationIdempotencyBody,
+  openCreateIntegrationIdempotencyBody,
 } = require("./integrationsIdempotency");
 const { emitIntegrationEvent } = require("./integrationsEventBus");
 const {
   attemptDelivery,
   queueWebhookTestDelivery,
   formatAttemptRow,
-  testWebhookEnvelope,
 } = require("./integrationsDelivery");
 const { sanitizeInboundEnvelope } = require("./integrationsPii");
 
@@ -275,7 +276,7 @@ async function createIntegration(orgId, actor, body = {}, idempotencyKey) {
       idempotencyKey: key,
       requestHash,
     });
-    if (reserved && reserved.replay) return reserved.replay;
+    if (reserved && reserved.replay) return openCreateIntegrationIdempotencyBody(reserved.replay);
   }
 
   const inboundWebhookSecret = newInboundWebhookSecret();
@@ -307,7 +308,12 @@ async function createIntegration(orgId, actor, body = {}, idempotencyKey) {
     inboundWebhookSecret,
   };
   if (key) {
-    await completeIntegrationsIdempotency(orgId, CREATE_INTEGRATION_OPERATION, key, response);
+    await completeIntegrationsIdempotency(
+      orgId,
+      CREATE_INTEGRATION_OPERATION,
+      key,
+      sealCreateIntegrationIdempotencyBody(response)
+    );
   }
   setImmediate(() => {
     emitIntegrationEvent(orgId, "integration.connected", {
@@ -540,9 +546,16 @@ async function createWebhookEndpoint(orgId, actor, body = {}) {
   await assertOrgPermission(orgId, actor, PERMISSION.WEBHOOKS_WRITE);
   consumeWriteBudget(orgId);
   assertEncryptionConfigured();
+  const endpointCount = await SharedAdminWebhookEndpoint.countDocuments({ org: orgId });
+  if (endpointCount >= MAX_WEBHOOK_ENDPOINTS_PER_ORG) {
+    throw serviceError("This organization already has the maximum number of webhook endpoints", {
+      status: 409,
+      code: "too_many_webhook_endpoints",
+    });
+  }
   let url;
   try {
-    url = assertPublicHttpsUrl(cleanString(body.url));
+    url = assertSharedAdminIntegrationWebhookUrl(cleanString(body.url));
   } catch (err) {
   const detail = err?.code === "ssrf_blocked" ? err.message : "url must be an https URL";
     throw serviceError(detail, {
@@ -591,7 +604,7 @@ async function updateWebhookEndpoint(orgId, actor, endpointId, body = {}) {
   if (!doc) throw serviceError("Not found", { status: 404, code: "not_found" });
   if (body.url !== undefined) {
     try {
-      doc.url = assertPublicHttpsUrl(cleanString(body.url));
+      doc.url = assertSharedAdminIntegrationWebhookUrl(cleanString(body.url));
     } catch (err) {
       throw serviceError(err.message, { status: 422, code: "unprocessable_entity", field: "url" });
     }
@@ -635,7 +648,7 @@ async function testWebhookEndpoint(orgId, actor, endpointId) {
     throw serviceError("Webhook endpoint is disabled", { status: 409, code: "endpoint_disabled" });
   }
   try {
-    assertPublicHttpsUrl(doc.url);
+    assertSharedAdminIntegrationWebhookUrl(doc.url);
   } catch (err) {
     throw serviceError(err?.message || "url must be an https URL", {
       status: 422,
@@ -728,8 +741,8 @@ async function getWebhookDelivery(orgId, actor, deliveryId) {
     .sort({ attemptNumber: 1 })
     .lean();
   const detail = formatDelivery(doc, { includePayload: true });
-  if (!detail.payload && doc.eventType === "webhook.test") {
-    detail.payload = { ...testWebhookEnvelope(orgId, doc.endpointId), id: doc.envelopeId };
+  if (!detail.payload && doc.envelopeSnapshot) {
+    detail.payload = doc.envelopeSnapshot;
   } else if (!detail.payload && doc.envelopeId) {
     const outbox = await SharedAdminIntegrationOutboxEvent.findOne({
       org: orgId,
@@ -758,7 +771,7 @@ async function redeliverWebhookDelivery(orgId, actor, deliveryId) {
   }
   doc.status = "pending";
   doc.nextAttemptAt = new Date();
-  doc.lockedUntil = new Date(Date.now() + 60_000);
+  doc.lockedUntil = null;
   doc.nextAttemptTrigger = "manual_retry";
   await doc.save();
   setImmediate(() => {
