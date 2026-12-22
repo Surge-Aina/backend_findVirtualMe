@@ -4,6 +4,7 @@ const { propsToSectionData } = require("./puckDataMapping");
 const { isComponentVideoEnabled } = require("../../../shared/config/featureComponentVideo");
 const { isComponentTeamEnabled } = require("../../../shared/config/featureComponentTeam");
 const { isComponentStatsEnabled } = require("../../../shared/config/featureComponentStats");
+const { isComponentProjectsEnabled } = require("../../../shared/config/featureComponentProjects");
 
 const MAX_CONFIG_BYTES = 50 * 1024;
 
@@ -564,6 +565,29 @@ function validateComponentProps(typeOrLegacyId, props) {
     if (merged.ctaUrl) {
       merged.ctaUrl = validateHttpUrlWithHost(merged.ctaUrl, "ctaUrl");
       validateTextValue(merged.ctaUrl, { maxLength: 2048 }, "ctaUrl", { httpUrl: true });
+    }
+  }
+  if (type === "Projects" && isComponentProjectsEnabled()) {
+    if (Array.isArray(merged.items)) {
+      merged.items = merged.items.map((item, index) => {
+        const out = { ...item };
+        const urlFields = ["githubUrl", "liveUrl", "link"];
+        for (const key of urlFields) {
+          const raw = props?.items?.[index]?.[key] ?? out[key];
+          if (typeof raw === "string" && /^\s*(javascript|data|vbscript):/i.test(raw.trim())) {
+            throw new ComponentConfigError(`${key} must use http(s) or a same-site path`, {
+              code: "invalid_component_config",
+              details: { field: `items[${index}].${key}` },
+            });
+          }
+          if (out[key] !== undefined && out[key] !== null && out[key] !== "") {
+            out[key] = normalizeQrCodeTarget(out[key], `items[${index}].${key}`);
+          } else if (out[key] === "") {
+            out[key] = "";
+          }
+        }
+        return out;
+      });
     }
   }
   if (type === "Team" && isComponentTeamEnabled()) {

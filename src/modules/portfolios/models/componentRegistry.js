@@ -5,6 +5,7 @@ const { isFeatureComponentBlogEnabled } = require("../../../shared/config/featur
 const { isComponentVideoEnabled } = require("../../../shared/config/featureComponentVideo");
 const { isComponentTeamEnabled } = require("../../../shared/config/featureComponentTeam");
 const { isComponentStatsEnabled } = require("../../../shared/config/featureComponentStats");
+const { isComponentProjectsEnabled } = require("../../../shared/config/featureComponentProjects");
 
 /**
  * Feature component registry shaped for Puck (https://github.com/puckeditor/puck, MIT).
@@ -43,6 +44,7 @@ const LEGACY_TYPE_ALIASES = Object.freeze({
   videoEmbed: "VideoEmbed",
   team: "Team",
   stats: "Stats",
+  projects: "Projects",
 });
 
 const ROOT_CONFIG = Object.freeze({
@@ -323,6 +325,43 @@ const PUCK_COMPONENTS = Object.freeze({
     metadata: {
       blockType: "voucherOffer",
       voucherRef: "UserVoucher._id for portfolio owner; codes are never stored in section.data",
+    },
+  },
+  Projects: {
+    label: "Projects",
+    fields: {
+      sectionTitle: { type: "text", label: "Section title", maxLength: 120 },
+      items: {
+        type: "array",
+        label: "Projects",
+        min: 0,
+        max: 24,
+        arrayFields: {
+          name: { type: "text", label: "Name", maxLength: 200 },
+          time: { type: "text", label: "Time / period", maxLength: 80 },
+          description: { type: "textarea", label: "Description", maxLength: 2000 },
+          about: { type: "textarea", label: "About", maxLength: 2000 },
+          githubUrl: { type: "text", label: "Repository URL", maxLength: 2048 },
+          liveUrl: { type: "text", label: "Live demo URL", maxLength: 2048 },
+          link: { type: "text", label: "Project link", maxLength: 2048 },
+        },
+        defaultItemProps: {
+          name: "",
+          time: "",
+          description: "",
+          about: "",
+          githubUrl: "",
+          liveUrl: "",
+          link: "",
+        },
+      },
+    },
+    defaultProps: {
+      sectionTitle: "Projects",
+      items: [],
+    },
+    metadata: {
+      blockType: "projects",
     },
   },
   Stats: {
@@ -636,6 +675,10 @@ const FEATURE_GATED_COMPONENTS = Object.freeze({
     isEnabled: isComponentStatsEnabled,
     disabledCode: "FEATURE_COMPONENT_STATS_DISABLED",
   },
+  Projects: {
+    isEnabled: isComponentProjectsEnabled,
+    disabledCode: "FEATURE_COMPONENT_PROJECTS_DISABLED",
+  },
 });
 
 const COMPONENT_ENABLED_CHECKS = Object.freeze(
@@ -650,6 +693,7 @@ const BLOG_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Blog.disabledCode;
 const VIDEO_DISABLED_CODE = FEATURE_GATED_COMPONENTS.VideoEmbed.disabledCode;
 const TEAM_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Team.disabledCode;
 const STATS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Stats.disabledCode;
+const PROJECTS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Projects.disabledCode;
 
 function resolvePuckComponentType(typeOrLegacyId) {
   if (typeof typeOrLegacyId !== "string") return null;
@@ -711,6 +755,7 @@ function componentIdForBlockType(blockType) {
     if (type === "VideoEmbed" && !isComponentCatalogEnabled(type)) return null;
     if (type === "Team" && !isComponentCatalogEnabled(type)) return null;
     if (type === "Stats" && !isComponentCatalogEnabled(type)) return null;
+    if (type === "Projects" && !isComponentCatalogEnabled(type)) return null;
     return type;
   }
   return null;
@@ -784,4 +829,5 @@ module.exports = {
   VIDEO_DISABLED_CODE,
   TEAM_DISABLED_CODE,
   STATS_DISABLED_CODE,
+  PROJECTS_DISABLED_CODE,
 };
