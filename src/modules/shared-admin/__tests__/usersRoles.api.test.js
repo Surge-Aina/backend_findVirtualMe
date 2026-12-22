@@ -19,9 +19,11 @@ jest.mock("../../../shared/services/emailService", () => ({
 
 jest.mock("../../../shared/middleware/auth", () => {
   const jsonwebtoken = require("jsonwebtoken");
-  return (req, _res, next) => {
+  return (req, res, next) => {
     const token = req.headers.authorization?.replace("Bearer ", "");
-    if (!token) return next();
+    if (!token) {
+      return res.status(401).json({ error: "Access denied. No token provided." });
+    }
     try {
       const decoded = jsonwebtoken.verify(token, process.env.JWT_SECRET);
       req.user = { _id: decoded.id, id: decoded.id, role: decoded.role || "customer" };
@@ -79,12 +81,29 @@ describe("shared-admin users & roles API", () => {
     else process.env.ACCOUNT_TEAMS_ENABLED = savedTeams;
   });
 
-  it("returns 503 module_disabled on /orgs when SHARED_ADMIN_API_ENABLED is off", async () => {
+  it("returns 401 without auth and 503 module_disabled when SHARED_ADMIN_API_ENABLED is off", async () => {
     process.env.SHARED_ADMIN_API_ENABLED = "false";
-    const res = await request(app).get(`/api/admin/orgs/${new mongoose.Types.ObjectId()}`);
-    expect(res.status).toBe(503);
-    expect(res.headers["content-type"]).toMatch(/application\/problem\+json/);
-    expect(res.body.code).toBe("module_disabled");
+    const orgId = new mongoose.Types.ObjectId();
+    const unauth = await request(app).get(`/api/admin/orgs/${orgId}`);
+    expect(unauth.status).toBe(401);
+
+    const ownerId = new mongoose.Types.ObjectId();
+    await User.create({
+      _id: ownerId,
+      username: `flag_off_${nonce()}`,
+      email: `flag_off_${nonce()}@example.test`,
+      password: "synthetic-password",
+      userKey: `uk_${nonce()}`,
+      practiceId: `pid_${nonce()}`,
+      role: "customer",
+    });
+    const authed = await request(app)
+      .get(`/api/admin/orgs/${orgId}`)
+      .set("Authorization", `Bearer ${tokenFor(ownerId)}`);
+    expect(authed.status).toBe(503);
+    expect(authed.headers["content-type"]).toMatch(/application\/problem\+json/);
+    expect(authed.body.code).toBe("module_disabled");
+    await User.deleteOne({ _id: ownerId });
   });
 
   it("does not intercept /api/admin/apps when SHARED_ADMIN_API_ENABLED is off", async () => {

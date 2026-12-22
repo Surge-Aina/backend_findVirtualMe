@@ -9,16 +9,48 @@ const Subscriptions = require("../../src/shared/models/Subscriptions");
 
 const SCRIPT = path.join(__dirname, "..", "create-comped-customer.js");
 
+const SPAWN_TIMEOUT_MS = 60_000;
+
+/** Child must not inherit synthetic Stripe keys from setup.js (network hang on list()). */
+function childProcessEnv(overrides = {}) {
+  const uri = testMongoUri();
+  if (!uri) {
+    throw new Error("Jest MongoMemoryServer URI is not available");
+  }
+  return {
+    ...process.env,
+    ...overrides,
+    MONGODB_URI: uri,
+    STRIPE_SECRET_KEY_TEST: "",
+    STRIPE_SECRET_KEY_LIVE: "",
+    STRIPE_MODE: "",
+  };
+}
+
 function testMongoUri() {
   const client = mongoose.connection.getClient();
-  return client?.s?.url;
+  const fromClient = client?.s?.url;
+  if (fromClient) return fromClient;
+  if (mongoose.connection.readyState !== 1) return "";
+  const { host, port, name } = mongoose.connection;
+  if (!host) return process.env.MONGODB_URI || "";
+  const portPart = port ? `:${port}` : "";
+  return `mongodb://${host}${portPart}/${name || "test"}`;
 }
 
 function runScript(env, extraArgs = []) {
-  return spawnSync(process.execPath, [SCRIPT, ...extraArgs], {
-    env: { ...process.env, ...env, MONGODB_URI: testMongoUri() },
+  const result = spawnSync(process.execPath, [SCRIPT, ...extraArgs], {
+    env: childProcessEnv(env),
     encoding: "utf8",
+    timeout: SPAWN_TIMEOUT_MS,
+    maxBuffer: 10 * 1024 * 1024,
   });
+  if (result.error?.code === "ETIMEDOUT") {
+    throw new Error(
+      `create-comped-customer.js timed out after ${SPAWN_TIMEOUT_MS}ms: ${result.stderr || result.stdout || ""}`
+    );
+  }
+  return result;
 }
 
 function parseScriptStdout(stdout) {
