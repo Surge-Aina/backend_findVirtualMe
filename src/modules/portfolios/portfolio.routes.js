@@ -25,6 +25,7 @@ router.get("/:id/draft", auth, ctrl.getDraft);
 router.post("/:id/publish", auth, ctrl.publishDraft);
 router.get("/:id/versions", auth, ctrl.listVersions);
 router.get("/:id/versions/:versionNumber", auth, ctrl.getVersion);
+router.get("/:id/versions/:versionNumber/diff", auth, ctrl.getVersionDiff);
 router.post("/:id/versions/:versionNumber/revert", auth, ctrl.revertVersion);
 
 // Public param route

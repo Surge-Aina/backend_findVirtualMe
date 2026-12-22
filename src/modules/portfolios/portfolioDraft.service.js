@@ -623,6 +623,7 @@ function draftMutationPortfolioResponse(draft) {
 }
 
 module.exports = {
+  extractSnapshotFromDoc,
   MAX_VERSIONS_PER_SITE,
   ensureDraft,
   ensureDraftForSource,

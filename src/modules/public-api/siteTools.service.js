@@ -20,6 +20,8 @@ const {
   assertThemeId,
   assertFlatThemeTokens,
 } = require("./siteSettingsValidation");
+const { assertFeatureVersionDiffEnabled } = require("../../shared/config/featureVersionDiff");
+const portfolioVersionDiff = require("../portfolios/portfolioVersionDiff.service");
 
 class SiteToolsError extends Error {
   constructor(status, code, message, details) {
@@ -475,6 +477,34 @@ async function listSiteVersions({ ownerId, siteId }) {
   };
 }
 
+function mapVersionDiffError(err) {
+  if (err instanceof portfolioVersionDiff.VersionDiffError) {
+    throw new SiteToolsError(err.status, err.code, err.message, err.details);
+  }
+  throw err;
+}
+
+async function listSiteVersionsPublic({ ownerId, siteId }) {
+  assertFeatureVersionDiffEnabled();
+  return listSiteVersions({ ownerId, siteId });
+}
+
+async function getSiteVersion(args) {
+  try {
+    return await portfolioVersionDiff.getPortfolioVersion(args);
+  } catch (err) {
+    mapVersionDiffError(err);
+  }
+}
+
+async function diffSiteVersions(args) {
+  try {
+    return await portfolioVersionDiff.diffPortfolioVersions(args);
+  } catch (err) {
+    mapVersionDiffError(err);
+  }
+}
+
 async function revertSiteVersion({ ownerId, siteId, versionNumber, source = "api" }) {
   await assertOwnedSite(ownerId, siteId);
   const parsed = Number(versionNumber);
@@ -533,6 +563,10 @@ module.exports = {
   submitForPublish,
   publishSite,
   listSiteVersions,
+  listSiteVersionsPublic,
+  getSiteVersion,
+  diffSiteVersions,
   revertSiteVersion,
   extractContentFromSections,
+  recordMcpWriteVersion,
 };

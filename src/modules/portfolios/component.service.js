@@ -97,6 +97,17 @@ function mutationEnvelope(ctx, extra) {
   };
 }
 
+async function attachMcpToolVersion(ctx, envelope) {
+  if (!ctx.fromMcpTool) return envelope;
+  const versionNumber = await portfolioDraftService.recordWriteVersion(ctx.siteId, ctx.ownerId, {
+    source: "ai",
+  });
+  if (versionNumber != null) {
+    return { ...envelope, versionNumber };
+  }
+  return envelope;
+}
+
 async function loadListingContext(siteId, actorId, { publishedOnly, isAdmin = false, actorUser = null } = {}) {
   const portfolio = await Portfolio.findById(siteId).select("owner account template title sections").lean();
   if (!portfolio) return null;
@@ -211,7 +222,7 @@ async function writeAudit(ctx, payload) {
   });
 }
 
-function buildExternalWriteContext(publicApiAuth, siteId) {
+function buildExternalWriteContext(publicApiAuth, siteId, options = {}) {
   const authType = publicApiAuth.authType === "oauth" ? "oauth" : "api_key";
   const draftSource = authType === "oauth" ? "ai" : "api";
   return {
@@ -220,6 +231,7 @@ function buildExternalWriteContext(publicApiAuth, siteId) {
     isAdmin: portfolioService.isPortfolioAdmin(publicApiAuth.user),
     draftSource,
     authType,
+    fromMcpTool: Boolean(options.fromMcpTool),
     installationId: publicApiAuth.installationId || null,
     apiKeyId: publicApiAuth.key?._id || null,
     user: publicApiAuth.user,
@@ -304,7 +316,10 @@ async function addComponent(ctx, input) {
     sectionId: sectionIdStr(added),
   });
 
-  return mutationEnvelope(ctx, { section: publicSectionView(added, listing.template) });
+  return attachMcpToolVersion(
+    ctx,
+    mutationEnvelope(ctx, { section: publicSectionView(added, listing.template) })
+  );
 }
 
 async function updateComponent(ctx, { sectionId, props, config }) {
@@ -373,7 +388,10 @@ async function updateComponent(ctx, { sectionId, props, config }) {
     sectionId,
   });
 
-  return mutationEnvelope(ctx, { section: publicSectionView(section, listing.template) });
+  return attachMcpToolVersion(
+    ctx,
+    mutationEnvelope(ctx, { section: publicSectionView(section, listing.template) })
+  );
 }
 
 async function removeComponent(ctx, { sectionId }) {
@@ -416,7 +434,7 @@ async function removeComponent(ctx, { sectionId }) {
     sectionId,
   });
 
-  return mutationEnvelope(ctx, { removedSectionId: String(sectionId) });
+  return attachMcpToolVersion(ctx, mutationEnvelope(ctx, { removedSectionId: String(sectionId) }));
 }
 
 function validateReorderSectionIds(sectionIds, componentSectionIds) {
@@ -521,7 +539,7 @@ async function reorderComponents(ctx, { sectionIds }) {
     .filter((s) => componentIdForBlockType(s.type))
     .map((s) => publicSectionView(s, template));
 
-  return mutationEnvelope(ctx, { sections: viewSections });
+  return attachMcpToolVersion(ctx, mutationEnvelope(ctx, { sections: viewSections }));
 }
 
 module.exports = {

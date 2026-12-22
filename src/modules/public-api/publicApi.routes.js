@@ -27,6 +27,9 @@ router.patch("/sites/:id/content", requireScope("sites:write"), siteTools.update
 router.patch("/sites/:id/settings", requireScope("sites:write"), siteTools.updateSiteSettings);
 router.post("/sites/:id/submit-for-publish", requireScope("sites:write"), siteTools.submitForPublish);
 router.post("/sites/:id/publish", requireScope("sites:write"), siteTools.publishSite);
+router.get("/sites/:id/versions", requireScope("sites:read"), siteTools.listSiteVersions);
+router.get("/sites/:id/versions/:versionNumber", requireScope("sites:read"), siteTools.getSiteVersion);
+router.get("/sites/:id/versions/:versionNumber/diff", requireScope("sites:read"), siteTools.diffSiteVersions);
 router.get("/sites/:id/components", requireScope("sites:read"), components.listComponents);
 router.post("/sites/:id/components", requireScope("sites:write"), components.addComponent);
 router.patch("/sites/:id/components/:sectionId", requireScope("sites:write"), components.updateComponent);
