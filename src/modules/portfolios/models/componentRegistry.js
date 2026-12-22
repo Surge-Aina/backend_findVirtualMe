@@ -1,5 +1,6 @@
 const { BLOCK_TYPES } = require("./blockTypes");
 const { isFeatureComponentBookingEnabled } = require("../../../shared/config/featureComponentBooking");
+const { isFeatureComponentFaqEnabled } = require("../../../shared/config/featureComponentFaq");
 
 /**
  * Feature component registry shaped for Puck (https://github.com/puckeditor/puck, MIT).
@@ -33,6 +34,7 @@ const LEGACY_TYPE_ALIASES = Object.freeze({
   qrCode: "QrCode",
   voucherOffer: "VoucherOffer",
   bookingRequest: "BookingRequest",
+  faq: "Faq",
 });
 
 const ROOT_CONFIG = Object.freeze({
@@ -315,6 +317,35 @@ const PUCK_COMPONENTS = Object.freeze({
       voucherRef: "UserVoucher._id for portfolio owner; codes are never stored in section.data",
     },
   },
+  Faq: {
+    label: "FAQ",
+    fields: {
+      sectionTitle: { type: "text", label: "Section title", maxLength: 120 },
+      sectionIntro: { type: "textarea", label: "Section intro", maxLength: 500 },
+      items: {
+        type: "array",
+        label: "Questions",
+        min: 0,
+        max: 30,
+        arrayFields: {
+          question: { type: "text", label: "Question", maxLength: 300 },
+          answer: { type: "textarea", label: "Answer", maxLength: 2000 },
+        },
+        defaultItemProps: {
+          question: "",
+          answer: "",
+        },
+      },
+    },
+    defaultProps: {
+      sectionTitle: "Frequently Asked Questions",
+      sectionIntro: "",
+      items: [],
+    },
+    metadata: {
+      blockType: "faq",
+    },
+  },
   BookingRequest: {
     label: "Booking request",
     fields: {
@@ -395,11 +426,32 @@ const PUCK_COMPONENTS = Object.freeze({
 
 const PUCK_COMPONENT_TYPES = Object.freeze(Object.keys(PUCK_COMPONENTS));
 
-const COMPONENT_ENABLED_CHECKS = Object.freeze({
-  BookingRequest: isFeatureComponentBookingEnabled,
+const FEATURE_GATED_COMPONENTS = Object.freeze({
+  BookingRequest: {
+    isEnabled: isFeatureComponentBookingEnabled,
+    disabledCode: "FEATURE_COMPONENT_BOOKING_DISABLED",
+  },
+  Faq: {
+    isEnabled: isFeatureComponentFaqEnabled,
+    disabledCode: "FEATURE_COMPONENT_FAQ_DISABLED",
+  },
 });
 
-const BOOKING_DISABLED_CODE = "FEATURE_COMPONENT_BOOKING_DISABLED";
+const COMPONENT_ENABLED_CHECKS = Object.freeze(
+  Object.fromEntries(
+    Object.entries(FEATURE_GATED_COMPONENTS).map(([type, gate]) => [type, gate.isEnabled])
+  )
+);
+
+const BOOKING_DISABLED_CODE = FEATURE_GATED_COMPONENTS.BookingRequest.disabledCode;
+const FAQ_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Faq.disabledCode;
+
+function resolvePuckComponentType(typeOrLegacyId) {
+  if (typeof typeOrLegacyId !== "string") return null;
+  const trimmed = typeOrLegacyId.trim();
+  if (PUCK_COMPONENT_TYPES.includes(trimmed)) return trimmed;
+  return LEGACY_TYPE_ALIASES[trimmed] || null;
+}
 
 function isComponentCatalogEnabled(type) {
   const gate = COMPONENT_ENABLED_CHECKS[type];
@@ -427,16 +479,14 @@ function isFeatureComponentId(typeOrLegacyId) {
 }
 
 function assertComponentTypeEnabled(typeOrLegacyId) {
-  if (typeof typeOrLegacyId !== "string") return;
-  const trimmed = typeOrLegacyId.trim();
-  let resolved = null;
-  if (PUCK_COMPONENT_TYPES.includes(trimmed)) resolved = trimmed;
-  else resolved = LEGACY_TYPE_ALIASES[trimmed] || null;
-  if (resolved === "BookingRequest" && !isFeatureComponentBookingEnabled()) {
-    const err = new Error("BookingRequest component is not enabled");
+  const resolved = resolvePuckComponentType(typeOrLegacyId);
+  if (!resolved) return;
+  const gate = FEATURE_GATED_COMPONENTS[resolved];
+  if (gate && !gate.isEnabled()) {
+    const err = new Error(`${resolved} component is not enabled`);
     err.name = "ComponentConfigError";
     err.status = 404;
-    err.code = BOOKING_DISABLED_CODE;
+    err.code = gate.disabledCode;
     throw err;
   }
 }
@@ -514,5 +564,8 @@ module.exports = {
   enabledPuckComponentTypes,
   isComponentCatalogEnabled,
   assertComponentTypeEnabled,
+  resolvePuckComponentType,
+  FEATURE_GATED_COMPONENTS,
   BOOKING_DISABLED_CODE,
+  FAQ_DISABLED_CODE,
 };
