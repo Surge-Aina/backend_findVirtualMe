@@ -361,6 +361,55 @@
         }
       }
     },
+    "/sites/{id}/versions": {
+      "get": {
+        "tags": ["Sites"],
+        "summary": "List saved portfolio versions",
+        "description": "Requires FEATURE_VERSION_DIFF_ENABLED on the server.",
+        "operationId": "listSiteVersions",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Version metadata (newest first)" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/sites/{id}/versions/{versionNumber}": {
+      "get": {
+        "tags": ["Sites"],
+        "summary": "Get a saved portfolio version snapshot",
+        "description": "Requires FEATURE_VERSION_DIFF_ENABLED on the server.",
+        "operationId": "getSiteVersion",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "versionNumber", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Version snapshot" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/sites/{id}/versions/{versionNumber}/diff": {
+      "get": {
+        "tags": ["Sites"],
+        "summary": "Diff a saved version against draft, published, or another version",
+        "description": "Requires FEATURE_VERSION_DIFF_ENABLED. Query `against` is `draft` (default), `published`, or another version number.",
+        "operationId": "diffSiteVersions",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "versionNumber", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "against", "in": "query", "required": false, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Structured diff" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
     "/sites/{id}/components": {
       "get": {
         "tags": ["Components"],

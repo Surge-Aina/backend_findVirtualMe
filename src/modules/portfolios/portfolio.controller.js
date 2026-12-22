@@ -1,5 +1,6 @@
 const portfolioService = require("./portfolio.service");
 const portfolioDraftService = require("./portfolioDraft.service");
+const portfolioVersionDiff = require("./portfolioVersionDiff.service");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const agentPortfolioGenerator = require("./agentPortfolioGenerator.service");
 const subscriptionAccess = require("../payments/subscription-access.service");
@@ -507,6 +508,35 @@ exports.listVersions = async (req, res) => {
   } catch (err) {
     console.error("portfolio.listVersions error");
     res.status(500).json({ error: "Failed to list versions" });
+  }
+};
+
+exports.getVersionDiff = async (req, res) => {
+  try {
+    if (!isSiteDraftsEnabled()) {
+      return res.status(404).json({ error: "Site drafts are not enabled", code: "DRAFTS_DISABLED" });
+    }
+    const ownerId = req.user._id || req.user.id;
+    const isAdmin = portfolioService.isPortfolioAdmin(req.user);
+    const against = req.query.against || "draft";
+    const diff = await portfolioVersionDiff.diffPortfolioVersions({
+      ownerId,
+      siteId: req.params.id,
+      versionNumber: req.params.versionNumber,
+      against,
+      isAdmin,
+    });
+    res.json({ success: true, diff });
+  } catch (err) {
+    if (err?.code === "FEATURE_VERSION_DIFF_DISABLED") {
+      return res.status(404).json({ error: err.message, code: err.code });
+    }
+    if (err instanceof portfolioVersionDiff.VersionDiffError) {
+      const status = err.status || 404;
+      return res.status(status).json({ error: err.message, code: err.code || "error" });
+    }
+    console.error("portfolio.getVersionDiff error", err?.message || err);
+    res.status(500).json({ error: "Failed to compute version diff" });
   }
 };
 

@@ -10,6 +10,7 @@ const { listEndpoints } = require("./webhook.service");
 const componentService = require("../portfolios/component.service");
 const siteTools = require("./siteTools.service");
 const { isMcpSiteToolsEnabled } = require("../../shared/config/mcpSiteTools");
+const { isFeatureVersionDiffEnabled } = require("../../shared/config/featureVersionDiff");
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
@@ -164,7 +165,7 @@ function registerTools(server, auth) {
       }
       try {
         const result = await componentService.addComponent(
-          componentService.buildExternalWriteContext(auth, siteId),
+          componentService.buildExternalWriteContext(auth, siteId, { fromMcpTool: true }),
           { type, props, order }
         );
         return textResult(result);
@@ -191,7 +192,7 @@ function registerTools(server, auth) {
       }
       try {
         const result = await componentService.updateComponent(
-          componentService.buildExternalWriteContext(auth, siteId),
+          componentService.buildExternalWriteContext(auth, siteId, { fromMcpTool: true }),
           { sectionId, props }
         );
         return textResult(result);
@@ -214,7 +215,7 @@ function registerTools(server, auth) {
       }
       try {
         const result = await componentService.removeComponent(
-          componentService.buildExternalWriteContext(auth, siteId),
+          componentService.buildExternalWriteContext(auth, siteId, { fromMcpTool: true }),
           { sectionId }
         );
         return textResult(result);
@@ -240,7 +241,7 @@ function registerTools(server, auth) {
       }
       try {
         const result = await componentService.reorderComponents(
-          componentService.buildExternalWriteContext(auth, siteId),
+          componentService.buildExternalWriteContext(auth, siteId, { fromMcpTool: true }),
           { sectionIds }
         );
         return textResult(result);
@@ -464,6 +465,61 @@ function registerSiteTools(server, auth, ctx) {
       }
     }
   );
+
+  if (isFeatureVersionDiffEnabled()) {
+    server.registerTool(
+      "get_version",
+      {
+        description: "Load a saved portfolio version snapshot for an owned site.",
+        inputSchema: {
+          siteId: z.string(),
+          versionNumber: z.number().int().min(1),
+        },
+      },
+      async ({ siteId, versionNumber }) => {
+        if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+        if (onlySiteId && onlySiteId !== String(siteId)) {
+          return { isError: true, content: [{ type: "text", text: "not_found" }] };
+        }
+        try {
+          const data = await siteTools.getSiteVersion({ ownerId, siteId, versionNumber });
+          return textResult(data);
+        } catch (err) {
+          return toolErrorPayload(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "diff_versions",
+      {
+        description:
+          "Diff a saved version against the working draft, published site, or another version number.",
+        inputSchema: {
+          siteId: z.string(),
+          versionNumber: z.number().int().min(1),
+          against: z.string().optional(),
+        },
+      },
+      async ({ siteId, versionNumber, against }) => {
+        if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+        if (onlySiteId && onlySiteId !== String(siteId)) {
+          return { isError: true, content: [{ type: "text", text: "not_found" }] };
+        }
+        try {
+          const data = await siteTools.diffSiteVersions({
+            ownerId,
+            siteId,
+            versionNumber,
+            against: against || "draft",
+          });
+          return textResult(data);
+        } catch (err) {
+          return toolErrorPayload(err);
+        }
+      }
+    );
+  }
 }
 
 async function handleMcp(req, res) {

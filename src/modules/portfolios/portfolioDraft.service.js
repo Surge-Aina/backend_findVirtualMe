@@ -183,6 +183,16 @@ async function deleteDraftAndVersionsForSite(portfolioId) {
 
 const MAX_PUBLISH_VERSION_RETRIES = 8;
 
+function sectionsForVersionSnapshot(sections) {
+  return (sections || []).map((s) => ({
+    sectionRef: s._id != null ? String(s._id) : "",
+    type: s.type,
+    order: s.order,
+    visible: s.visible !== false,
+    data: cloneJson(s.data),
+  }));
+}
+
 async function insertVersionRecord(portfolioId, ownerId, draft, versionSnapshot) {
   for (let attempt = 0; attempt < MAX_PUBLISH_VERSION_RETRIES; attempt += 1) {
     const versionNumber = await getNextVersionNumber(portfolioId);
@@ -459,12 +469,7 @@ async function publishDraft(portfolioId, ownerId) {
 
   const versionSnapshot = {
     ...extractSnapshotFromDoc(draft),
-    sections: (draft.sections || []).map((s) => ({
-      type: s.type,
-      order: s.order,
-      visible: s.visible !== false,
-      data: cloneJson(s.data),
-    })),
+    sections: sectionsForVersionSnapshot(draft.sections),
   };
 
   const ownerChoseVisibility = Boolean(before.visibilitySetByOwner);
@@ -511,12 +516,7 @@ async function recordWriteVersion(portfolioId, ownerId, { source = "ai" } = {}) 
 
   const versionSnapshot = {
     ...snap,
-    sections: (snap.sections || []).map((s) => ({
-      type: s.type,
-      order: s.order,
-      visible: s.visible !== false,
-      data: cloneJson(s.data),
-    })),
+    sections: sectionsForVersionSnapshot(snap.sections),
   };
 
   const versionNumber = await insertVersionRecord(portfolioId, ownerId, { source }, versionSnapshot);
@@ -623,6 +623,7 @@ function draftMutationPortfolioResponse(draft) {
 }
 
 module.exports = {
+  extractSnapshotFromDoc,
   MAX_VERSIONS_PER_SITE,
   ensureDraft,
   ensureDraftForSource,

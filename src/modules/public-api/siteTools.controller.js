@@ -25,6 +25,9 @@ function assertSiteScope(req, res, siteId) {
 }
 
 function handleSiteToolsError(res, err) {
+  if (err?.code === "FEATURE_VERSION_DIFF_DISABLED") {
+    return sendError(res, 404, "FEATURE_VERSION_DIFF_DISABLED", err.message);
+  }
   if (err instanceof siteTools.SiteToolsError) {
     return sendError(res, err.status, err.code, err.message, err.details);
   }
@@ -116,6 +119,52 @@ exports.publishSite = async (req, res) => {
   try {
     if (!assertSiteScope(req, res, req.params.id)) return;
     const data = await siteTools.publishSite({ ownerId: ownerId(req), siteId: req.params.id });
+    return res.status(200).json({ data });
+  } catch (err) {
+    return handleSiteToolsError(res, err);
+  }
+};
+
+exports.listSiteVersions = async (req, res) => {
+  if (!isMcpSiteToolsEnabled()) return featureDisabled(res);
+  try {
+    if (!assertSiteScope(req, res, req.params.id)) return;
+    const data = await siteTools.listSiteVersionsPublic({
+      ownerId: ownerId(req),
+      siteId: req.params.id,
+    });
+    return res.status(200).json({ data });
+  } catch (err) {
+    return handleSiteToolsError(res, err);
+  }
+};
+
+exports.getSiteVersion = async (req, res) => {
+  if (!isMcpSiteToolsEnabled()) return featureDisabled(res);
+  try {
+    if (!assertSiteScope(req, res, req.params.id)) return;
+    const data = await siteTools.getSiteVersion({
+      ownerId: ownerId(req),
+      siteId: req.params.id,
+      versionNumber: req.params.versionNumber,
+    });
+    return res.status(200).json({ data });
+  } catch (err) {
+    return handleSiteToolsError(res, err);
+  }
+};
+
+exports.diffSiteVersions = async (req, res) => {
+  if (!isMcpSiteToolsEnabled()) return featureDisabled(res);
+  try {
+    if (!assertSiteScope(req, res, req.params.id)) return;
+    const against = req.query.against || "draft";
+    const data = await siteTools.diffSiteVersions({
+      ownerId: ownerId(req),
+      siteId: req.params.id,
+      versionNumber: req.params.versionNumber,
+      against,
+    });
     return res.status(200).json({ data });
   } catch (err) {
     return handleSiteToolsError(res, err);
