@@ -21,8 +21,18 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
     return sendProblem(res, { status: 403, title: "Forbidden", detail: err.message, code: "forbidden" });
   }
   if (status === 404) {
-    const code = err.code === "invalid_invite" ? "invalid_invite" : "not_found";
-    const title = code === "invalid_invite" ? "Invalid invite" : notFoundTitle;
+    const code =
+      err.code === "invalid_invite"
+        ? "invalid_invite"
+        : err.code === "customer_not_found"
+          ? "customer_not_found"
+          : "not_found";
+    const title =
+      code === "invalid_invite"
+        ? "Invalid invite"
+        : code === "customer_not_found"
+          ? "Customer not found"
+          : notFoundTitle;
     return sendProblem(res, { status: 404, title, detail: err.message, code });
   }
   if (status === 400) {

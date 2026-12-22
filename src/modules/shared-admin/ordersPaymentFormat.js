@@ -18,12 +18,17 @@ function formatPayment(doc) {
 
 function formatOrderPaymentTotals(doc) {
   return {
-    subtotalCents: doc.subtotalCents,
-    taxCents: doc.taxCents ?? 0,
-    totalCents: doc.totalCents,
+    subtotal: doc.subtotalCents,
+    discountTotal: doc.discountCents ?? 0,
+    taxTotal: doc.taxCents ?? 0,
+    shippingTotal: doc.shippingCents ?? 0,
+    total: doc.totalCents,
     paidTotal: doc.paidTotalCents ?? 0,
     refundedTotal: doc.refundedTotalCents ?? 0,
     refundableAmount: doc.refundableAmountCents ?? 0,
+    subtotalCents: doc.subtotalCents,
+    taxCents: doc.taxCents ?? 0,
+    totalCents: doc.totalCents,
   };
 }
 
@@ -32,6 +37,16 @@ function applyPaymentFieldsToOrder(orderDoc, computed) {
   orderDoc.paidTotalCents = computed.paidTotalCents;
   orderDoc.refundedTotalCents = computed.refundedTotalCents;
   orderDoc.refundableAmountCents = computed.refundableAmountCents;
+}
+
+function formatCustomerBlock(doc) {
+  const name = [doc.customerFirstName, doc.customerLastName].filter(Boolean).join(" ").trim();
+  return {
+    customerId: doc.customerId ? String(doc.customerId) : null,
+    name: name || null,
+    email: doc.customerEmail || null,
+    phone: doc.customerPhone || null,
+  };
 }
 
 function formatOrder(doc) {
@@ -49,19 +64,26 @@ function formatOrder(doc) {
         }))
       : [],
     subtotalCents: doc.subtotalCents,
+    discountCents: doc.discountCents ?? 0,
     taxCents: doc.taxCents ?? 0,
+    shippingCents: doc.shippingCents ?? 0,
     totalCents: doc.totalCents,
     paymentStatus: doc.paymentStatus || "notPaid",
     paidTotal: doc.paidTotalCents ?? 0,
     refundedTotal: doc.refundedTotalCents ?? 0,
     refundableAmount: doc.refundableAmountCents ?? 0,
     totals: formatOrderPaymentTotals(doc),
+    openedAt: doc.openedAt ?? null,
+    cancelledAt: doc.cancelledAt ?? null,
+    cancelReason: doc.cancelReason || null,
+    customer: formatCustomerBlock(doc),
     customerId: doc.customerId ? String(doc.customerId) : null,
     customerFirstName: doc.customerFirstName || "",
     customerLastName: doc.customerLastName || "",
     customerEmail: doc.customerEmail || "",
     customerPhone: doc.customerPhone || "",
     shippingAddress: doc.shippingAddress || {},
+    metadata: doc.metadata ?? null,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
