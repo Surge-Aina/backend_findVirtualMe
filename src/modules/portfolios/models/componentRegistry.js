@@ -500,7 +500,8 @@ function blockTypeForComponent(typeOrLegacyId) {
 function componentIdForBlockType(blockType) {
   for (const type of PUCK_COMPONENT_TYPES) {
     if (PUCK_COMPONENTS[type].metadata?.blockType !== blockType) continue;
-    if (!isComponentCatalogEnabled(type)) return null;
+    // Legacy agent blocks (e.g. faq) stay non-components when the catalog flag is off.
+    if (type === "Faq" && !isComponentCatalogEnabled(type)) return null;
     return type;
   }
   return null;
