@@ -21,6 +21,8 @@ const {
   loadMergedLedgerEntries,
   filterEntriesByOrgDates,
   filterEntriesByType,
+  normalizeLedgerCurrency,
+  filterEntriesByCurrency,
   paginateLedger,
   entriesToCsv,
   assertCsvDateRange,
@@ -560,6 +562,8 @@ async function listLedger(orgId, actor, query = {}) {
   let entries = await loadMergedLedgerEntries(orgId, settings);
   entries = filterEntriesByOrgDates(entries, timezone, query.from || null, query.to || null);
   entries = filterEntriesByType(entries, query.type || null);
+  const currency = normalizeLedgerCurrency(query.currency);
+  entries = filterEntriesByCurrency(entries, currency);
   if (query.orderId) {
     entries = entries.filter((e) => e.orderId === String(query.orderId));
   }
@@ -577,6 +581,8 @@ async function exportLedgerCsv(orgId, actor, query = {}) {
   let entries = await loadMergedLedgerEntries(orgId, settings);
   entries = filterEntriesByOrgDates(entries, timezone, from, to);
   entries = filterEntriesByType(entries, query.type || null);
+  const currency = normalizeLedgerCurrency(query.currency);
+  entries = filterEntriesByCurrency(entries, currency);
   if (entries.length > 50000) {
     throw accountingError("Range too large", { status: 422, code: "range_too_large" });
   }

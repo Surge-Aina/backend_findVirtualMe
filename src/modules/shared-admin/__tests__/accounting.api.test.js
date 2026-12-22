@@ -268,6 +268,40 @@ describe("shared-admin accounting API", () => {
     });
   });
 
+  it("filters ledger list and CSV export by currency query", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const usdOrder = await seedOpenOrder(account._id, { currency: "USD" });
+    const eurOrder = await seedOpenOrder(account._id, {
+      currency: "EUR",
+      customerEmail: "buyer@example.test",
+    });
+    await issueInvoice(account, token, usdOrder._id);
+    await issueInvoice(account, token, eurOrder._id);
+
+    const usdOnly = await request(app)
+      .get(`/api/admin/orgs/${account._id}/accounting/ledger`)
+      .set("Authorization", `Bearer ${token}`)
+      .query({ currency: "usd", limit: 50 });
+    expect(usdOnly.status).toBe(200);
+    expect(usdOnly.body.items.length).toBeGreaterThan(0);
+    expect(usdOnly.body.items.every((row) => row.currency === "USD")).toBe(true);
+
+    const eurCsv = await request(app)
+      .get(`/api/admin/orgs/${account._id}/accounting/ledger.csv`)
+      .set("Authorization", `Bearer ${token}`)
+      .query({ currency: "EUR" });
+    expect(eurCsv.status).toBe(200);
+    expect(eurCsv.text).toContain(",EUR,");
+    expect(eurCsv.text).not.toContain(",USD,");
+
+    const bad = await request(app)
+      .get(`/api/admin/orgs/${account._id}/accounting/ledger`)
+      .set("Authorization", `Bearer ${token}`)
+      .query({ currency: "US" });
+    expect(bad.status).toBe(422);
+    expect(bad.body.code).toBe("validation_failed");
+  });
+
   it("editor can issue but not export", async () => {
     const { account, token } = await seedOrgWithRole("editor");
     const csv = await request(app)

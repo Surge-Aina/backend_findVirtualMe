@@ -95,7 +95,7 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
     });
   }
   if (status === 422) {
-    const known422 = new Set(["idempotency_key_reused", "role_not_assignable"]);
+    const known422 = new Set(["idempotency_key_reused", "role_not_assignable", "validation_failed"]);
     const code = known422.has(err.code) ? err.code : "unprocessable_entity";
     const title =
       code === "idempotency_key_reused"
