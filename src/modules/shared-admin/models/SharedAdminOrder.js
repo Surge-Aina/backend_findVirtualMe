@@ -69,6 +69,8 @@ const sharedAdminOrderSchema = new mongoose.Schema(
     completeIdempotencyResponse: { type: mongoose.Schema.Types.Mixed, default: null },
     openedAt: { type: Date, default: null, index: true },
     cancelledAt: { type: Date, default: null },
+    cancelReason: { type: String, default: "", trim: true, maxlength: 500 },
+    metadata: { type: mongoose.Schema.Types.Mixed, default: null },
     billedAt: { type: Date, default: null },
     orderTimestampsBackfillVersion: { type: Number, default: null },
     timestampsDerived: { type: Boolean, default: false },

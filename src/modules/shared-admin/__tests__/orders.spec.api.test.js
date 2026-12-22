@@ -193,6 +193,7 @@ describe("shared-admin orders spec gaps API", () => {
       .set("Authorization", `Bearer ${orgA.token}`)
       .send(sampleCreateBody({ customerId: String(customer._id), status: "open" }));
     expect(cross.status).toBe(404);
+    expect(cross.body.title).toBe("Customer not found");
 
     const ok = await request(app)
       .post(`/api/admin/orgs/${orgA.account._id}/orders`)
@@ -433,5 +434,124 @@ describe("shared-admin orders spec gaps API", () => {
       )
       .set("Authorization", `Bearer ${token}`);
     expect(page2.body.items.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("accepts a 200-character Idempotency-Key and rejects 256 characters before create", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const beforeCount = await SharedAdminOrder.countDocuments({ org: account._id });
+    const okKey = `k-${"a".repeat(198)}`;
+    expect(okKey.length).toBe(200);
+    const ok = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", okKey)
+      .send(sampleCreateBody());
+    expect(ok.status).toBe(201);
+
+    const tooLong = `k-${"b".repeat(254)}`;
+    expect(tooLong.length).toBe(256);
+    const bad = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", tooLong)
+      .send(sampleCreateBody());
+    expect(bad.status).toBe(422);
+    expect(bad.body.code).toBe("unprocessable_entity");
+    const afterCount = await SharedAdminOrder.countDocuments({ org: account._id });
+    expect(afterCount).toBe(beforeCount + 1);
+  });
+
+  it("persists guest customer snapshot, shippingAddress, and metadata on create", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const res = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders`)
+      .set("Authorization", `Bearer ${token}`)
+      .send(
+        sampleCreateBody({
+          customer: {
+            name: "Guest Pat Example",
+            email: `guest.${nonce()}@example.test`,
+            phone: "+14155550100",
+          },
+          shippingAddress: {
+            line1: "123 Example St",
+            city: "Exampleville",
+            state: "CA",
+            postalCode: "94000",
+            country: "US",
+          },
+          metadata: { channel: "manual", campaign: "winter" },
+        })
+      );
+    expect(res.status).toBe(201);
+    expect(res.body.customer).toMatchObject({
+      customerId: null,
+      name: "Guest Pat Example",
+    });
+    expect(res.body.customer.email).toMatch(/@example\.test$/);
+    expect(res.body.shippingAddress.line1).toBe("123 Example St");
+    expect(res.body.metadata).toEqual({ channel: "manual", campaign: "winter" });
+  });
+
+  it("creates six concurrent orders without Idempotency-Key without 500s", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const before = await SharedAdminOrder.countDocuments({ org: account._id });
+    const attempts = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        request(app)
+          .post(`/api/admin/orgs/${account._id}/orders`)
+          .set("Authorization", `Bearer ${token}`)
+          .send(sampleCreateBody({ items: [{ title: "Race line", quantity: 1, unitPrice: 100 }] }))
+      )
+    );
+    const serverErrors = attempts.filter((res) => res.status >= 500);
+    expect(serverErrors).toHaveLength(0);
+    expect(attempts.every((res) => res.status === 201)).toBe(true);
+    const orderNumbers = attempts.map((res) => res.body.orderNumber);
+    expect(new Set(orderNumbers).size).toBe(6);
+    const after = await SharedAdminOrder.countDocuments({ org: account._id });
+    expect(after).toBe(before + 6);
+  });
+
+  it("creates one order for five concurrent requests sharing an Idempotency-Key", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const idem = `race-create-${nonce()}`;
+    const body = sampleCreateBody({ items: [{ title: "Shared", quantity: 1, unitPrice: 900 }] });
+    const before = await SharedAdminOrder.countDocuments({ org: account._id });
+    const attempts = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        request(app)
+          .post(`/api/admin/orgs/${account._id}/orders`)
+          .set("Authorization", `Bearer ${token}`)
+          .set("Idempotency-Key", idem)
+          .send(body)
+      )
+    );
+    const serverErrors = attempts.filter((res) => res.status >= 500);
+    expect(serverErrors).toHaveLength(0);
+    expect(attempts.every((res) => res.status === 201)).toBe(true);
+    const ids = attempts.map((res) => res.body.id);
+    expect(new Set(ids).size).toBe(1);
+    const after = await SharedAdminOrder.countDocuments({ org: account._id });
+    expect(after).toBe(before + 1);
+  });
+
+  it("rejects non-string note bodies and long notes accurately", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const created = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders`)
+      .set("Authorization", `Bearer ${token}`)
+      .send(sampleCreateBody());
+    const badType = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders/${created.body.id}/notes`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ body: 42 });
+    expect(badType.status).toBe(422);
+    const tooLong = await request(app)
+      .post(`/api/admin/orgs/${account._id}/orders/${created.body.id}/notes`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ body: "x".repeat(2001) });
+    expect(tooLong.status).toBe(422);
+    expect(tooLong.body.detail).toMatch(/2000/);
   });
 });

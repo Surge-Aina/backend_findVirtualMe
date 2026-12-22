@@ -7,10 +7,13 @@ const {
   SharedAdminOrderCompleteIdempotency,
   COMPLETE_OPERATION,
 } = require("./models/SharedAdminOrderCompleteIdempotency");
+const { allocateOrderNumber } = require("./orderNumberSequence");
 const {
-  SharedAdminOrderCreateIdempotency,
-  CREATE_ORDER_OPERATION,
-} = require("./models/SharedAdminOrderCreateIdempotency");
+  validateIdempotencyKey,
+  reserveCreateOrderIdempotency,
+  completeCreateOrderIdempotency,
+  abandonCreateOrderIdempotency,
+} = require("./orderCreateIdempotency");
 const usersRolesService = require("./usersRoles.service");
 const { PERMISSION, permissionsForRole } = require("./permissionsCatalog");
 const SharedAdminPayment = require("./models/SharedAdminPayment");
@@ -338,145 +341,212 @@ function parseLineItemsInput(items) {
   });
 }
 
-async function assertCustomerInOrg(orgId, customerId) {
-  if (customerId == null || customerId === "") return null;
-  if (!mongoose.isValidObjectId(customerId)) {
-    const err = new Error("Not found");
-    err.status = 404;
-    throw err;
-  }
-  const customer = await SharedAdminCustomer.findOne({ _id: customerId, org: orgId }).lean();
-  if (!customer) {
-    const err = new Error("Not found");
-    err.status = 404;
-    throw err;
-  }
-  return customerId;
+function customerNotFound() {
+  const err = new Error("Customer not found");
+  err.status = 404;
+  err.code = "customer_not_found";
+  return err;
 }
 
 function hashCreateOrderBody(body) {
   return crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex");
 }
 
-async function findCreateOrderIdempotency(orgId, idempotencyKey) {
-  const key = cleanString(idempotencyKey);
-  if (!key) return null;
-  return SharedAdminOrderCreateIdempotency.findOne({
-    org: orgId,
-    operation: CREATE_ORDER_OPERATION,
-    idempotencyKey: key,
-  }).lean();
-}
-
-async function nextOrderNumber(orgId) {
-  const latest = await SharedAdminOrder.findOne({ org: orgId })
-    .sort({ createdAt: -1 })
-    .select("orderNumber")
-    .lean();
-  if (!latest?.orderNumber) return "1001";
-  const tail = parseInt(String(latest.orderNumber).replace(/\D/g, ""), 10);
-  if (!Number.isFinite(tail)) return `ORD-${Date.now()}`;
-  return String(tail + 1);
-}
-
-async function createOrder(orgId, actor, body = {}, idempotencyKey) {
-  await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_CREATE);
-  const normalizedRequest = {
+function normalizeCreateOrderRequest(body) {
+  return {
     currency: body.currency,
     status: body.status,
     items: body.items,
     customerId: body.customerId ?? body.customer?.customerId ?? null,
+    customer: body.customer,
+    shippingAddress: body.shippingAddress,
+    metadata: body.metadata,
     discountTotal: body.discountTotal,
     taxTotal: body.taxTotal,
     shippingTotal: body.shippingTotal,
   };
-  const key = cleanString(idempotencyKey);
-  const requestHash = hashCreateOrderBody(normalizedRequest);
-  if (key) {
-    const existing = await findCreateOrderIdempotency(orgId, key);
-    if (existing) {
-      if (existing.requestHash !== requestHash) {
-        throw idempotencyKeyReused("Idempotency-Key was already used with a different request body");
-      }
-      return JSON.parse(JSON.stringify(existing.responseBody));
-    }
-  }
-
-  const currency = normalizeCurrency(body.currency);
-  const statusRaw = cleanString(body.status || "draft").toLowerCase();
-  if (!["draft", "open"].includes(statusRaw)) {
-    throw validationError("status must be draft or open", "status");
-  }
-  const lineItems = parseLineItemsInput(body.items);
-  const subtotalCents = lineItems.reduce((sum, row) => sum + row.lineTotalCents, 0);
-  const discountCents = parseMinorMoney(body.discountTotal, "discountTotal");
-  const taxCents = parseMinorMoney(body.taxTotal, "taxTotal");
-  const shippingCents = parseMinorMoney(body.shippingTotal, "shippingTotal");
-  if (discountCents > subtotalCents) {
-    throw validationError("discountTotal cannot exceed subtotal", "discountTotal");
-  }
-  const totalCents = subtotalCents - discountCents + taxCents + shippingCents;
-  if (totalCents < 0) {
-    throw validationError("order total cannot be negative", "total");
-  }
-
-  const customerId = await assertCustomerInOrg(orgId, normalizedRequest.customerId);
-  const now = new Date();
-  const orderNumber = await nextOrderNumber(orgId);
-  const draftOrder = {
-    org: orgId,
-    orderNumber,
-    status: statusRaw,
-    currency,
-    lineItems,
-    subtotalCents,
-    discountCents,
-    taxCents,
-    shippingCents,
-    totalCents,
-    customerId,
-    openedAt: statusRaw === "open" ? now : null,
-  };
-
-  const probe = new SharedAdminOrder(draftOrder);
-  if (statusRaw === "open") {
-    await assertOrderChargeNotInClosedPeriod(orgId, probe);
-  }
-
-  const created = await SharedAdminOrder.create(draftOrder);
-  const response = await hydrateAndFormatOrder(created, { persist: false });
-  response.notes = [];
-
-  if (key) {
-    try {
-      await SharedAdminOrderCreateIdempotency.create({
-        org: orgId,
-        operation: CREATE_ORDER_OPERATION,
-        idempotencyKey: key,
-        requestHash,
-        responseBody: JSON.parse(JSON.stringify(response)),
-      });
-    } catch (err) {
-      if (err.code === 11000) {
-        const existing = await findCreateOrderIdempotency(orgId, key);
-        if (existing?.requestHash === requestHash) {
-          return JSON.parse(JSON.stringify(existing.responseBody));
-        }
-        throw idempotencyKeyReused();
-      }
-      throw err;
-    }
-  }
-
-  setImmediate(() => {
-    emitOrderIntegrationEvent(orgId, "order.created", created).catch(() => {});
-  });
-
-  return response;
 }
 
-async function cancelOrder(orgId, actor, orderId, _body = {}, _idempotencyKey) {
+function parseMetadataInput(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw validationError("metadata must be an object", "metadata");
+  }
+  const json = JSON.stringify(raw);
+  if (json.length > 8192) {
+    throw validationError("metadata is too large", "metadata");
+  }
+  return JSON.parse(json);
+}
+
+function parseShippingAddressInput(raw) {
+  if (raw === undefined || raw === null) return formatShippingAddress(null);
+  if (typeof raw !== "object") throw validationError("shippingAddress must be an object", "shippingAddress");
+  return formatShippingAddress(raw);
+}
+
+function splitGuestName(name) {
+  const parts = cleanString(name).split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: "", lastName: "" };
+  if (parts.length === 1) return { firstName: parts[0], lastName: "" };
+  return { firstName: parts[0], lastName: parts.slice(1).join(" ") };
+}
+
+async function resolveCustomerFields(orgId, body) {
+  const requestedId = body.customerId ?? body.customer?.customerId ?? null;
+  if (requestedId != null && requestedId !== "") {
+    if (!mongoose.isValidObjectId(requestedId)) throw customerNotFound();
+    const customer = await SharedAdminCustomer.findOne({ _id: requestedId, org: orgId }).lean();
+    if (!customer) throw customerNotFound();
+    return {
+      customerId: customer._id,
+      customerFirstName: customer.firstName || "",
+      customerLastName: customer.lastName || "",
+      customerEmail: customer.email || "",
+      customerPhone: customer.phone || "",
+    };
+  }
+  const guest = body.customer;
+  if (guest && typeof guest === "object") {
+    let firstName = cleanString(guest.firstName);
+    let lastName = cleanString(guest.lastName);
+    if (!firstName && !lastName) {
+      const split = splitGuestName(guest.name);
+      firstName = split.firstName;
+      lastName = split.lastName;
+    }
+    return {
+      customerId: null,
+      customerFirstName: firstName.slice(0, 80),
+      customerLastName: lastName.slice(0, 80),
+      customerEmail: cleanString(guest.email).slice(0, 320),
+      customerPhone: cleanString(guest.phone).slice(0, 40),
+    };
+  }
+  return {
+    customerId: null,
+    customerFirstName: "",
+    customerLastName: "",
+    customerEmail: "",
+    customerPhone: "",
+  };
+}
+
+function isOrderNumberDuplicateError(err) {
+  return err?.code === 11000 && err?.keyPattern && err.keyPattern.orderNumber;
+}
+
+async function createOrder(orgId, actor, body = {}, idempotencyKey) {
+  await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_CREATE);
+  const key = validateIdempotencyKey(idempotencyKey);
+  const normalizedRequest = normalizeCreateOrderRequest(body);
+  const requestHash = hashCreateOrderBody(normalizedRequest);
+
+  let idemReserved = false;
+  if (key) {
+    const reservation = await reserveCreateOrderIdempotency({
+      orgId,
+      idempotencyKey: key,
+      requestHash,
+    });
+    if (reservation.replay) return reservation.replay;
+    idemReserved = Boolean(reservation.reserved);
+  }
+
+  try {
+    const currency = normalizeCurrency(body.currency);
+    const statusRaw = cleanString(body.status || "draft").toLowerCase();
+    if (!["draft", "open"].includes(statusRaw)) {
+      throw validationError("status must be draft or open", "status");
+    }
+    const lineItems = parseLineItemsInput(body.items);
+    const subtotalCents = lineItems.reduce((sum, row) => sum + row.lineTotalCents, 0);
+    const discountCents = parseMinorMoney(body.discountTotal, "discountTotal");
+    const taxCents = parseMinorMoney(body.taxTotal, "taxTotal");
+    const shippingCents = parseMinorMoney(body.shippingTotal, "shippingTotal");
+    if (discountCents > subtotalCents) {
+      throw validationError("discountTotal cannot exceed subtotal", "discountTotal");
+    }
+    const totalCents = subtotalCents - discountCents + taxCents + shippingCents;
+    if (totalCents < 0) {
+      throw validationError("order total cannot be negative", "total");
+    }
+
+    const customerFields = await resolveCustomerFields(orgId, body);
+    const shippingAddress = parseShippingAddressInput(body.shippingAddress);
+    const metadata = parseMetadataInput(body.metadata);
+    const now = new Date();
+
+    const probeBase = {
+      org: orgId,
+      status: statusRaw,
+      openedAt: statusRaw === "open" ? now : null,
+      ...customerFields,
+    };
+    const probe = new SharedAdminOrder(probeBase);
+    if (statusRaw === "open") {
+      await assertOrderChargeNotInClosedPeriod(orgId, probe);
+    }
+
+    let created;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const orderNumber = await allocateOrderNumber(orgId);
+      const draftOrder = {
+        org: orgId,
+        orderNumber,
+        status: statusRaw,
+        currency,
+        lineItems,
+        subtotalCents,
+        discountCents,
+        taxCents,
+        shippingCents,
+        totalCents,
+        shippingAddress,
+        metadata,
+        openedAt: statusRaw === "open" ? now : null,
+        ...customerFields,
+      };
+      try {
+        created = await SharedAdminOrder.create(draftOrder);
+        break;
+      } catch (err) {
+        if (!key && isOrderNumberDuplicateError(err) && attempt < 2) continue;
+        throw err;
+      }
+    }
+    if (!created) {
+      const err = new Error("Could not create order");
+      err.status = 500;
+      err.code = "internal_error";
+      throw err;
+    }
+
+    const response = await hydrateAndFormatOrder(created, { persist: false });
+    response.notes = [];
+
+    if (key) {
+      await completeCreateOrderIdempotency(orgId, key, response);
+    }
+
+    setImmediate(() => {
+      emitOrderIntegrationEvent(orgId, "order.created", created).catch(() => {});
+    });
+
+    return response;
+  } catch (err) {
+    if (idemReserved && key) {
+      await abandonCreateOrderIdempotency(orgId, key).catch(() => {});
+    }
+    throw err;
+  }
+}
+
+async function cancelOrder(orgId, actor, orderId, body = {}, _idempotencyKey) {
   await assertOrgPermission(orgId, actor, PERMISSION.ORDERS_CANCEL);
+  validateIdempotencyKey(_idempotencyKey);
+  const cancelReason =
+    body && body.reason !== undefined && body.reason !== null ? cleanString(body.reason).slice(0, 500) : "";
   const doc = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
   if (!doc) {
     const err = new Error("Not found");
@@ -501,7 +571,7 @@ async function cancelOrder(orgId, actor, orderId, _body = {}, _idempotencyKey) {
     });
   }
 
-  await applyOrderStatusTransitionTransactional(orgId, orderId, "cancelled");
+  await applyOrderStatusTransitionTransactional(orgId, orderId, "cancelled", { cancelReason });
   const refreshed = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
   const response = await hydrateAndFormatOrder(refreshed);
   setImmediate(() => {
@@ -543,9 +613,15 @@ async function createOrderNote(orgId, actor, orderId, body = {}) {
     err.status = 404;
     throw err;
   }
+  if (typeof body.body !== "string") {
+    throw validationError("body must be a string", "body");
+  }
   const noteBody = cleanString(body.body);
-  if (!noteBody || noteBody.length > 2000) {
+  if (!noteBody) {
     throw validationError("body is required", "body");
+  }
+  if (noteBody.length > 2000) {
+    throw validationError("body cannot exceed 2000 characters", "body");
   }
   const actorId = actor?._id || actor?.id;
   const doc = await SharedAdminOrderNote.create({
@@ -606,7 +682,7 @@ async function updateOrderStatus(orgId, actor, orderId, body = {}) {
   return hydrateAndFormatOrder(refreshed);
 }
 
-async function applyOrderStatusTransitionTransactional(orgId, orderId, status) {
+async function applyOrderStatusTransitionTransactional(orgId, orderId, status, options = {}) {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
@@ -637,6 +713,9 @@ async function applyOrderStatusTransitionTransactional(orgId, orderId, status) {
         order.paymentStatus = "cancelled";
         if (!order.cancelledAt) {
           order.cancelledAt = new Date();
+        }
+        if (options.cancelReason) {
+          order.cancelReason = options.cancelReason;
         }
       }
       if (status === "open" && !order.openedAt) {

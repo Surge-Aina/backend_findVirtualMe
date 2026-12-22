@@ -39,6 +39,16 @@ function applyPaymentFieldsToOrder(orderDoc, computed) {
   orderDoc.refundableAmountCents = computed.refundableAmountCents;
 }
 
+function formatCustomerBlock(doc) {
+  const name = [doc.customerFirstName, doc.customerLastName].filter(Boolean).join(" ").trim();
+  return {
+    customerId: doc.customerId ? String(doc.customerId) : null,
+    name: name || null,
+    email: doc.customerEmail || null,
+    phone: doc.customerPhone || null,
+  };
+}
+
 function formatOrder(doc) {
   return {
     id: String(doc._id),
@@ -65,12 +75,15 @@ function formatOrder(doc) {
     totals: formatOrderPaymentTotals(doc),
     openedAt: doc.openedAt ?? null,
     cancelledAt: doc.cancelledAt ?? null,
+    cancelReason: doc.cancelReason || null,
+    customer: formatCustomerBlock(doc),
     customerId: doc.customerId ? String(doc.customerId) : null,
     customerFirstName: doc.customerFirstName || "",
     customerLastName: doc.customerLastName || "",
     customerEmail: doc.customerEmail || "",
     customerPhone: doc.customerPhone || "",
     shippingAddress: doc.shippingAddress || {},
+    metadata: doc.metadata ?? null,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
