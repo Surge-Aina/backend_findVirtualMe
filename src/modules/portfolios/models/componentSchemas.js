@@ -1,6 +1,7 @@
 const { normalizePuckType, PUCK_COMPONENTS, assertComponentTypeEnabled } = require("./componentRegistry");
 const { assertValidIanaTimezone } = require("../../../shared/validation/ianaTimezone");
 const { propsToSectionData } = require("./puckDataMapping");
+const { isComponentVideoEnabled } = require("../../../shared/config/featureComponentVideo");
 
 const MAX_CONFIG_BYTES = 50 * 1024;
 
@@ -181,6 +182,99 @@ function validateSameSitePath(value, path) {
       });
     }
   }
+}
+
+const ALLOWED_VIDEO_EMBED_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "youtube-nocookie.com",
+  "www.youtube-nocookie.com",
+  "youtu.be",
+  "vimeo.com",
+  "www.vimeo.com",
+  "player.vimeo.com",
+  "loom.com",
+  "www.loom.com",
+]);
+
+const YOUTUBE_VIDEO_ID = /^[A-Za-z0-9_-]+$/;
+const VIMEO_VIDEO_ID = /^[0-9]+$/;
+const LOOM_VIDEO_ID = /^[A-Za-z0-9]+$/;
+
+function invalidVideoConfig(path, message) {
+  throw new ComponentConfigError(message, {
+    code: "invalid_component_config",
+    details: { field: path },
+  });
+}
+
+function normalizeVideoEmbedUrl(value, path = "embedUrl") {
+  const trimmed = String(value).trim();
+  if (!trimmed) return "";
+  if (/^\s*(javascript|data|vbscript):/i.test(trimmed)) {
+    invalidVideoConfig(path, `${path} must use https from an allowed video host`);
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
+  } catch {
+    invalidVideoConfig(path, `${path} must be a valid https URL`);
+  }
+  if (parsed.protocol !== "https:") {
+    invalidVideoConfig(path, `${path} must use https`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!ALLOWED_VIDEO_EMBED_HOSTS.has(host)) {
+    invalidVideoConfig(path, `${path} host is not allowed`);
+  }
+
+  if (host === "youtu.be") {
+    const id = parsed.pathname.replace(/^\//, "").split("/")[0];
+    if (!id || !YOUTUBE_VIDEO_ID.test(id)) {
+      invalidVideoConfig(path, `${path} has an invalid YouTube id`);
+    }
+    return `https://www.youtube-nocookie.com/embed/${id}`;
+  }
+
+  if (
+    host === "youtube.com" ||
+    host === "www.youtube.com" ||
+    host === "m.youtube.com" ||
+    host === "youtube-nocookie.com" ||
+    host === "www.youtube-nocookie.com"
+  ) {
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    let id = null;
+    if (parts[0] === "embed" && parts[1]) id = parts[1];
+    else if (parts[0] === "shorts" && parts[1]) id = parts[1];
+    else id = parsed.searchParams.get("v");
+    if (!id || !YOUTUBE_VIDEO_ID.test(id)) {
+      invalidVideoConfig(path, `${path} has an invalid YouTube id`);
+    }
+    return `https://www.youtube-nocookie.com/embed/${id}`;
+  }
+
+  if (host === "vimeo.com" || host === "www.vimeo.com" || host === "player.vimeo.com") {
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    let id = parts[parts.length - 1];
+    if (parts[0] === "video" && parts[1]) id = parts[1];
+    if (!id || !VIMEO_VIDEO_ID.test(id)) {
+      invalidVideoConfig(path, `${path} has an invalid Vimeo id`);
+    }
+    return `https://player.vimeo.com/video/${id}`;
+  }
+
+  if (host === "loom.com" || host === "www.loom.com") {
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    const id = parts[parts.length - 1];
+    if (!id || !LOOM_VIDEO_ID.test(id)) {
+      invalidVideoConfig(path, `${path} has an invalid Loom id`);
+    }
+    return `https://www.loom.com/embed/${id}`;
+  }
+
+  invalidVideoConfig(path, `${path} host is not allowed`);
 }
 
 function normalizeQrCodeTarget(value, path = "target") {
@@ -468,6 +562,27 @@ function validateComponentProps(typeOrLegacyId, props) {
     if (merged.ctaUrl) {
       merged.ctaUrl = validateHttpUrlWithHost(merged.ctaUrl, "ctaUrl");
       validateTextValue(merged.ctaUrl, { maxLength: 2048 }, "ctaUrl", { httpUrl: true });
+    }
+  }
+  if (type === "VideoEmbed" && isComponentVideoEnabled()) {
+    if (merged.embedUrl) {
+      merged.embedUrl = normalizeVideoEmbedUrl(merged.embedUrl, "embedUrl");
+    } else {
+      merged.embedUrl = "";
+    }
+    for (const field of ["videoUrl", "posterImageUrl"]) {
+      const raw = props?.[field] ?? merged[field];
+      if (typeof raw === "string" && /^\s*(javascript|data):/i.test(raw.trim())) {
+        throw new ComponentConfigError(`${field} must use http or https`, {
+          code: "invalid_component_config",
+          details: { field },
+        });
+      }
+      if (merged[field]) {
+        merged[field] = validateHttpUrlWithHost(merged[field], field);
+      } else {
+        merged[field] = "";
+      }
     }
   }
   if (type === "Blog") {

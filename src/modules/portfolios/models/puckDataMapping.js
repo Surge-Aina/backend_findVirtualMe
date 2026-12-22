@@ -44,6 +44,8 @@ const DATA_MAPPING = Object.freeze({
     "Accordion-style FAQ block (sectionTitle, sectionIntro, items with question/answer). Registered when FEATURE_COMPONENT_FAQ_ENABLED is true.",
   blog:
     "Blog / articles cards (sectionTitle, sectionSubtitle, readMoreText, viewAllText, posts[]). Registered when FEATURE_COMPONENT_BLOG_ENABLED is true.",
+  videoEmbed:
+    "Embedded or hosted video (sectionTitle, title, description, provider, embedUrl, videoUrl, posterImageUrl). Registered when FEATURE_COMPONENT_VIDEO_ENABLED is true.",
 });
 
 function sectionIdStr(section) {

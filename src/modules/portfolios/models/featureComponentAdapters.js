@@ -464,6 +464,32 @@ function blogSectionToPuck(sectionData = {}) {
   };
 }
 
+function videoEmbedSectionToPuck(sectionData = {}) {
+  return {
+    sectionTitle: sectionData.sectionTitle || "Featured video",
+    title: sectionData.title || "",
+    description: sectionData.description || "",
+    provider: sectionData.provider || "",
+    embedUrl: sectionData.embedUrl || "",
+    videoUrl: sectionData.videoUrl || "",
+    posterImageUrl: sectionData.posterImageUrl || "",
+  };
+}
+
+function videoEmbedPuckToSection(puckProps = {}, existing = {}) {
+  return {
+    ...preserveEditorMeta(existing),
+    ...existing,
+    sectionTitle: puckProps.sectionTitle ?? existing.sectionTitle,
+    title: puckProps.title ?? existing.title ?? "",
+    description: puckProps.description ?? existing.description ?? "",
+    provider: puckProps.provider ?? existing.provider ?? "",
+    embedUrl: puckProps.embedUrl ?? existing.embedUrl ?? "",
+    videoUrl: puckProps.videoUrl ?? existing.videoUrl ?? "",
+    posterImageUrl: puckProps.posterImageUrl ?? existing.posterImageUrl ?? "",
+  };
+}
+
 function blogPuckToSection(puckProps = {}, existing = {}) {
   const merged = {
     ...preserveEditorMeta(existing),
@@ -551,6 +577,10 @@ const ADAPTERS = {
   Blog: {
     toPuck: blogSectionToPuck,
     toSection: blogPuckToSection,
+  },
+  VideoEmbed: {
+    toPuck: videoEmbedSectionToPuck,
+    toSection: videoEmbedPuckToSection,
   },
 };
 

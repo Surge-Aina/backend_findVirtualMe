@@ -2,6 +2,7 @@ const { BLOCK_TYPES } = require("./blockTypes");
 const { isFeatureComponentBookingEnabled } = require("../../../shared/config/featureComponentBooking");
 const { isFeatureComponentFaqEnabled } = require("../../../shared/config/featureComponentFaq");
 const { isFeatureComponentBlogEnabled } = require("../../../shared/config/featureComponentBlog");
+const { isComponentVideoEnabled } = require("../../../shared/config/featureComponentVideo");
 
 /**
  * Feature component registry shaped for Puck (https://github.com/puckeditor/puck, MIT).
@@ -37,6 +38,7 @@ const LEGACY_TYPE_ALIASES = Object.freeze({
   bookingRequest: "BookingRequest",
   faq: "Faq",
   blog: "Blog",
+  videoEmbed: "VideoEmbed",
 });
 
 const ROOT_CONFIG = Object.freeze({
@@ -319,6 +321,30 @@ const PUCK_COMPONENTS = Object.freeze({
       voucherRef: "UserVoucher._id for portfolio owner; codes are never stored in section.data",
     },
   },
+  VideoEmbed: {
+    label: "Featured video",
+    fields: {
+      sectionTitle: { type: "text", label: "Section title", maxLength: 120 },
+      title: { type: "text", label: "Video title", maxLength: 200 },
+      description: { type: "textarea", label: "Description", maxLength: 2000 },
+      provider: { type: "text", label: "Provider", maxLength: 40 },
+      embedUrl: { type: "text", label: "Embed URL", maxLength: 2048 },
+      videoUrl: { type: "text", label: "Hosted video URL", maxLength: 2048 },
+      posterImageUrl: { type: "text", label: "Poster image URL", maxLength: 2048 },
+    },
+    defaultProps: {
+      sectionTitle: "Featured video",
+      title: "",
+      description: "",
+      provider: "",
+      embedUrl: "",
+      videoUrl: "",
+      posterImageUrl: "",
+    },
+    metadata: {
+      blockType: "videoEmbed",
+    },
+  },
   Blog: {
     label: "Blog / articles",
     fields: {
@@ -488,6 +514,10 @@ const FEATURE_GATED_COMPONENTS = Object.freeze({
     isEnabled: isFeatureComponentBlogEnabled,
     disabledCode: "FEATURE_COMPONENT_BLOG_DISABLED",
   },
+  VideoEmbed: {
+    isEnabled: isComponentVideoEnabled,
+    disabledCode: "FEATURE_COMPONENT_VIDEO_DISABLED",
+  },
 });
 
 const COMPONENT_ENABLED_CHECKS = Object.freeze(
@@ -499,6 +529,7 @@ const COMPONENT_ENABLED_CHECKS = Object.freeze(
 const BOOKING_DISABLED_CODE = FEATURE_GATED_COMPONENTS.BookingRequest.disabledCode;
 const FAQ_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Faq.disabledCode;
 const BLOG_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Blog.disabledCode;
+const VIDEO_DISABLED_CODE = FEATURE_GATED_COMPONENTS.VideoEmbed.disabledCode;
 
 function resolvePuckComponentType(typeOrLegacyId) {
   if (typeof typeOrLegacyId !== "string") return null;
@@ -557,6 +588,7 @@ function componentIdForBlockType(blockType) {
     // Legacy agent blocks (e.g. faq) stay non-components when the catalog flag is off.
     if (type === "Faq" && !isComponentCatalogEnabled(type)) return null;
     if (type === "Blog" && !isComponentCatalogEnabled(type)) return null;
+    if (type === "VideoEmbed" && !isComponentCatalogEnabled(type)) return null;
     return type;
   }
   return null;
@@ -627,4 +659,5 @@ module.exports = {
   BOOKING_DISABLED_CODE,
   FAQ_DISABLED_CODE,
   BLOG_DISABLED_CODE,
+  VIDEO_DISABLED_CODE,
 };
