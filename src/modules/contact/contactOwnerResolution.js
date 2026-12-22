@@ -1,12 +1,25 @@
+const mongoose = require("mongoose");
 const portfolioService = require("../portfolios/portfolio.service");
 const User = require("../../shared/models/User");
 
 /** Sentinel site id for platform marketing / support contact leads (no portfolio). */
 const PLATFORM_CONTACT_SITE_ID = "000000000000000000000000";
 
+function normalizePortfolioIdRef(raw) {
+  if (raw === undefined || raw === null) return "";
+  return String(raw).trim();
+}
+
+function isValidPortfolioObjectId(id) {
+  return typeof id === "string" && mongoose.Types.ObjectId.isValid(id) && /^[a-fA-F0-9]{24}$/.test(id);
+}
+
+function portfolioIdFromBody(body = {}) {
+  return normalizePortfolioIdRef(body.portfolioId ?? body.siteId ?? body.practiceId);
+}
+
 function hasPortfolioLookupKey(body = {}) {
-  const portfolioIdRaw = body.portfolioId ?? body.siteId ?? body.practiceId;
-  if (portfolioIdRaw !== undefined && portfolioIdRaw !== null && String(portfolioIdRaw).trim() !== "") {
+  if (portfolioIdFromBody(body)) {
     return true;
   }
   const slug =
@@ -42,7 +55,7 @@ function resolvePlatformDeliveryTarget() {
  * Resolve the site owner for lead delivery. Never uses ownerEmail/ownerName from the request body.
  */
 async function resolveContactDeliveryTarget(body = {}) {
-  const portfolioIdRaw = body.portfolioId ?? body.siteId ?? body.practiceId;
+  const portfolioId = portfolioIdFromBody(body);
   const slugRaw =
     typeof body.slug === "string"
       ? body.slug.trim()
@@ -51,8 +64,15 @@ async function resolveContactDeliveryTarget(body = {}) {
         : "";
 
   let portfolio = null;
-  if (portfolioIdRaw) {
-    portfolio = await portfolioService.getPortfolio(portfolioIdRaw);
+  if (portfolioId) {
+    if (!isValidPortfolioObjectId(portfolioId)) {
+      return {
+        ok: false,
+        status: 400,
+        message: "Invalid portfolio identifier",
+      };
+    }
+    portfolio = await portfolioService.getPortfolio(portfolioId);
   } else if (slugRaw) {
     portfolio = await portfolioService.getPortfolioBySlug(slugRaw);
   }
@@ -91,7 +111,7 @@ async function resolveContactDeliveryTarget(body = {}) {
   return {
     ok: true,
     portfolioId: String(portfolio._id),
-    portfolioType: portfolio.template || body.portfolioType,
+    portfolioType: portfolio.template || "portfolio",
     ownerEmail,
     ownerName,
   };
@@ -100,4 +120,7 @@ async function resolveContactDeliveryTarget(body = {}) {
 module.exports = {
   resolveContactDeliveryTarget,
   PLATFORM_CONTACT_SITE_ID,
+  normalizePortfolioIdRef,
+  portfolioIdFromBody,
+  isValidPortfolioObjectId,
 };

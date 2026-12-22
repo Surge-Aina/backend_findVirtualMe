@@ -205,6 +205,7 @@ describe("featureComponentAdapters", () => {
         redemptionCount: 9,
         redemptions: 9,
         voucherCode: "SECRET",
+        secret: "top-secret-value",
       });
       expect(legacy.userVoucherId).toBe(puck.voucherId);
       expect(legacy.voucherId).toBeUndefined();
@@ -213,6 +214,7 @@ describe("featureComponentAdapters", () => {
       expect(legacy.redemptionCount).toBeUndefined();
       expect(legacy.redemptions).toBeUndefined();
       expect(legacy.voucherCode).toBeUndefined();
+      expect(legacy.secret).toBeUndefined();
       expect(sectionDataToPuckProps("VoucherOffer", legacy)).toEqual(puck);
     });
   });

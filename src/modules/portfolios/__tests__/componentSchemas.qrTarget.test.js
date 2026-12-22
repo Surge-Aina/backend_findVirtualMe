@@ -38,6 +38,19 @@ describe("QrCode target validation", () => {
   it("accepts https URLs with a host", () => {
     expectAccept("https://example.test/menu");
   });
+
+  it("rejects percent-encoded traversal and empty-host triple-slash URLs", () => {
+    expectReject("https://example.test/%2e%2e%2fetc/passwd");
+    expectReject("https://example.test/%2f%2fevil.test");
+    expectReject("https://example.test/%5cwindows%5csystem32");
+    expectReject("https:///secret-path");
+    expect(() => normalizeQrCodeTarget("https:///only-path")).toThrow(ComponentConfigError);
+  });
+
+  it("accepts https URLs with safe hash fragments", () => {
+    expectAccept("https://example.test/menu#special-offer");
+    expectAccept("https://example.test/page#section");
+  });
 });
 
 describe("VoucherOffer ctaUrl validation", () => {
@@ -63,6 +76,29 @@ describe("VoucherOffer ctaUrl validation", () => {
         ctaUrl: "https://",
       })
     ).toThrow(ComponentConfigError);
+  });
+
+  it("rejects encoded traversal in ctaUrl", () => {
+    expect(() =>
+      validateComponentProps("VoucherOffer", {
+        title: "Offer",
+        voucherId: VOUCHER_ID,
+        description: "",
+        cta: "Go",
+        ctaUrl: "https://example.test/%2e%2e/admin",
+      })
+    ).toThrow(ComponentConfigError);
+  });
+
+  it("accepts ctaUrl with a hash fragment", () => {
+    const section = validateComponentProps("VoucherOffer", {
+      title: "Offer",
+      voucherId: VOUCHER_ID,
+      description: "",
+      cta: "Go",
+      ctaUrl: "https://example.test/offer#details",
+    });
+    expect(section.ctaUrl).toBe("https://example.test/offer#details");
   });
 
   it("trims valid ctaUrl", () => {
