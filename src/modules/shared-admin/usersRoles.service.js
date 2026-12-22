@@ -12,6 +12,8 @@ const {
   countPendingInvites,
   findPendingInviteByContact,
   listMergedPendingInvites,
+  updatePendingInviteRole,
+  regeneratePendingInviteById,
 } = require("./sharedAdminInvite.service");
 const { hashInviteToken } = require("../account-teams/accountInvite.service");
 const { ASSIGNABLE_ROLES, BUILTIN_ROLES } = require("./rolesCatalog");
@@ -550,59 +552,71 @@ async function createInvite(orgId, actor, body, idempotencyKey) {
 async function updateInviteRole(orgId, actor, inviteId, body) {
   validateAssignableRole(body?.role);
   await assertOrgPermission(orgId, actor, PERMISSION.MEMBERS_INVITE);
-  const invite = await SharedAdminOrgInvite.findOne({
-    _id: inviteId,
-    org: orgId,
-    status: "pending",
-    inviteRevokedAt: null,
-  });
-  if (!invite) {
-    const err = new Error("Invite not found");
-    err.status = 404;
-    throw err;
-  }
-  const fromRole = invite.role;
-  invite.role = body.role;
-  await invite.save();
+  const { fromRole, orgInvite, legacy } = await updatePendingInviteRole(orgId, inviteId, body.role);
+  const auditInviteId = orgInvite ? orgInvite._id : legacy._id;
   await appendMemberAudit(orgId, {
     action: "invite.role_changed",
     actorUserId: actor._id,
-    inviteId,
+    inviteId: auditInviteId,
     fromRole,
     toRole: body.role,
   });
   const org = await getOrg(orgId, actor);
-  return formatInvite(invite.toObject(), {
-    includeContact: callerCanSeeMemberContact(org.callerRole),
-    expiresAt: invite.inviteTokenExpiresAt || undefined,
+  const includeContact = callerCanSeeMemberContact(org.callerRole);
+  if (orgInvite) {
+    const refreshed = await SharedAdminOrgInvite.findById(orgInvite._id).lean();
+    return formatInvite(refreshed || orgInvite.toObject(), {
+      includeContact,
+      expiresAt: refreshed?.inviteTokenExpiresAt || undefined,
+    });
+  }
+  const legacyRow = await AccountMembership.findById(legacy._id).lean();
+  return formatLegacyMembershipInvite(legacyRow, {
+    includeContact,
+    expiresAt: legacyRow.inviteTokenExpiresAt || undefined,
   });
 }
 
 async function regenerateInvite(orgId, actor, inviteId) {
   await assertOrgPermission(orgId, actor, PERMISSION.MEMBERS_INVITE);
-  const invite = await SharedAdminOrgInvite.findOne({
-    _id: inviteId,
-    org: orgId,
-    status: "pending",
-    inviteRevokedAt: null,
-  });
-  if (!invite) {
-    const err = new Error("Invite not found");
-    err.status = 404;
-    throw err;
-  }
-  const { inviteLink, expiresAt } = await mintInviteForOrgInvite(invite._id, {
+  const minted = await regeneratePendingInviteById(orgId, inviteId, {
     ttlMs: SHARED_ADMIN_INVITE_TTL_MS,
   });
+  const inviteLink = minted.inviteLink;
+  const expiresAt = minted.expiresAt;
+  const orgInvite =
+    (await SharedAdminOrgInvite.findOne({ _id: inviteId, org: orgId }).lean()) ||
+    (await SharedAdminOrgInvite.findOne({
+      legacyMembershipId: inviteId,
+      org: orgId,
+      status: "pending",
+    }).lean());
+  const legacy =
+    orgInvite?.legacyMembershipId
+      ? await AccountMembership.findById(orgInvite.legacyMembershipId).lean()
+      : await AccountMembership.findOne({
+          _id: inviteId,
+          account: orgId,
+          status: "invited",
+        }).lean();
+  const auditInviteId = orgInvite ? orgInvite._id : legacy?._id || inviteId;
   await appendMemberAudit(orgId, {
     action: "invite.link_regenerated",
     actorUserId: actor._id,
-    inviteId,
+    inviteId: auditInviteId,
   });
   const org = await getOrg(orgId, actor);
-  const fresh = await SharedAdminOrgInvite.findById(invite._id).lean();
-  return formatInvite(fresh || invite.toObject(), {
-    includeContact: callerCanSeeMemberContact(org.callerRole),
+  const includeContact = callerCanSeeMemberContact(org.callerRole);
+  if (orgInvite) {
+    const fresh = await SharedAdminOrgInvite.findById(orgInvite._id).lean();
+    return formatInvite(fresh || orgInvite, {
+      includeContact,
+      acceptUrl: inviteLink,
+      expiresAt,
+    });
+  }
+  return formatLegacyMembershipInvite(legacy, {
+    includeContact,
     acceptUrl: inviteLink,
     expiresAt,
   });

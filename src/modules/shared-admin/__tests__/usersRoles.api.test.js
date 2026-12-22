@@ -9,6 +9,7 @@ const sharedAdminRoutes = require("../sharedAdmin.routes");
 const adminRoutes = require("../../admin/admin.routes");
 const accountsRoutes = require("../../account-teams/accounts.routes");
 const SharedAdminOrgInvite = require("../models/SharedAdminOrgInvite");
+const { hashInviteToken } = require("../../account-teams/accountInvite.service");
 const { adminApps } = require("../../marketplace/marketplace.routes");
 
 jest.mock("../../../shared/services/emailService", () => ({
@@ -717,6 +718,44 @@ describe("shared-admin users & roles API", () => {
     }).lean();
     expect(linked).toBeTruthy();
     expect(invitedOff.id).not.toEqual(invitedOn.id);
+  });
+
+  it("regenerates and updates role on legacy-only pending invites", async () => {
+    const adminId = new mongoose.Types.ObjectId();
+    const { account } = await seedOrg(adminId, `admin.legacy.mut.${nonce()}@example.test`);
+    const auth = `Bearer ${tokenFor(adminId)}`;
+
+    const legacyEmail = `legacy.only.${nonce()}@example.test`;
+    const legacy = await AccountMembership.create({
+      account: account._id,
+      email: legacyEmail,
+      role: "viewer",
+      status: "invited",
+      inviteTokenHash: hashInviteToken("old-legacy-token-value"),
+      inviteTokenExpiresAt: new Date(Date.now() + 3600_000),
+    });
+
+    const roleUpdate = await request(app)
+      .patch(`/api/admin/orgs/${account._id}/invites/${legacy._id}`)
+      .set("Authorization", auth)
+      .send({ role: "editor" });
+    expect(roleUpdate.status).toBe(200);
+    expect(roleUpdate.body.role).toBe("editor");
+
+    const regen = await request(app)
+      .post(`/api/admin/orgs/${account._id}/invites/${legacy._id}/regenerate`)
+      .set("Authorization", auth);
+    expect(regen.status).toBe(200);
+    expect(regen.body.acceptUrl).toMatch(/token=/);
+
+    const stale = await request(app)
+      .post("/api/admin/invites/accept")
+      .set("Authorization", `Bearer ${tokenFor(new mongoose.Types.ObjectId())}`)
+      .send({ token: "old-legacy-token-value" });
+    expect(stale.status).toBe(404);
+
+    const refreshed = await AccountMembership.findById(legacy._id).lean();
+    expect(refreshed.role).toBe("editor");
   });
 
   it("GET shared-admin invites is read-only and lists both invite sources", async () => {

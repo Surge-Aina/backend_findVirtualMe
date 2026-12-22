@@ -9,6 +9,7 @@ const {
   buildInviteLink,
   invalidInviteError,
   revokeInvitesForMembership,
+  mintInviteForMembership,
   INVITE_TTL_MS: ACCOUNT_TEAMS_INVITE_TTL_MS,
 } = require("../account-teams/accountInvite.service");
 
@@ -407,6 +408,86 @@ async function linkOrgInviteToLegacyMembership({
   });
 }
 
+async function updatePendingInviteRole(orgId, inviteId, role) {
+  let orgInvite = await SharedAdminOrgInvite.findOne({
+    _id: inviteId,
+    org: orgId,
+    status: "pending",
+    inviteRevokedAt: null,
+  });
+  let legacy = null;
+  if (!orgInvite) {
+    legacy = await AccountMembership.findOne({
+      _id: inviteId,
+      account: orgId,
+      status: "invited",
+      inviteRevokedAt: null,
+    });
+    if (!legacy) {
+      const err = new Error("Invite not found");
+      err.status = 404;
+      throw err;
+    }
+    orgInvite = await SharedAdminOrgInvite.findOne({
+      legacyMembershipId: legacy._id,
+      org: orgId,
+      status: "pending",
+      inviteRevokedAt: null,
+    });
+  } else if (orgInvite.legacyMembershipId) {
+    legacy = await AccountMembership.findOne({
+      _id: orgInvite.legacyMembershipId,
+      account: orgId,
+      status: "invited",
+      inviteRevokedAt: null,
+    });
+  }
+  const fromRole = orgInvite?.role ?? legacy?.role;
+  if (legacy) {
+    legacy.role = role;
+    await legacy.save();
+  }
+  if (orgInvite) {
+    orgInvite.role = role;
+    await orgInvite.save();
+  }
+  return { fromRole, orgInvite, legacy };
+}
+
+async function regeneratePendingInviteById(orgId, inviteId, { ttlMs } = {}) {
+  const ttl = typeof ttlMs === "number" && ttlMs > 0 ? ttlMs : ACCOUNT_TEAMS_INVITE_TTL_MS;
+  const orgInvite = await SharedAdminOrgInvite.findOne({
+    _id: inviteId,
+    org: orgId,
+    status: "pending",
+    inviteRevokedAt: null,
+  });
+  if (orgInvite) {
+    return rotatePendingOrgInviteToken(orgInvite._id, { ttlMs: ttl });
+  }
+  const legacy = await AccountMembership.findOne({
+    _id: inviteId,
+    account: orgId,
+    status: "invited",
+    inviteRevokedAt: null,
+  });
+  if (!legacy) {
+    const err = new Error("Invite not found");
+    err.status = 404;
+    throw err;
+  }
+  const linked = await SharedAdminOrgInvite.findOne({
+    legacyMembershipId: legacy._id,
+    org: orgId,
+    status: "pending",
+    inviteRevokedAt: null,
+  });
+  if (linked) {
+    return rotatePendingOrgInviteToken(linked._id, { ttlMs: ttl });
+  }
+  return mintInviteForMembership(legacy._id, { ttlMs: ttl });
+}
+
 async function listOrgOnlyPendingInvitesForMembersList(accountId) {
   const legacyEmails = new Set(
     (
@@ -439,4 +520,6 @@ module.exports = {
   listMergedPendingInvites,
   linkOrgInviteToLegacyMembership,
   listOrgOnlyPendingInvitesForMembersList,
+  updatePendingInviteRole,
+  regeneratePendingInviteById,
 };

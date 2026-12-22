@@ -187,6 +187,23 @@ function filterEntriesByType(entries, type) {
   return entries.filter((entry) => entry.type === type);
 }
 
+function normalizeLedgerCurrency(raw) {
+  if (raw == null || String(raw).trim() === "") return null;
+  const code = String(raw).trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code)) {
+    throw accountingError("currency must be a 3-letter ISO 4217 code", {
+      status: 422,
+      code: "validation_failed",
+    });
+  }
+  return code;
+}
+
+function filterEntriesByCurrency(entries, currency) {
+  if (!currency) return entries;
+  return entries.filter((entry) => entry.currency === currency);
+}
+
 function filterEntriesByOrgDates(entries, timezone, from, to) {
   let rows = entries;
   if (from) {
@@ -303,6 +320,8 @@ module.exports = {
   loadMergedLedgerEntries,
   filterEntriesByOrgDates,
   filterEntriesByType,
+  normalizeLedgerCurrency,
+  filterEntriesByCurrency,
   paginateLedger,
   entriesToCsv,
   encodeLedgerCursor,
