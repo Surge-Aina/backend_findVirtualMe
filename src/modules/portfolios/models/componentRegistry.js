@@ -3,6 +3,8 @@ const { isFeatureComponentBookingEnabled } = require("../../../shared/config/fea
 const { isFeatureComponentFaqEnabled } = require("../../../shared/config/featureComponentFaq");
 const { isFeatureComponentBlogEnabled } = require("../../../shared/config/featureComponentBlog");
 const { isComponentVideoEnabled } = require("../../../shared/config/featureComponentVideo");
+const { isComponentTeamEnabled } = require("../../../shared/config/featureComponentTeam");
+const { isComponentStatsEnabled } = require("../../../shared/config/featureComponentStats");
 
 /**
  * Feature component registry shaped for Puck (https://github.com/puckeditor/puck, MIT).
@@ -39,6 +41,8 @@ const LEGACY_TYPE_ALIASES = Object.freeze({
   faq: "Faq",
   blog: "Blog",
   videoEmbed: "VideoEmbed",
+  team: "Team",
+  stats: "Stats",
 });
 
 const ROOT_CONFIG = Object.freeze({
@@ -321,6 +325,112 @@ const PUCK_COMPONENTS = Object.freeze({
       voucherRef: "UserVoucher._id for portfolio owner; codes are never stored in section.data",
     },
   },
+  Stats: {
+    label: "Statistics",
+    fields: {
+      yearsExperience: { type: "text", label: "Years of experience", maxLength: 20 },
+      patientsServed: { type: "text", label: "Patients served", maxLength: 20 },
+      successRate: { type: "text", label: "Success rate", maxLength: 20 },
+      doctorsCount: { type: "text", label: "Doctors count", maxLength: 20 },
+      visibility: {
+        type: "object",
+        label: "Metric visibility",
+        objectFields: {
+          yearsExperience: {
+            type: "radio",
+            label: "Show years of experience",
+            options: [
+              { label: "Show", value: true },
+              { label: "Hide", value: false },
+            ],
+          },
+          patientsServed: {
+            type: "radio",
+            label: "Show patients served",
+            options: [
+              { label: "Show", value: true },
+              { label: "Hide", value: false },
+            ],
+          },
+          successRate: {
+            type: "radio",
+            label: "Show success rate",
+            options: [
+              { label: "Show", value: true },
+              { label: "Hide", value: false },
+            ],
+          },
+          doctorsCount: {
+            type: "radio",
+            label: "Show doctors count",
+            options: [
+              { label: "Show", value: true },
+              { label: "Hide", value: false },
+            ],
+          },
+        },
+      },
+      showStatsSection: {
+        type: "radio",
+        label: "Show stats section",
+        options: [
+          { label: "Show", value: true },
+          { label: "Hide", value: false },
+        ],
+      },
+    },
+    defaultProps: {
+      yearsExperience: "0",
+      patientsServed: "0",
+      successRate: "0",
+      doctorsCount: "0",
+      visibility: {
+        yearsExperience: true,
+        patientsServed: true,
+        successRate: true,
+        doctorsCount: true,
+      },
+      showStatsSection: true,
+    },
+    metadata: {
+      blockType: "stats",
+    },
+  },
+  Team: {
+    label: "Team",
+    fields: {
+      sectionTitle: { type: "text", label: "Section title", maxLength: 120 },
+      sectionIntro: { type: "textarea", label: "Section intro", maxLength: 500 },
+      items: {
+        type: "array",
+        label: "Team members",
+        min: 0,
+        max: 24,
+        arrayFields: {
+          name: { type: "text", label: "Name", maxLength: 120 },
+          role: { type: "text", label: "Role", maxLength: 120 },
+          bio: { type: "textarea", label: "Bio", maxLength: 2000 },
+          imageUrl: { type: "text", label: "Image URL", maxLength: 2048 },
+          profileUrl: { type: "text", label: "Profile URL", maxLength: 2048 },
+        },
+        defaultItemProps: {
+          name: "",
+          role: "",
+          bio: "",
+          imageUrl: "",
+          profileUrl: "",
+        },
+      },
+    },
+    defaultProps: {
+      sectionTitle: "Our team",
+      sectionIntro: "",
+      items: [],
+    },
+    metadata: {
+      blockType: "team",
+    },
+  },
   VideoEmbed: {
     label: "Featured video",
     fields: {
@@ -518,6 +628,14 @@ const FEATURE_GATED_COMPONENTS = Object.freeze({
     isEnabled: isComponentVideoEnabled,
     disabledCode: "FEATURE_COMPONENT_VIDEO_DISABLED",
   },
+  Team: {
+    isEnabled: isComponentTeamEnabled,
+    disabledCode: "FEATURE_COMPONENT_TEAM_DISABLED",
+  },
+  Stats: {
+    isEnabled: isComponentStatsEnabled,
+    disabledCode: "FEATURE_COMPONENT_STATS_DISABLED",
+  },
 });
 
 const COMPONENT_ENABLED_CHECKS = Object.freeze(
@@ -530,6 +648,8 @@ const BOOKING_DISABLED_CODE = FEATURE_GATED_COMPONENTS.BookingRequest.disabledCo
 const FAQ_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Faq.disabledCode;
 const BLOG_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Blog.disabledCode;
 const VIDEO_DISABLED_CODE = FEATURE_GATED_COMPONENTS.VideoEmbed.disabledCode;
+const TEAM_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Team.disabledCode;
+const STATS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Stats.disabledCode;
 
 function resolvePuckComponentType(typeOrLegacyId) {
   if (typeof typeOrLegacyId !== "string") return null;
@@ -589,6 +709,8 @@ function componentIdForBlockType(blockType) {
     if (type === "Faq" && !isComponentCatalogEnabled(type)) return null;
     if (type === "Blog" && !isComponentCatalogEnabled(type)) return null;
     if (type === "VideoEmbed" && !isComponentCatalogEnabled(type)) return null;
+    if (type === "Team" && !isComponentCatalogEnabled(type)) return null;
+    if (type === "Stats" && !isComponentCatalogEnabled(type)) return null;
     return type;
   }
   return null;
@@ -660,4 +782,6 @@ module.exports = {
   FAQ_DISABLED_CODE,
   BLOG_DISABLED_CODE,
   VIDEO_DISABLED_CODE,
+  TEAM_DISABLED_CODE,
+  STATS_DISABLED_CODE,
 };

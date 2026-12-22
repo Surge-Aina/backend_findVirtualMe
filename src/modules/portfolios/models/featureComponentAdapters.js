@@ -464,6 +464,66 @@ function blogSectionToPuck(sectionData = {}) {
   };
 }
 
+function teamSectionToPuck(sectionData = {}) {
+  return {
+    sectionTitle: sectionData.sectionTitle || "Our team",
+    sectionIntro: sectionData.sectionIntro || "",
+    items: Array.isArray(sectionData.items) ? copyJson(sectionData.items) : [],
+  };
+}
+
+function teamPuckToSection(puckProps = {}, existing = {}) {
+  return {
+    ...preserveEditorMeta(existing),
+    ...existing,
+    sectionTitle: puckProps.sectionTitle ?? existing.sectionTitle,
+    sectionIntro: puckProps.sectionIntro ?? existing.sectionIntro ?? "",
+    items: copyJson(puckProps.items || []),
+  };
+}
+
+function statsSectionToPuck(sectionData = {}) {
+  const defaultVisibility = {
+    yearsExperience: true,
+    patientsServed: true,
+    successRate: true,
+    doctorsCount: true,
+  };
+  const visibility =
+    sectionData.visibility && typeof sectionData.visibility === "object"
+      ? { ...defaultVisibility, ...copyJson(sectionData.visibility) }
+      : defaultVisibility;
+  return {
+    yearsExperience: sectionData.yearsExperience ?? "0",
+    patientsServed: sectionData.patientsServed ?? "0",
+    successRate: sectionData.successRate ?? "0",
+    doctorsCount: sectionData.doctorsCount ?? "0",
+    visibility,
+    showStatsSection: sectionData.showStatsSection !== false,
+  };
+}
+
+function statsPuckToSection(puckProps = {}, existing = {}) {
+  return {
+    ...preserveEditorMeta(existing),
+    ...existing,
+    yearsExperience: puckProps.yearsExperience ?? existing.yearsExperience ?? "0",
+    patientsServed: puckProps.patientsServed ?? existing.patientsServed ?? "0",
+    successRate: puckProps.successRate ?? existing.successRate ?? "0",
+    doctorsCount: puckProps.doctorsCount ?? existing.doctorsCount ?? "0",
+    visibility:
+      puckProps.visibility !== undefined
+        ? copyJson(puckProps.visibility)
+        : existing.visibility,
+    showStatsSection:
+      puckProps.showStatsSection !== undefined
+        ? puckProps.showStatsSection
+        : existing.showStatsSection !== undefined
+          ? existing.showStatsSection
+          : true,
+  };
+}
+
 function videoEmbedSectionToPuck(sectionData = {}) {
   return {
     sectionTitle: sectionData.sectionTitle || "Featured video",
@@ -581,6 +641,14 @@ const ADAPTERS = {
   VideoEmbed: {
     toPuck: videoEmbedSectionToPuck,
     toSection: videoEmbedPuckToSection,
+  },
+  Team: {
+    toPuck: teamSectionToPuck,
+    toSection: teamPuckToSection,
+  },
+  Stats: {
+    toPuck: statsSectionToPuck,
+    toSection: statsPuckToSection,
   },
 };
 
