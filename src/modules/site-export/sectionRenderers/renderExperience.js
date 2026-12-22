@@ -28,10 +28,15 @@ function renderExperience(data) {
     const achievements = Array.isArray(item.achievements)
       ? item.achievements.filter((a) => a && String(a).trim())
       : [];
-    if (achievements.length) {
+    const bulletLines = achievements.length
+      ? achievements
+      : Array.isArray(item.highlights)
+        ? item.highlights.filter((line) => line && String(line).trim())
+        : [];
+    if (bulletLines.length) {
       inner += "<ul class=\"fvm-list\">";
-      for (const ach of achievements) {
-        inner += `<li>${text(ach)}</li>`;
+      for (const line of bulletLines) {
+        inner += `<li>${text(line)}</li>`;
       }
       inner += "</ul>";
     }

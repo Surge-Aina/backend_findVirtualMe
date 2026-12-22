@@ -27,10 +27,18 @@ function isSafeSameSitePath(path) {
  * @param {string} href
  * @returns {string|null}
  */
+function hasForbiddenScheme(value) {
+  const trimmed = String(value).trim();
+  if (!trimmed) return true;
+  if (FORBIDDEN_PREFIXES.test(trimmed)) return true;
+  const deobfuscated = trimmed.replace(/[\s\u0000-\u001f]+/g, "");
+  return Boolean(deobfuscated && FORBIDDEN_PREFIXES.test(deobfuscated));
+}
+
 function sanitizeExportUrl(href) {
   if (href === undefined || href === null) return null;
   const trimmed = String(href).trim();
-  if (!trimmed || FORBIDDEN_PREFIXES.test(trimmed)) return null;
+  if (!trimmed || hasForbiddenScheme(trimmed)) return null;
   if (trimmed.startsWith("//")) return null;
 
   if (trimmed.startsWith("/")) {
@@ -56,4 +64,5 @@ function sanitizeExportUrl(href) {
 module.exports = {
   sanitizeExportUrl,
   isSafeSameSitePath,
+  hasForbiddenScheme,
 };

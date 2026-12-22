@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const { buildExportZip } = require("../../exportSite");
 const { renderSection, RENDERERS } = require("../index");
 const { renderSkills } = require("../renderSkills");
@@ -123,6 +124,60 @@ describe("site-export core section renderers", () => {
     expect(html).not.toContain("<img src=x");
   });
 
+  it("renderExperience falls back to highlights when achievements are absent", () => {
+    const html = renderExperience({
+      items: [
+        {
+          title: "Developer",
+          company: "Example @example.test",
+          highlights: [XSS, "Delivered APIs for @example.test"],
+        },
+      ],
+    });
+    expect(html).toContain("Delivered APIs");
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain("&lt;img");
+  });
+
+  it("renderProjects renders technology pills and sanitizes imageUrl", () => {
+    const html = renderProjects({
+      items: [
+        {
+          name: "Demo app",
+          technologies: [XSS, "Node.js"],
+          imageUrl: "https://cdn.example.test/projects/demo.png",
+        },
+      ],
+    });
+    expect(html).toContain("fvm-pill");
+    expect(html).toContain("Node.js");
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain("https://cdn.example.test/projects/demo.png");
+
+    const blocked = renderProjects({
+      items: [
+        {
+          name: "Unsafe",
+          technologies: [XSS],
+          imageUrl: "java\tscript:alert(1)",
+        },
+      ],
+    });
+    expect(blocked).not.toContain("fvm-project-image");
+    expect(blocked).not.toContain("javascript:");
+    expect(blocked).toContain("fvm-pill");
+    expect(blocked).not.toContain("<img src=x");
+  });
+
+  it("renderEducation falls back to legacy field when fieldOfStudy is empty", () => {
+    const html = renderEducation({
+      items: [{ school: "Example U @example.test", field: XSS }],
+    });
+    expect(html).toContain("&lt;img");
+    expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain("fieldOfStudy");
+  });
+
   it("renderStats supports items array and legacy healthcare fields", () => {
     const fromItems = renderStats({
       items: [
@@ -168,6 +223,7 @@ describe("site-export core section renderers", () => {
                 startDate: "2021",
                 endDate: "",
                 description: "Shipped features.",
+                highlights: ["Improved latency"],
               },
             ],
           },
@@ -177,7 +233,15 @@ describe("site-export core section renderers", () => {
           order: 2,
           visible: true,
           data: {
-            items: [{ name: "Portfolio", link: "https://demo.example.test", description: "Demo" }],
+            items: [
+              {
+                name: "Portfolio",
+                link: "https://demo.example.test",
+                description: "Demo",
+                technologies: ["React"],
+                imageUrl: "https://cdn.example.test/preview.png",
+              },
+            ],
           },
         },
         {
@@ -185,7 +249,7 @@ describe("site-export core section renderers", () => {
           order: 3,
           visible: true,
           data: {
-            items: [{ school: "Example U", degrees: ["B.S."] }],
+            items: [{ school: "Example U", degrees: ["B.S."], field: "Computer Science" }],
           },
         },
         {
@@ -218,11 +282,17 @@ describe("site-export core section renderers", () => {
     const zipA = buildExportZip(payload);
     const zipB = buildExportZip(payload);
     expect(Buffer.compare(zipA, zipB)).toBe(0);
+    const hashA = crypto.createHash("sha256").update(zipA).digest("hex");
+    const hashB = crypto.createHash("sha256").update(zipB).digest("hex");
+    expect(hashA).toBe(hashB);
 
     const indexHtml = readZipFile(zipA, "index.html");
     expect(indexHtml).toContain("fvm-skills");
     expect(indexHtml).toContain("fvm-experience");
     expect(indexHtml).toContain("fvm-projects");
+    expect(indexHtml).toContain("fvm-pill");
+    expect(indexHtml).toContain("Improved latency");
+    expect(indexHtml).toContain("Computer Science");
     expect(indexHtml).toContain("fvm-education");
     expect(indexHtml).toContain("fvm-team");
     expect(indexHtml).toContain("fvm-stats");

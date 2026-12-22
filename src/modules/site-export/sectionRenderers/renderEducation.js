@@ -27,7 +27,8 @@ function renderEducation(data) {
     for (const degree of degrees) {
       inner += `<p class="fvm-subtitle">${text(degree)}</p>`;
     }
-    if (item.fieldOfStudy) inner += `<p>${text(item.fieldOfStudy)}</p>`;
+    const fieldOfStudy = item.fieldOfStudy || item.field || "";
+    if (String(fieldOfStudy).trim()) inner += `<p>${text(fieldOfStudy)}</p>`;
     const range = formatDateRange(item.startDate, item.endDate);
     if (range) inner += `<p class="fvm-meta">${text(range)}</p>`;
     if (item.gpa) inner += `<p class="fvm-meta">GPA: ${text(item.gpa)}</p>`;

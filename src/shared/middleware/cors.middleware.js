@@ -104,6 +104,7 @@ const corsOptions = {
     }
   },
   credentials: true,
+  exposedHeaders: ["Content-Disposition"],
 };
 
 module.exports = cors(corsOptions);

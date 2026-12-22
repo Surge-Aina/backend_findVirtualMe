@@ -9,9 +9,24 @@ function renderProjects(data) {
     if (!String(name).trim() && !item.description) continue;
     inner += `<article class="fvm-project">`;
     if (name) inner += `<h3>${text(name)}</h3>`;
+    const imageSrc = optionalHref(item.imageUrl);
+    if (imageSrc) {
+      const altLabel = String(name).trim() || "Project image";
+      inner += `<img class="fvm-project-image" src="${attr(imageSrc)}" alt="${attr(altLabel)}" loading="lazy" />`;
+    }
     if (item.time) inner += `<p class="fvm-meta">${text(item.time)}</p>`;
     const body = item.description || item.about || "";
     if (body) inner += `<p>${text(body)}</p>`;
+    const technologies = Array.isArray(item.technologies)
+      ? item.technologies.filter((t) => t && String(t).trim())
+      : [];
+    if (technologies.length) {
+      inner += '<p class="fvm-tech-pills">';
+      for (const tech of technologies) {
+        inner += `<span class="fvm-pill">${text(tech)}</span>`;
+      }
+      inner += "</p>";
+    }
     const linkCandidates = [
       ["View project", item.link],
       ["Live demo", item.liveUrl],
