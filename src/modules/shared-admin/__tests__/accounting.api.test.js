@@ -142,6 +142,19 @@ describe("shared-admin accounting API", () => {
     expect(res.body.code).toBe("module_disabled");
   });
 
+  it("GET period-lock returns closedAt and closedBy null when unlocked", async () => {
+    const { account, token } = await seedOrgWithRole("account_admin");
+    const res = await request(app)
+      .get(`/api/admin/orgs/${account._id}/accounting/period-lock`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      closedThrough: null,
+      closedAt: null,
+      closedBy: null,
+    });
+  });
+
   it("locks timezone after period close and stays locked after reopen", async () => {
     const { account, token } = await seedOrgWithRole("account_admin");
     const day1 = new Date();

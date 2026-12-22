@@ -1,0 +1,7 @@
+{
+  "name": "@uppointme/admin-specs",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Vendored copy from uppointme/shared-admin @ c042b6b (see PIN.json)."
+}

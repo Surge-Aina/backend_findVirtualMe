@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/uppointme/shared-admin",
+  "commit": "c042b6bdd63cb60965e4f88343229c5affbcecf7",
+  "commitShort": "c042b6b",
+  "pinnedOn": "2026-12-22",
+  "paths": ["specs/**"],
+  "notes": "Vendored OpenAPI 3.1 module contracts (Customers v2, Orders v2, Overview + global search). Refresh by copying specs/ from this commit."
+}

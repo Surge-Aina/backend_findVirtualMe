@@ -186,10 +186,29 @@ async function updateSettings(orgId, actor, body) {
   return { timezone: settings.timezone };
 }
 
+async function formatPeriodLock(orgId, settings) {
+  const closedThrough = settings?.closedThrough ?? null;
+  if (!closedThrough) {
+    return { closedThrough: null, closedAt: null, closedBy: null };
+  }
+  const latestClose = await SharedAdminAccountingPeriodLog.findOne({
+    org: orgId,
+    action: "close",
+    closedThrough,
+  })
+    .sort({ at: -1, _id: -1 })
+    .lean();
+  return {
+    closedThrough,
+    closedAt: latestClose?.at ?? null,
+    closedBy: latestClose?.by ? String(latestClose.by) : null,
+  };
+}
+
 async function getPeriodLock(orgId, actor) {
   await assertOrgPermissions(orgId, actor, [PERMISSION.ACCOUNTING_READ]);
   const settings = await loadAccountingSettings(orgId);
-  return { closedThrough: settings?.closedThrough ?? null };
+  return formatPeriodLock(orgId, settings);
 }
 
 async function setPeriodLock(orgId, actor, body) {
@@ -199,7 +218,7 @@ async function setPeriodLock(orgId, actor, body) {
   const next = body.closedThrough == null ? null : String(body.closedThrough).trim();
   const previous = settings.closedThrough;
   if (next === previous) {
-    return { closedThrough: previous };
+    return formatPeriodLock(orgId, settings);
   }
   const isReopen = !next || (previous && next < previous);
   if (next && !isReopen) {
@@ -279,7 +298,8 @@ async function setPeriodLock(orgId, actor, body) {
   } finally {
     await session.endSession();
   }
-  const closedThrough = (await getOrCreateSettingsDoc(orgId)).closedThrough;
+  const settingsAfter = await getOrCreateSettingsDoc(orgId);
+  const closedThrough = settingsAfter.closedThrough;
   const eventType =
     closedThrough && (!previous || closedThrough > previous) ? "period.closed" : "period.reopened";
   setImmediate(() => {
@@ -289,7 +309,7 @@ async function setPeriodLock(orgId, actor, body) {
       changedBy: actor._id,
     }).catch(() => {});
   });
-  return { closedThrough };
+  return formatPeriodLock(orgId, settingsAfter);
 }
 
 async function listPeriodLockHistory(orgId, actor, query = {}) {

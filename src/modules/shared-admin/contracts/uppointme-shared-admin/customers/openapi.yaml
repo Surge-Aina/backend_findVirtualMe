@@ -1,0 +1,813 @@
+openapi: 3.1.0
+info:
+  title: Shared admin contract - customers module
+  version: 0.1.0
+  summary: An organisation's customers, deduplicated by email and phone, with their order totals, archive and delete.
+  description: |
+    Draft contract for the **customers** admin module (shared module; drafted by UppointMe for review
+    by FindVirtualMe, which owns the module folder). There is no shared service: each product serves
+    these routes from its own backend (UppointMe from a Cloudflare Worker with D1, FindVirtualMe from
+    Express with MongoDB), and the shared admin UI talks to whichever `apiBaseUrl` it is given.
+
+    ## Concepts
+
+    | Concept | Meaning |
+    |---|---|
+    | Customer | A person or business that buys from the org. Has `status` (`active`, `archived`), `name`, `email`, `phone` (all personal data, `x-pii: true`) and a `version`. |
+    | Order link | Orders reference a customer by `customerId` (orders contract, `CustomerSnapshot.customerId`). An order keeps its own copy of name, email and phone from when it was placed: editing a customer never rewrites old orders. |
+    | Totals | Per currency: how many orders the customer has, what they were worth, what was paid and refunded, and what is still due. Computed by the backend from the customer's orders. |
+
+    ## Deduplication
+    A customer is identified **per org** by email and by phone:
+    - `email` is compared case-insensitively after trimming spaces.
+    - `phone` is E.164 (`^\+[1-9]\d{1,14}$`) and compared exactly.
+    - Within one org no two customers, **archived ones included**, share an email or a phone. Creating
+      or editing a customer so that its email or phone belongs to another customer is refused with
+      `409` problem+json (`code: duplicate_customer`); the body carries `existingCustomerId` and
+      `field` (`email` or `phone`, the first that matched, email first) but never the value itself.
+      A client may then open or unarchive the existing customer.
+    - A customer needs at least one of `email` and `phone`, so that it can be deduplicated
+      (`422`, pointer `/email`, when both are missing or null). `name` is optional.
+    - **The database enforces it, not only the application.** Backends MUST back the rule with
+      per-org **unique indexes** on the normalized (trimmed, lowercased) email and on the phone, covering
+      archived customers too, so that two requests racing for the same email or phone can never leave two
+      rows. Of two such concurrent creates (or edits) exactly one succeeds (`201` / `200`) and the
+      other is `409 duplicate_customer`: never two rows and never a `500`. A backend that learns of the
+      clash from the database's UNIQUE-constraint error maps it to that same `409` (with the id of the
+      customer that won, when it can read it).
+
+    ## Linking orders to customers
+    Backends link orders to customers with the same rule: an order whose snapshot has no
+    `customerId` but an email or phone is linked to the customer with that email (first) or phone,
+    and a customer is created for it when there is none (which emits `customer.created`). **When the
+    order's email and phone match two different existing customers, the order is linked by email**
+    (the phone never overrides it). This applies to orders created or updated while the customers module
+    is on, and to existing orders through a repeatable backfill. An order that already carries a
+    `customerId` keeps it.
+
+    The backfill is **not part of the schema migration**. A backend runs it as a separate, re-runnable
+    operator step, scoped to the orgs that have the customers module enabled (resolved at run time
+    from the same flag/allowlist the routes use, never "every org"), in bounded batches, and it is
+    idempotent: running it again changes nothing. Orders of orgs where the module is off are not touched.
+
+    ## Archive and delete
+    - **Archive** (`POST .../archive`, `customers:update`) hides a customer from the default list but
+      keeps it and its orders; orders with its email or phone are still linked to it. **Unarchive** (`POST .../unarchive`) brings it back.
+      Both are idempotent: archiving an archived customer returns it unchanged with `200` and emits
+      nothing.
+    - An archived customer cannot be edited (`409`, `code: customer_archived`); unarchive it first.
+    - **Delete** (`DELETE`, `customers:delete`, held by `account_admin` only) removes the customer for
+      good. It is refused with `409` (`code: customer_has_orders`) while any order references the
+      customer, so order history is never orphaned: archive such a customer instead. Delete emits no event.
+
+    ## Totals
+    `totals` on the customer is a list with one entry per currency the customer's orders use (amounts
+    of different currencies are never added together). In each entry:
+    - `orderCount` counts every order of that currency, cancelled ones included.
+    - `total` is the sum of the order totals of orders that are not `cancelled`.
+    - `paidTotal` and `refundedTotal` are the sums of the orders' `paidTotal` and `refundedTotal` (all
+      orders: money received on an order that was later cancelled still counts).
+    - `balanceDue` is the sum of `total - paidTotal` (never below `0`) over the orders whose `status`
+      is `open` or `completed`.
+    Amounts are **integers in the currency's minor unit**, never floats. The customer's orders
+    themselves are read with the orders contract: `GET /orgs/{orgId}/orders?customerId={customerId}`
+    (`orders:read`).
+
+    ## Events
+    Customers emit `customer.created` and `customer.updated` (an edit, an archive or an unarchive),
+    delivered through the integrations webhook endpoints, only for orgs where the integrations module is
+    on as well. Their payload (`CustomerEvent`) carries **ids and field names only**: never the
+    customer's name, email or phone. `changed` lists which fields changed so that a receiver knows
+    whether to read the customer again. A repeat of an idempotent request, an edit that changes nothing
+    and a second archive emit nothing. Envelopes are dual-sent with the camelCase fields and the
+    deprecated snake_case ones, signed with `Admin-Signature`, exactly as the order events.
+
+    ## Customer data (PII)
+    `name`, `email`, `phone` and the lookup term `q` are personal data (`x-pii: true`). Customers have
+    no address; the address on an order is already `x-pii` in the orders contract, and any address a
+    customer might get later MUST be marked `x-pii` too. Logs, events (`CustomerEvent` has ids and field
+    names only), URLs and problem details (including every `409`, which carries `existingCustomerId` and
+    `field`, never the value) MUST never contain them. Lookup therefore uses
+    `POST .../customers/search` with `q` in the body; `GET .../customers` has no `q`. Admin UIs
+    show them masked until the user chooses to reveal them.
+
+    ## List and lookup
+    `GET .../customers` lists customers **newest first** (`createdAt` descending, the default) with cursor
+    pagination; the other sorts are by `createdAt` ascending and by `updatedAt`. There is **no free-text, fuzzy
+    or partial search** on personal data. The only lookup is `POST .../customers/search` with `q` set to **one
+    exact email or one exact phone number**: an email is compared after trimming and lowercasing, a phone
+    after removing spaces, dashes, dots and brackets (it must then be E.164, starting with `+`). Anything
+    else in `q` (a name, part of an email, a number without `+`) is `422`, pointer `/q`, and never
+    matches. The result is the customer with that email or phone (at most one per field, so at most two
+    rows when the email and phone belong to different customers), filtered by `status` like the list.
+
+    ## Tenancy
+    Everything lives under `/orgs/{orgId}`. Backends MUST scope every query by the org and answer
+    `404` to a non-member. Paths are relative to each product's `apiBaseUrl`: FindVirtualMe serves
+    `/api/admin` + path, UppointMe serves `/api` + path.
+
+    ## Authentication
+    Two schemes, either accepted: `bearerAuth` (token mode) or `cookieAuth` (cookie mode). On
+    state-changing operations (POST, PATCH, DELETE) the cookie alternative additionally requires
+    `csrfHeader`. GET never needs it.
+
+    ## Permissions
+    Every operation declares the permission it needs in `x-permission`: `customers:read`,
+    `customers:create`, `customers:update`, `customers:delete`. `customers:delete` is held by
+    `account_admin` only (like every `:delete` permission). Proposed role mapping (the users-roles
+    module, owned by FindVirtualMe, has the final say): `account_admin` all four, `editor` read, create
+    and update (so an editor can archive but not delete), `viewer` read.
+
+    ## Idempotency
+    `POST .../customers` **requires** an `Idempotency-Key` header (so a double tap or a retry cannot create
+    two customers): without it the request is `400` problem+json (`code: idempotency_key_required`).
+    The rules are those of the orders payments: a key is scoped to the org and the operation (`createCustomer`)
+    and kept for **24 hours**; a repeat with the same key and the same body replays the original result
+    (header `Idempotent-Replayed: true`); the same key with a different body (compared by a hash of the
+    body) is `422` problem+json (`code: idempotency_key_reused`); the same key while the first request is
+    still running is `409` (`code: idempotency_in_progress`). Reserving the key is atomic, so parallel
+    requests with one key create one customer. A request that fails frees its key. Archive and unarchive
+    are idempotent by nature.
+
+    ## Concurrency
+    `Customer` has a `version` that increases on every change. `PATCH` MAY send `If-Match` with it; a
+    stale version is `409` (`code: version_conflict`).
+
+    ## Feature flag
+    The whole module ships behind the flag `customers`, **off by default**. While off, every operation
+    returns `503` problem+json with `code: module_disabled`. `404` is only for an unknown resource or id.
+
+    ## Conventions
+    JSON is camelCase; snake_case is for database columns only. Errors are RFC 9457
+    `application/problem+json`. Lists use cursor pagination (`cursor`, `limit`; response `items` +
+    `nextCursor`). Timestamps are RFC 3339 UTC.
+  license:
+    name: MIT
+    identifier: MIT
+  contact:
+    name: UppointMe
+    url: https://github.com/uppointme/shared-admin
+servers:
+  - url: '{apiBaseUrl}'
+    description: |
+      A product backend that implements this contract; the host and the prefix are per product.
+      FindVirtualMe: `<FVM_API_BASE>/api/admin`; UppointMe: `<origin>/api`.
+    variables:
+      apiBaseUrl:
+        default: https://uppointme.com/api
+        description: Product specific base URL including the product's admin prefix (FVM `/api/admin`, UppointMe `/api`).
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+tags:
+  - name: Customers
+    description: List, search, read, create and edit customers.
+  - name: Customer actions
+    description: Archive, unarchive and delete.
+paths:
+  /orgs/{orgId}/customers:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listCustomers
+      tags: [Customers]
+      summary: List customers
+      description: Newest first (`createdAt` descending) by default, with cursor pagination. Archived customers are listed only with `status=archived`. No search term here (see the exact email/phone lookup).
+      x-permission: customers:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+        - name: status
+          in: query
+          description: Defaults to `active`.
+          schema: {$ref: '#/components/schemas/CustomerStatus'}
+        - name: sort
+          in: query
+          description: Sort field with optional `-` prefix for descending. Default `-createdAt`.
+          schema: {$ref: '#/components/schemas/CustomerSort'}
+        - name: tag
+          in: query
+          description: Filter to customers carrying this normalized lowercase tag.
+          schema: {$ref: '#/components/schemas/CustomerTag'}
+      responses:
+        '200':
+          description: A page of customer summaries.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CustomerSummaryList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: createCustomer
+      tags: [Customers]
+      summary: Create a customer
+      description: |
+        `Idempotency-Key` is **required** (`400 idempotency_key_required` without it; kept 24 hours,
+        scoped to the org and the operation; same key with a different body is `422 idempotency_key_reused`).
+        Needs at least one of `email` and `phone`. An email or phone that already belongs to a
+        customer of the org (archived ones included) is `409 duplicate_customer` with `existingCustomerId`;
+        this is enforced by unique indexes, so of two racing creates one gets `201` and the other `409`.
+        Emits `customer.created`.
+      x-permission: customers:create
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CustomerCreate'}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Customer'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409':
+          description: The email or phone already belongs to another customer (`duplicate_customer`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/DuplicateCustomerProblem'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/customers/export.csv:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: exportCustomersCsv
+      tags: [Customers]
+      summary: Export customers as RFC-4180 CSV
+      description: |
+        Downloads matching customers as an RFC-4180 CSV file (`\r\n` line endings, standard double-quote escaping).
+        Every cell whose string value begins with `=`, `+`, `-`, `@`, tab (`\t`), or carriage return (`\r`)
+        is neutralized with a leading `'` to prevent spreadsheet formula injection (including E.164 phone numbers
+        beginning with `+`).
+        Filters: `status`, `sort` and `tag` only. There is **no `q`**: an email or phone number is personal
+        data and never travels in a URL, so the export cannot be narrowed to one customer by email or phone, and a
+        request with `q` is `400`.
+        Columns: `id,status,name,email,phone,tags,internalNotes,orderCount,lifetimeSpend,lastOrderAt,createdAt,updatedAt`.
+      x-permission: customers:read
+      parameters:
+        - name: status
+          in: query
+          description: Defaults to `active`.
+          schema: {$ref: '#/components/schemas/CustomerStatus'}
+        - name: sort
+          in: query
+          description: Sort field with optional `-` prefix for descending. Default `-createdAt`.
+          schema: {$ref: '#/components/schemas/CustomerSort'}
+        - name: tag
+          in: query
+          description: Optional normalized lowercase tag filter.
+          schema: {$ref: '#/components/schemas/CustomerTag'}
+      responses:
+        '200':
+          description: The RFC-4180 CSV export.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="customers-<status>.csv"`'
+              schema: {type: string}
+            Cache-Control:
+              description: '`no-store`'
+              schema: {type: string}
+          content:
+            text/csv:
+              schema: {type: string}
+              example: "id,status,name,email,phone,tags,internalNotes,orderCount,lifetimeSpend,lastOrderAt,createdAt,updatedAt\r\ncus_01,active,Example Customer,customer@example.test,'+919876543210,vip;wholesale,Prefers morning delivery,2,INR 118000,2026-12-02T10:00:00Z,2026-12-01T10:00:00Z,2026-12-01T10:00:00Z\r\n"
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/customers/search:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: searchCustomers
+      tags: [Customers]
+      summary: Look up a customer by exact email or phone
+      description: |
+        Same filters and response as `GET /orgs/{orgId}/customers`, but `q` travels in the request body so an
+        email or phone number never ends up in URLs, access logs or browser history. `q` is **one exact
+        email or one exact phone number** (see List and lookup); there is no name, fuzzy or partial search.
+        A `q` that is neither a valid email nor an E.164 phone is `422` (pointer `/q`). `q` is personal data
+        (`x-pii: true`). An empty body, `{}` or an empty `q` is the normal list. Read-only.
+      x-permission: customers:read
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CustomerSearch'}
+      responses:
+        '200':
+          description: A page of customer summaries, as for the list operation.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CustomerSummaryList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/customers/{customerId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/CustomerId'
+    get:
+      operationId: getCustomer
+      tags: [Customers]
+      summary: Get a customer with its order totals
+      x-permission: customers:read
+      responses:
+        '200':
+          description: The customer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Customer'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    patch:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: updateCustomer
+      tags: [Customers]
+      summary: Edit a customer
+      description: |
+        JSON merge-patch style: omitted fields are unchanged, `null` clears a field. The result must
+        still have an email or a phone (`422`). An archived customer is `409 customer_archived`; an
+        email or phone of another customer is `409 duplicate_customer`; a stale `If-Match` is
+        `409 version_conflict`. Emits `customer.updated` when something changed. Orders keep their own copy.
+      x-permission: customers:update
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: The `version` last read. If it is stale the update is refused with `409`.
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CustomerUpdate'}
+      responses:
+        '200':
+          description: The updated customer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Customer'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409':
+          description: Duplicate email or phone (`duplicate_customer`, with `existingCustomerId`), an archived customer (`customer_archived`) or a stale version (`version_conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/DuplicateCustomerProblem'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    delete:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: deleteCustomer
+      tags: [Customer actions]
+      summary: Delete a customer for good (account_admin only)
+      description: Refused with `409 customer_has_orders` while any order references the customer (archive it instead). Emits no event.
+      x-permission: customers:delete
+      responses:
+        '204':
+          description: Deleted.
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/customers/{customerId}/orders:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/CustomerId'
+    get:
+      operationId: listCustomerOrders
+      tags: [Customers]
+      summary: List orders linked to a customer
+      description: Cursor-paginated list of orders linked to this customer, newest first (`createdAt` descending).
+      x-permission: customers:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of orders linked to the customer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CustomerOrderList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/customers/{customerId}/archive:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/CustomerId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: archiveCustomer
+      tags: [Customer actions]
+      summary: Archive a customer
+      description: 'Idempotent. Keeps the customer and its orders; hides it from the default list. Emits `customer.updated` (`changed: [status]`) when it was active.'
+      x-permission: customers:update
+      responses:
+        '200':
+          description: The archived customer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Customer'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/customers/{customerId}/unarchive:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/CustomerId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: unarchiveCustomer
+      tags: [Customer actions]
+      summary: Unarchive a customer
+      description: 'Idempotent. Emits `customer.updated` (`changed: [status]`) when it was archived.'
+      x-permission: customers:update
+      responses:
+        '200':
+          description: The active customer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Customer'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+webhooks:
+  customer.created:
+    post:
+      operationId: onCustomerCreated
+      tags: [Customers]
+      summary: A customer was created
+      description: Event type `customer.created`. Delivered through the integrations webhook endpoints, as an event envelope whose `data` is `CustomerEvent`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: customer.created}
+                data: {$ref: '#/components/schemas/CustomerEvent'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+  customer.updated:
+    post:
+      operationId: onCustomerUpdated
+      tags: [Customers]
+      summary: A customer was edited, archived or unarchived
+      description: Event type `customer.updated`. Same envelope and `data` as `customer.created`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: customer.updated}
+                data: {$ref: '#/components/schemas/CustomerEvent'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/bearerAuth'
+    cookieAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/cookieAuth'
+    csrfHeader:
+      $ref: '../_common/common.yaml#/components/securitySchemes/csrfHeader'
+  parameters:
+    CustomerId:
+      name: customerId
+      in: path
+      required: true
+      schema: {type: string}
+    IdempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Client generated key, unique per logical request, 1 to 255 characters. **Required**: a missing key
+        is `400` (`idempotency_key_required`). Retained for 24 hours, scoped to the org and the operation.
+        Same key and same body replays the original result; same key with a different body is
+        `422 idempotency_key_reused`; same key while the first request still runs is `409 idempotency_in_progress`.
+      schema: {type: string, minLength: 1, maxLength: 255}
+  schemas:
+    CustomerStatus:
+      type: string
+      description: '`active` customers are listed by default; `archived` ones only on request. Change it with archive and unarchive.'
+      enum: [active, archived]
+    CustomerSort:
+      type: string
+      enum: [createdAt, -createdAt, updatedAt, -updatedAt]
+      default: -createdAt
+    Money:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Amount in the currency's minor unit (for example paise or cents). Always an integer, never a float.
+    Currency:
+      type: string
+      pattern: '^[A-Z]{3}$'
+      description: ISO 4217 currency code.
+      examples: [INR]
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+      description: Compared case-insensitively (after trimming) for deduplication; unique per org, enforced by a database index. Personal data.
+      x-pii: true
+    Phone:
+      type: string
+      pattern: '^\+[1-9]\d{1,14}$'
+      description: E.164, for example `+919876543210`. Compared exactly for deduplication; unique per org, enforced by a database index. Personal data.
+      x-pii: true
+    CustomerTag:
+      type: string
+      minLength: 1
+      maxLength: 32
+      pattern: '^[a-z0-9][a-z0-9_-]{0,31}$'
+      description: Normalized lowercase tag slug/label (trimmed, lowercased, spaces collapsed to hyphens, 1-32 chars).
+      examples: [vip]
+    CustomerTags:
+      type: array
+      maxItems: 20
+      uniqueItems: true
+      items: {$ref: '#/components/schemas/CustomerTag'}
+      description: Up to 20 deduplicated normalized lowercase tags.
+    CustomerOrderSummary:
+      type: object
+      description: Concise summary of an order linked to a customer.
+      required: [id, number, status, paymentStatus, currency, total, paidTotal, refundedTotal, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id: {type: string}
+        number: {type: [integer, string]}
+        status: {type: string}
+        paymentStatus: {type: string}
+        currency: {$ref: '#/components/schemas/Currency'}
+        total: {$ref: '#/components/schemas/Money'}
+        paidTotal: {$ref: '#/components/schemas/Money'}
+        refundedTotal: {$ref: '#/components/schemas/Money'}
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        updatedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+    CustomerOrderList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/CustomerOrderSummary'}
+        nextCursor:
+          type: [string, 'null']
+    CustomerTotals:
+      type: object
+      description: The customer's orders in one currency. See Totals.
+      required: [currency, orderCount, total, paidTotal, refundedTotal, balanceDue]
+      additionalProperties: false
+      properties:
+        currency: {$ref: '#/components/schemas/Currency'}
+        orderCount: {type: integer, minimum: 0, description: 'Orders in this currency, cancelled ones included.'}
+        total:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          description: Sum of the totals of the orders that are not cancelled.
+        paidTotal:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          description: Sum of the orders' paidTotal (money received).
+        refundedTotal:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          description: Sum of the orders' refundedTotal.
+        balanceDue:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          description: Sum of total - paidTotal (never below 0) over the open and completed orders.
+    CustomerSummary:
+      type: object
+      description: A customer as it appears in lists.
+      required: [id, status, name, email, phone, tags, orderCount, lastOrderAt, createdAt, updatedAt, archivedAt, version]
+      properties:
+        id: {type: string}
+        status: {$ref: '#/components/schemas/CustomerStatus'}
+        name: {type: [string, 'null'], maxLength: 200, x-pii: true}
+        email:
+          oneOf:
+            - $ref: '#/components/schemas/Email'
+            - type: 'null'
+          x-pii: true
+        phone:
+          oneOf:
+            - $ref: '#/components/schemas/Phone'
+            - type: 'null'
+          x-pii: true
+        tags: {$ref: '#/components/schemas/CustomerTags'}
+        orderCount: {type: integer, minimum: 0, description: Number of orders that reference this customer.}
+        lastOrderAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: When the customer's newest order was created; `null` without orders.
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        updatedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        archivedAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        version:
+          type: integer
+          minimum: 1
+          description: Increases on every change. Send it back in `If-Match` to detect conflicting edits.
+      examples:
+        - id: cus_01
+          status: active
+          name: Example Customer
+          email: customer@example.test
+          phone: '+919876543210'
+          tags: [vip]
+          orderCount: 2
+          lastOrderAt: '2026-12-02T10:00:00Z'
+          createdAt: '2026-12-01T10:00:00Z'
+          updatedAt: '2026-12-01T10:00:00Z'
+          archivedAt: null
+          version: 1
+    Customer:
+      allOf:
+        - $ref: '#/components/schemas/CustomerSummary'
+        - type: object
+          required: [internalNotes, totals, lifetimeSpendByCurrency]
+          properties:
+            internalNotes:
+              type: [string, 'null']
+              maxLength: 2000
+              description: Internal staff notes about the customer (never shown to the customer, never logged). Personal data.
+              x-pii: true
+            totals:
+              type: array
+              description: One entry per currency used by the customer's orders (empty without orders).
+              items: {$ref: '#/components/schemas/CustomerTotals'}
+            lifetimeSpendByCurrency:
+              type: object
+              description: Non-cancelled order spend summed per ISO 4127 currency code (in minor units). Empty object when no orders.
+              additionalProperties: {$ref: '#/components/schemas/Money'}
+      examples:
+        - id: cus_01
+          status: active
+          name: Example Customer
+          email: customer@example.test
+          phone: '+919876543210'
+          tags: [vip]
+          internalNotes: Prefers morning delivery
+          orderCount: 2
+          lastOrderAt: '2026-12-02T10:00:00Z'
+          createdAt: '2026-12-01T10:00:00Z'
+          updatedAt: '2026-12-01T10:00:00Z'
+          archivedAt: null
+          version: 1
+          totals:
+            - {currency: INR, orderCount: 2, total: 118000, paidTotal: 59000, refundedTotal: 0, balanceDue: 59000}
+          lifetimeSpendByCurrency:
+            INR: 118000
+    CustomerCreate:
+      type: object
+      description: At least one of `email` and `phone` is required.
+      additionalProperties: false
+      anyOf:
+        - required: [email]
+        - required: [phone]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200, x-pii: true}
+        email: {$ref: '#/components/schemas/Email'}
+        phone: {$ref: '#/components/schemas/Phone'}
+        tags: {$ref: '#/components/schemas/CustomerTags'}
+        internalNotes: {type: [string, 'null'], maxLength: 2000, x-pii: true}
+    CustomerUpdate:
+      type: object
+      description: Merge patch. `null` clears a field; the result must still have an email or a phone.
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: {type: [string, 'null'], minLength: 1, maxLength: 200, x-pii: true}
+        email:
+          oneOf:
+            - $ref: '#/components/schemas/Email'
+            - type: 'null'
+          x-pii: true
+        phone:
+          oneOf:
+            - $ref: '#/components/schemas/Phone'
+            - type: 'null'
+          x-pii: true
+        tags: {$ref: '#/components/schemas/CustomerTags'}
+        internalNotes: {type: [string, 'null'], maxLength: 2000, x-pii: true}
+    CustomerSearch:
+      type: object
+      description: Body of `POST /orgs/{orgId}/customers/search`. The list filters plus the exact lookup term `q`.
+      additionalProperties: false
+      properties:
+        q:
+          type: string
+          maxLength: 254
+          description: One exact email or one exact E.164 phone number (spaces, dashes, dots and brackets in a phone are ignored). Not a name, not part of a value. Anything else is 422. Personal data.
+          x-pii: true
+        status: {$ref: '#/components/schemas/CustomerStatus'}
+        sort: {$ref: '#/components/schemas/CustomerSort'}
+        tag: {$ref: '#/components/schemas/CustomerTag'}
+        cursor:
+          type: string
+          maxLength: 512
+          description: Opaque cursor from a previous page's `nextCursor`.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+    CustomerSummaryList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/CustomerSummary'}
+        nextCursor:
+          type: [string, 'null']
+    DuplicateCustomerProblem:
+      description: |
+        Problem details for a `409`. With `code: duplicate_customer` it also carries
+        `existingCustomerId` and `field` (never the email or phone itself). Other codes:
+        `customer_archived`, `customer_has_orders`, `version_conflict`, `idempotency_in_progress`.
+      allOf:
+        - $ref: '../_common/common.yaml#/components/schemas/Problem'
+        - type: object
+          properties:
+            existingCustomerId: {type: string}
+            field: {type: string, enum: [email, phone]}
+    CustomerEvent:
+      type: object
+      description: |
+        `data` of the events `customer.created` and `customer.updated`. Ids and field names only: never
+        the customer's name, email or phone. `status` and `version` are the customer's state after the
+        change; `changed` names the fields that changed (all fields that are set, for `customer.created`).
+      required: [customerEventId, customerId, status, version, changed]
+      additionalProperties: false
+      properties:
+        customerEventId:
+          type: string
+          description: Id of the customer's audit event this delivery comes from (stable across retries).
+        customerId: {type: string}
+        status: {$ref: '#/components/schemas/CustomerStatus'}
+        version: {type: integer, minimum: 1}
+        changed:
+          type: array
+          uniqueItems: true
+          items: {type: string, enum: [name, email, phone, status, tags, internalNotes]}
+      x-event-types: [customer.created, customer.updated]
+      examples:
+        - customerEventId: cev_01
+          customerId: cus_01
+          status: active
+          version: 2
+          changed: [phone]

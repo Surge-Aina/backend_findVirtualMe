@@ -1,0 +1,781 @@
+openapi: 3.1.0
+info:
+  title: Shared admin contract - users & roles module
+  version: 0.1.0
+  summary: An organisation's members, invitations by email or phone, roles, the last-admin rule and an audit trail.
+  description: |
+    Draft contract for the **users & roles** admin module. The module folder is owned by FindVirtualMe
+    (FVM); this draft was written by UppointMe for FVM to review and approve before it is merged.
+    There is no shared service: each product serves these routes from its own backend (UppointMe from a
+    Cloudflare Worker with D1, FindVirtualMe from Express with MongoDB), and the shared admin UI talks to
+    whichever `apiBaseUrl` it is given.
+
+    It builds on two existing starting points:
+    - FVM's adapter contract `docs/shared-admin/users-roles.openapi.yaml` (backend_findVirtualMe PR #196, v0.1.0):
+      org, `me/permissions`, members (list, add, change role, remove), roles, and optional invites.
+    - UppointMe's `teams` implementation (`uppointme/web`, docs/teams.md): members, email invitations with a
+      copyable accept link, approval of join requests, and the protected org owner.
+    Revised after FindVirtualMe's review: accepting an invite creates the membership straight away (join
+    requests are not part of the shared contract), the invitee identifier is optional, `last_admin` is the
+    only protection rule, and the role mapping covers the tenant roles `account_admin`, `editor` and
+    `viewer` only.
+
+    ## Reference
+    Role-based access control with domains (tenants), as defined by **Casbin** (Apache-2.0,
+    <https://casbin.org/docs/rbac-with-domains>): a policy is `p = role, domain, permission` and a role
+    assignment is `g = user, role, domain`; a request (`user, domain, permission`) is allowed only when the
+    user's role **in that domain** grants the permission. Here the domain is `orgId`, `g` is the org's
+    memberships, and `p` is the role-to-permission table below. Only the model is borrowed; no Casbin code
+    or dependency is used. Casbin was chosen because it is license-compatible (Apache-2.0), it is the
+    pattern UppointMe's teams code already documents, and domains give exactly the per-org isolation this
+    contract needs. On the UI side the shared admin already gates buttons with Refine's access-control
+    idea (MIT, `can({ resource, action })` over the same `<resource>:<action>` strings).
+
+    ## Concepts
+
+    | Concept | Meaning |
+    |---|---|
+    | Org | A tenant ("account" on UppointMe). `orgId` in the path is authoritative. |
+    | Member | A person with a membership in the org and exactly one built-in role. `id` is the membership id. |
+    | Invite | An invitation for one role, optionally bound to one email **or** one phone, redeemed with a single-use accept link. |
+    | Audit entry | An append-only record of a membership or invite change. |
+
+    ## Roles and per-module permissions
+    Built-in tenant roles only: `account_admin`, `editor`, `viewer`; custom roles are reserved. The
+    platform role `super_admin` is not part of the shared role mapping and cannot be assigned through the
+    tenant API (`422` when sent as a role).
+
+    | Permission | account_admin | editor | viewer |
+    |---|---|---|---|
+    | `org:read`, `members:read`, `roles:read` | yes | yes | yes |
+    | `org:update`, `members:invite`, `members:update_role`, `members:remove` | yes | no | no |
+    | `invites:read`, `invites:revoke` | yes | no | no |
+    | `members:audit` (read the audit trail) | yes | no | no |
+    | `apps:read` (UppointMe) | yes | yes | yes |
+    | `apps:write` (UppointMe) | yes | yes | no |
+    | `integrations:read`, `partner-keys:read`, `webhooks:read`, `events:read` | yes | yes | yes |
+    | `integrations:write`, `partner-keys:write`, `webhooks:write` | yes | yes | no |
+    | `integrations:delete`, `partner-keys:delete`, `webhooks:delete` | yes | no | no |
+    | `orders:read` | yes | yes | yes |
+    | `orders:create`, `orders:update` | yes | yes | no |
+    | `orders:cancel`, `orders:refund`, `orders:delete` | yes | no | no |
+    | `customers:read` | yes | yes | yes |
+    | `customers:create`, `customers:update` | yes | yes | no |
+    | `customers:delete` | yes | no | no |
+    | `accounting:read`, `accounting:issue` | yes | yes | no |
+    | `accounting:export`, `accounting:close` | yes | no | no |
+
+    The module rows for orders, customers and accounting repeat what those modules' contracts already say.
+    A module's permissions are listed only while that module is on for the org. `GET /orgs/{orgId}/roles`
+    returns this table as each role's `permissions`, and `GET /orgs/{orgId}/me/permissions` returns the
+    caller's own list as `{ "permissions": [...] }`.
+
+    ## Invitations
+    - `POST /orgs/{orgId}/invites` takes a `role` and, optionally, the invitee identifier: one `email` or
+      one `phone` (E.164), never both. Without either, the invite is an unbound link (`channel: link`).
+      It answers `201` with the invite and, **once**, `acceptUrl`: a single-use link the admin copies and
+      shares. The link expires after 72 hours.
+    - **Nothing is sent.** Creating, regenerating or revoking an invite never sends an email or an SMS,
+      so it never costs money at an email or SMS provider. `delivery` is always `link`. A product that
+      later adds sending needs the product owner's approval first.
+    - The invited email or phone is personal data: stored hashed (and, where the admin needs to see it,
+      encrypted), never in logs, events, audit entries or error bodies.
+    - An invite for an email or phone that already belongs to a member is `409 already_member`. A second
+      open invite for the same email or phone is `409 already_invited`.
+    - `POST /orgs/{orgId}/invites/{inviteId}/regenerate` issues a new link for a pending invite; the old
+      link stops working at once. `DELETE` revokes it.
+    - Accepting (`POST /invites/accept`, signed-in user) creates the membership straight away with the
+      invite's role: the admin who issued the link is the approval. When the invite is bound to an email
+      or phone, the signed-in user's email, or verified phone, must match it. An unbound link can be
+      accepted by any signed-in user who has it, so the admin should share it only with the intended person.
+      Join requests are not part of this contract.
+    - `Idempotency-Key` is **required** on `POST .../invites` (see Idempotency).
+
+    ## Last admin
+    - An org always keeps at least one `account_admin`. Removing the last admin, or changing their role to
+      `editor` or `viewer`, is refused with `409 last_admin`. This includes an admin acting on themselves.
+    - The check and the change are atomic: of two concurrent requests that would each leave the org
+      without an admin, at most one succeeds and the other is `409 last_admin`.
+    - `409 last_admin` is the only protection rule: there is no separate owner protection.
+
+    ## Audit trail
+    `GET /orgs/{orgId}/members/audit` (`members:audit`, account_admin only) lists audit entries newest
+    first with cursor pagination. One entry is written for each successful `member.invited`,
+    `invite.role_changed`, `invite.link_regenerated`, `invite.revoked`, `invite.accepted`,
+    `member.added`, `member.role_changed` and
+    `member.removed`. Entries carry ids, roles and times only: actor user id, target member or invite id,
+    the role before and after. Never a name, email, phone or invite token. Entries are
+    never edited or deleted through the API.
+
+    ## Personal data (PII)
+    `name`, `email`, `phone` and their masked forms (`emailMasked`, `phoneMasked`) are personal data
+    (`x-pii: true`). `acceptUrl` carries the invite token and is a secret (`x-secret: true`). Logs,
+    audit entries, events, URLs and problem details (every `409` included) MUST never contain them.
+    Callers without `members:invite` (editors and viewers) see masked emails and phones instead of full
+    ones, as on FVM today.
+
+    ## Idempotency
+    `POST .../invites` requires an `Idempotency-Key` header; without it the request is `400`
+    (`code: idempotency_key_required`). The rules are those of customers and payments: a key is scoped to
+    the org and the operation (`createInvite`) and kept for 24 hours; a repeat with the same key and body
+    replays the original result (`Idempotent-Replayed: true`) **without** `acceptUrl`, because the token is
+    stored hashed and cannot be shown again (use regenerate for a new link); the same key with a different
+    body is `422 idempotency_key_reused`; the same key while the first request runs is
+    `409 idempotency_in_progress`.
+
+    ## Tenancy, authentication, errors
+    Everything lives under `/orgs/{orgId}` except accepting an invite. Non-members get `404`. Either
+    `bearerAuth` or `cookieAuth` is accepted; state-changing cookie requests also need `csrfHeader`.
+    Errors are RFC 9457 `application/problem+json`. Lists use cursor pagination.
+
+    ## Feature flag
+    The module ships behind the flag `users-roles`, off by default (UppointMe's Worker calls the same
+    module `teams`). While off, every operation returns `503` problem+json with `code: module_disabled`.
+  license:
+    name: MIT
+    identifier: MIT
+  contact:
+    name: UppointMe
+    url: https://github.com/uppointme/shared-admin
+servers:
+  - url: '{apiBaseUrl}'
+    description: |
+      A product backend that implements this contract. FindVirtualMe: `<FVM_API_BASE>/api/admin`;
+      UppointMe: `<origin>/api`.
+    variables:
+      apiBaseUrl:
+        default: https://uppointme.com/api
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+tags:
+  - name: Organization
+    description: "The organization and the caller's permissions."
+  - name: Members
+    description: 'List members, change a role, remove a member.'
+  - name: Invites
+    description: 'Invitations by email or phone (optional), with a copyable accept link.'
+  - name: Roles
+    description: 'Built-in roles and their per-module permissions.'
+  - name: Audit
+    description: 'Append-only membership audit trail.'
+paths:
+  /orgs/{orgId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: getOrg
+      tags: [Organization]
+      summary: Get the organization
+      x-permission: org:read
+      responses:
+        '200':
+          description: The organization and the caller's role in it.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Organization'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    patch:
+      operationId: updateOrg
+      tags: [Organization]
+      summary: Rename the organization
+      x-permission: org:update
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrganizationUpdate'}
+      responses:
+        '200':
+          description: The updated organization.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Organization'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/me/permissions:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: getMyPermissions
+      tags: [Organization]
+      summary: List the caller's permissions in this organization
+      x-permission: org:read
+      responses:
+        '200':
+          description: The caller's permissions.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PermissionList'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/members:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listMembers
+      tags: [Members]
+      summary: List members
+      description: Members, oldest first, with a stable cursor on `(createdAt, id)`. Full `email`/`phone` only for callers with `members:invite`; others get the masked forms.
+      x-permission: members:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of members.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MemberList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/members/{memberId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/MemberId'
+    get:
+      operationId: getMember
+      tags: [Members]
+      summary: Get one member
+      x-permission: members:read
+      responses:
+        '200':
+          description: The member.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Member'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    patch:
+      operationId: updateMemberRole
+      tags: [Members]
+      summary: Change a member's role
+      description: |
+        Sets the member's role. Demoting the last `account_admin` is `409 last_admin`. Setting the role the member already
+        has returns `200` and writes no audit entry. Writes `member.role_changed`.
+      x-permission: members:update_role
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MemberRoleUpdate'}
+      responses:
+        '200':
+          description: The updated member.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Member'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/MembersConflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    delete:
+      operationId: removeMember
+      tags: [Members]
+      summary: Remove a member
+      description: |
+        Removes the membership (the person's user account stays). Removing the last `account_admin` is
+        `409 last_admin`.
+        Writes `member.removed`.
+      x-permission: members:remove
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      responses:
+        '204': {description: Removed.}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/MembersConflict'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/invites:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listInvites
+      tags: [Invites]
+      summary: List invitations
+      x-permission: invites:read
+      parameters:
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/InviteStatus'}
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of invitations, newest first. Never includes a token or `acceptUrl`.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InviteList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    post:
+      operationId: createInvite
+      tags: [Invites]
+      summary: Create an invitation, optionally for one email or phone
+      description: |
+        Creates an invitation, optionally bound to one `email` or one `phone`, and returns the copyable
+        `acceptUrl` once. Nothing is sent by email or SMS. `Idempotency-Key` is required.
+        `409 already_member` when the email or phone belongs to a member; `409 already_invited` when an
+        open invite exists for it. Writes `member.invited`.
+      x-permission: members:invite
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InviteCreate'}
+      responses:
+        '201':
+          description: The invitation, with `acceptUrl` shown once.
+          headers:
+            Idempotent-Replayed:
+              schema: {type: string, enum: ['true']}
+              description: Present on a replay. A replay never includes `acceptUrl`.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InviteCreated'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/MembersConflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/invites/{inviteId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/InviteId'
+    patch:
+      operationId: updateInviteRole
+      tags: [Invites]
+      summary: Change the role of a pending invitation
+      x-permission: members:invite
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MemberRoleUpdate'}
+      responses:
+        '200':
+          description: The updated invitation.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Invite'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/MembersConflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    delete:
+      operationId: revokeInvite
+      tags: [Invites]
+      summary: Revoke a pending invitation
+      description: Revoking an invitation that is already revoked returns `204` again. Writes `invite.revoked` once.
+      x-permission: invites:revoke
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      responses:
+        '204': {description: Revoked.}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/MembersConflict'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/invites/{inviteId}/regenerate:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/InviteId'
+    post:
+      operationId: regenerateInviteLink
+      tags: [Invites]
+      summary: Issue a new accept link for a pending invitation
+      description: Returns a new `acceptUrl` once; the old link stops working. Nothing is sent. Writes `invite.link_regenerated`.
+      x-permission: members:invite
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: The invitation with the new `acceptUrl`.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InviteCreated'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/MembersConflict'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /invites/accept:
+    post:
+      operationId: acceptInvite
+      tags: [Invites]
+      summary: Accept an invitation with its token (signed-in user)
+      description: |
+        Redeems a single-use invite token and creates the membership straight away with the invite's
+        role: the admin who issued the link is the approval. When the invite is bound to an email or
+        phone, the signed-in user's email, or verified phone, must match it; an unbound invite (no email
+        or phone) can be accepted by any signed-in user who has the link.
+        Unknown, used, revoked, expired or mismatched tokens get the same `404 invalid_invite`.
+        A user who is already a member is `409 already_member`.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              additionalProperties: false
+              properties:
+                token: {type: string, minLength: 16, maxLength: 256, x-secret: true}
+      responses:
+        '200':
+          description: Accepted.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InviteAccepted'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/MembersConflict'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/roles:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listRoles
+      tags: [Roles]
+      summary: List the built-in roles and their permissions
+      x-permission: roles:read
+      responses:
+        '200':
+          description: The role catalog.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RoleList'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/members/audit:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listMemberAudit
+      tags: [Audit]
+      summary: List the membership audit trail
+      description: Newest first, cursor pagination. Ids, roles and times only; never personal data or tokens.
+      x-permission: members:audit
+      parameters:
+        - name: action
+          in: query
+          schema: {$ref: '#/components/schemas/AuditAction'}
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of audit entries.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuditEntryList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/bearerAuth'
+    cookieAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/cookieAuth'
+    csrfHeader:
+      $ref: '../_common/common.yaml#/components/securitySchemes/csrfHeader'
+  parameters:
+    MemberId:
+      name: memberId
+      in: path
+      required: true
+      description: Membership id (not the user id).
+      schema: {type: string}
+    InviteId:
+      name: inviteId
+      in: path
+      required: true
+      schema: {type: string}
+    IdempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Client generated key, 1 to 255 characters. **Required**: missing is `400 idempotency_key_required`.
+        Kept 24 hours, scoped to the org and the operation. Same key and body replays the original result
+        without `acceptUrl`; same key with another body is `422 idempotency_key_reused`; same key while the
+        first request runs is `409 idempotency_in_progress`.
+      schema: {type: string, minLength: 1, maxLength: 255}
+  responses:
+    MembersConflict:
+      description: |
+        Conflict. `code` is one of `last_admin`, `already_member`, `already_invited`,
+        `invite_not_pending`, `too_many_invites`, `idempotency_in_progress`. The body never contains a name, email, phone or token.
+      content:
+        application/problem+json:
+          schema: {$ref: '../_common/common.yaml#/components/schemas/Problem'}
+  schemas:
+    AssignableRole:
+      type: string
+      enum: [account_admin, editor, viewer]
+    RoleName:
+      type: string
+      description: Tenant roles. The platform role `super_admin` is not part of this contract.
+      enum: [account_admin, editor, viewer]
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+      description: Compared case-insensitively after trimming. Personal data.
+      x-pii: true
+    Phone:
+      type: string
+      pattern: '^\+[1-9]\d{1,14}$'
+      description: E.164, for example `+919876543210`. Personal data.
+      x-pii: true
+    Organization:
+      type: object
+      required: [id, name, callerRole]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        callerRole: {$ref: '#/components/schemas/RoleName'}
+    OrganizationUpdate:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+    PermissionList:
+      type: object
+      required: [permissions]
+      additionalProperties: false
+      properties:
+        permissions:
+          type: array
+          items: {type: string}
+    Member:
+      type: object
+      required: [id, role, isOwner, createdAt]
+      properties:
+        id: {type: string, description: Membership id.}
+        userId: {type: [string, 'null']}
+        name: {type: [string, 'null'], maxLength: 200, x-pii: true}
+        email:
+          oneOf: [{$ref: '#/components/schemas/Email'}, {type: 'null'}]
+          description: Only for callers with `members:invite`.
+          x-pii: true
+        emailMasked: {type: [string, 'null'], description: 'For example "j•••@example.com".', x-pii: true}
+        phone:
+          oneOf: [{$ref: '#/components/schemas/Phone'}, {type: 'null'}]
+          description: Only for callers with `members:invite`, and only when the member has a verified phone.
+          x-pii: true
+        phoneMasked: {type: [string, 'null'], x-pii: true}
+        role: {$ref: '#/components/schemas/AssignableRole'}
+        isOwner: {type: boolean, description: 'True for the org owner, where the product records one. Informational only: the last-admin rule is the only protection.'}
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        updatedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+      examples:
+        - id: mem_01
+          userId: usr_01
+          name: Example Owner
+          email: owner@example.test
+          role: account_admin
+          isOwner: true
+          createdAt: '2026-12-01T10:00:00Z'
+    MemberList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Member'}}
+        nextCursor: {type: [string, 'null']}
+    MemberRoleUpdate:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role: {$ref: '#/components/schemas/AssignableRole'}
+    InviteStatus:
+      type: string
+      enum: [pending, accepted, revoked, expired]
+    Invite:
+      type: object
+      required: [id, channel, role, status, delivery, expiresAt, createdAt]
+      properties:
+        id: {type: string}
+        channel: {type: string, enum: [email, phone, link], description: 'Which contact the invite is bound to; `link` when it is not bound to an email or phone.'}
+        email:
+          oneOf: [{$ref: '#/components/schemas/Email'}, {type: 'null'}]
+          x-pii: true
+        emailMasked: {type: [string, 'null'], x-pii: true}
+        phone:
+          oneOf: [{$ref: '#/components/schemas/Phone'}, {type: 'null'}]
+          x-pii: true
+        phoneMasked: {type: [string, 'null'], x-pii: true}
+        role: {$ref: '#/components/schemas/AssignableRole'}
+        status: {$ref: '#/components/schemas/InviteStatus'}
+        delivery:
+          type: string
+          enum: [link]
+          description: Always `link`. Invitations are never sent by email or SMS.
+        expiresAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+      examples:
+        - id: inv_01
+          channel: email
+          email: staff@example.test
+          role: editor
+          status: pending
+          delivery: link
+          expiresAt: '2026-12-04T10:00:00Z'
+          createdAt: '2026-12-01T10:00:00Z'
+    InviteCreated:
+      description: An invitation right after it is created or its link is regenerated, with the copyable link.
+      allOf:
+        - $ref: '#/components/schemas/Invite'
+        - type: object
+          properties:
+            acceptUrl:
+              type: string
+              format: uri
+              description: Single-use accept link, shown once. Carries the invite token; never logged.
+              x-secret: true
+    InviteList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Invite'}}
+        nextCursor: {type: [string, 'null']}
+    InviteCreate:
+      type: object
+      description: The invitee identifier is optional. Give at most one of `email` and `phone`; with neither, the invite is an unbound link.
+      required: [role]
+      additionalProperties: false
+      not:
+        required: [email, phone]
+      properties:
+        email: {$ref: '#/components/schemas/Email'}
+        phone: {$ref: '#/components/schemas/Phone'}
+        role: {$ref: '#/components/schemas/AssignableRole'}
+    InviteAccepted:
+      type: object
+      required: [orgId, orgName, role, status]
+      properties:
+        orgId: {type: string}
+        orgName: {type: string}
+        role: {$ref: '#/components/schemas/AssignableRole'}
+        status: {type: string, enum: [active], description: 'Always `active`: accepting creates the membership.'}
+    Role:
+      type: object
+      required: [id, label, builtin, assignable, permissions]
+      properties:
+        id: {$ref: '#/components/schemas/RoleName'}
+        label: {type: string}
+        description: {type: string}
+        builtin: {type: boolean}
+        assignable: {type: boolean}
+        permissions: {type: array, items: {type: string}}
+    RoleList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Role'}}
+    AuditAction:
+      type: string
+      enum:
+        - member.invited
+        - invite.role_changed
+        - invite.link_regenerated
+        - invite.revoked
+        - invite.accepted
+        - member.added
+        - member.role_changed
+        - member.removed
+    AuditEntry:
+      type: object
+      description: Ids, roles and times only.
+      required: [id, action, occurredAt]
+      properties:
+        id: {type: string}
+        action: {$ref: '#/components/schemas/AuditAction'}
+        actorUserId: {type: [string, 'null']}
+        targetUserId: {type: [string, 'null']}
+        memberId: {type: [string, 'null']}
+        inviteId: {type: [string, 'null']}
+        fromRole:
+          oneOf: [{$ref: '#/components/schemas/AssignableRole'}, {type: 'null'}]
+        toRole:
+          oneOf: [{$ref: '#/components/schemas/AssignableRole'}, {type: 'null'}]
+        occurredAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+      examples:
+        - id: aud_01
+          action: member.role_changed
+          actorUserId: usr_01
+          targetUserId: usr_02
+          memberId: mem_02
+          fromRole: viewer
+          toRole: editor
+          occurredAt: '2026-12-02T10:00:00Z'
+    AuditEntryList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AuditEntry'}}
+        nextCursor: {type: [string, 'null']}
