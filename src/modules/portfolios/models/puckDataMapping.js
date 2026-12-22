@@ -40,6 +40,8 @@ const DATA_MAPPING = Object.freeze({
     "Section data stores presentation fields plus userVoucherId (Puck props.voucherId). Voucher codes and redemption counts are never persisted or returned in component props.",
   bookingRequest:
     "Visitors submit POST /api/booking-requests (when FEATURE_COMPONENT_BOOKING_ENABLED). Stored as leads with leadType booking plus service and requested window.",
+  faq:
+    "Accordion-style FAQ block (sectionTitle, sectionIntro, items with question/answer). Registered when FEATURE_COMPONENT_FAQ_ENABLED is true.",
 });
 
 function sectionIdStr(section) {
