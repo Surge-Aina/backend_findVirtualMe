@@ -4,6 +4,8 @@ const { isPlatformCustomerOrigin } = require("../utils/platformSubdomain");
 
 const seededOrigins = [
   process.env.FRONTEND_URL,
+  process.env.FRONTEND_ORIGIN,
+  process.env.CORS_ORIGIN,
   process.env.ADMIN_FRONTEND_URL,
   process.env.PUBLIC_APP_URL,
   process.env.CORS_ADDITIONAL_ORIGINS,

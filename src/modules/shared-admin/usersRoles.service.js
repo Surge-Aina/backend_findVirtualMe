@@ -3,6 +3,7 @@ const Account = require("../account-teams/models/Account");
 const AccountMembership = require("../account-teams/models/AccountMembership");
 const User = require("../../shared/models/User");
 const accountsService = require("../account-teams/accounts.service");
+const { memberDisplayName } = accountsService;
 const { acceptInviteWithToken } = require("../account-teams/accountInvite.service");
 const SharedAdminOrgInvite = require("./models/SharedAdminOrgInvite");
 const {
@@ -169,14 +170,9 @@ async function loadMemberDisplayNames(rows) {
 
   return rows.map((row) => {
     const linkedUser = row.user ? userById.get(String(row.user)) : null;
-    const parts = linkedUser
-      ? [linkedUser.firstName, linkedUser.lastName].filter(Boolean).join(" ").trim()
-      : "";
     const name =
-      parts ||
-      linkedUser?.displayName ||
-      linkedUser?.name ||
-      linkedUser?.username ||
+      memberDisplayName(linkedUser) ||
+      linkedUser?.email ||
       (row.email ? row.email : null) ||
       (row.phone ? maskPhone(row.phone) : null) ||
       "Member";
