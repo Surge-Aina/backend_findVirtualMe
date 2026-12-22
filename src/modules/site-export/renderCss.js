@@ -56,6 +56,51 @@ blockquote {
   padding-left: 1rem;
   border-left: 3px solid #dbeafe;
 }
+.fvm-subtitle,
+.fvm-meta {
+  color: #4b5563;
+}
+.fvm-subtitle {
+  margin: 0.25rem 0;
+  font-weight: 600;
+}
+.fvm-meta {
+  margin: 0.25rem 0;
+  font-size: 0.9rem;
+}
+.fvm-timeline-item,
+.fvm-project,
+.fvm-team-member {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e5e7eb;
+}
+.fvm-timeline-item:first-of-type,
+.fvm-project:first-of-type,
+.fvm-team-member:first-of-type {
+  margin-top: 0.75rem;
+  padding-top: 0;
+  border-top: 0;
+}
+.fvm-stats dt {
+  font-weight: 600;
+  margin-top: 0.5rem;
+}
+.fvm-stats dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.25rem;
+}
+.fvm-stat-desc {
+  font-size: 0.9rem;
+  color: #4b5563;
+}
+.fvm-team {
+  display: grid;
+  gap: 1rem;
+}
+.fvm-links a {
+  margin-right: 0.75rem;
+}
 `;
 }
 
