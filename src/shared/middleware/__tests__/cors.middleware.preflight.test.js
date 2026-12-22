@@ -8,6 +8,10 @@ describe("cors.middleware preflight", () => {
   app.get("/api/portfolios/mine", (_req, res) => {
     res.json({ ok: true });
   });
+  app.get("/api/portfolios/:id/export", (_req, res) => {
+    res.setHeader("Content-Disposition", 'attachment; filename="site-export-demo.zip"');
+    res.type("application/zip").send(Buffer.from("PK", "utf8"));
+  });
 
   it("allows authorization, content-type, and x-account-id from www.findvirtual.me", async () => {
     const res = await request(app)
@@ -25,5 +29,18 @@ describe("cors.middleware preflight", () => {
     expect(allowed).toContain("authorization");
     expect(allowed).toContain("content-type");
     expect(allowed).toContain("x-account-id");
+  });
+
+  it("includes Content-Disposition in Access-Control-Expose-Headers for allowed origins", async () => {
+    const res = await request(app)
+      .get("/api/portfolios/p1/export")
+      .set("Origin", "https://www.findvirtual.me");
+
+    expect(res.status).toBe(200);
+    expect(res.headers["access-control-allow-origin"]).toBe("https://www.findvirtual.me");
+    expect(String(res.headers["access-control-expose-headers"] || "").toLowerCase()).toContain(
+      "content-disposition"
+    );
+    expect(res.headers["content-disposition"]).toContain("site-export-demo.zip");
   });
 });

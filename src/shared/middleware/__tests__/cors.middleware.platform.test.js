@@ -31,4 +31,9 @@ describe("cors.middleware platform subdomains", () => {
   it("keeps credentials enabled", () => {
     expect(cors.lastOptions?.credentials ?? corsOptions.credentials).toBe(true);
   });
+
+  it("exposes Content-Disposition for cross-origin download filename reads", () => {
+    const exposed = cors.lastOptions?.exposedHeaders ?? corsOptions.exposedHeaders;
+    expect(exposed).toEqual(expect.arrayContaining(["Content-Disposition"]));
+  });
 });

@@ -101,6 +101,28 @@ blockquote {
 .fvm-links a {
   margin-right: 0.75rem;
 }
+.fvm-project-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.5rem 0;
+  border-radius: 0.5rem;
+}
+.fvm-tech-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.75rem 0 0;
+}
+.fvm-pill {
+  display: inline-block;
+  padding: 0.2rem 0.55rem;
+  border-radius: 9999px;
+  background: #e5e7eb;
+  color: #1f2937;
+  font-size: 0.85rem;
+  line-height: 1.3;
+}
 `;
 }
 
