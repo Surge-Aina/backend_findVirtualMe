@@ -292,7 +292,7 @@ describe("DELETE /tagged/:vendorId/:imageId/tags/:tagIndex (deleteTag)", () => {
 
 describe("GET /tagged/:vendorId/:imageId", () => {
   it("should return 404 if image not found", async () => {
-    const res = await request(app).get(`/tagged/${vendorId}/nonexistent`);
+    const res = await request(app).get(`/tagged/${vendorId}/507f1f77bcf86cd799439099`);
     expect(res.status).toBe(404);
     expect(res.body.error).toMatch(/image not found/i);
   });
@@ -300,7 +300,7 @@ describe("GET /tagged/:vendorId/:imageId", () => {
 
 describe("DELETE /tagged/:vendorId/:imageId (deleteTaggedImage)", () => {
   it("should return 404 if image not found", async () => {
-    const res = await request(app).delete(`/tagged/${vendorId}/missing`);
+    const res = await request(app).delete(`/tagged/${vendorId}/507f1f77bcf86cd799439098`);
     expect(res.status).toBe(404);
     expect(res.body.error).toMatch(/image not found/i);
   });

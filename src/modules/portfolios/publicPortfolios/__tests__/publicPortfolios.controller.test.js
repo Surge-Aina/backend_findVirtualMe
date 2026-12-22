@@ -66,7 +66,7 @@ describe("publicPortfolios.controller", () => {
 
   describe("getPortfolio", () => {
     it("returns 404 when portfolio not found", async () => {
-      mockReq = { params: { type: "t", id: "id1" }, user: { _id: "u1" } };
+      mockReq = { params: { type: "t", id: "507f1f77bcf86cd799439011" }, user: { _id: "u1" } };
       service.getMyPortfolio.mockResolvedValue(null);
 
       await getPortfolio(mockReq, mockRes);
@@ -76,27 +76,27 @@ describe("publicPortfolios.controller", () => {
     });
 
     it("returns result when found", async () => {
-      mockReq = { params: { type: "t", id: "id1" }, user: { id: "u2" } };
+      mockReq = { params: { type: "t", id: "507f1f77bcf86cd799439011" }, user: { id: "u2" } };
       const result = { data: 1 };
       service.getMyPortfolio.mockResolvedValue(result);
 
       await getPortfolio(mockReq, mockRes);
 
-      expect(service.getMyPortfolio).toHaveBeenCalledWith("t", "id1", "u2");
+      expect(service.getMyPortfolio).toHaveBeenCalledWith("t", "507f1f77bcf86cd799439011", "u2");
       expect(mockRes.json).toHaveBeenCalledWith(result);
     });
 
     it("uses req.user._id when id not set", async () => {
-      mockReq = { params: { type: "t", id: "id1" }, user: { _id: "oid" } };
+      mockReq = { params: { type: "t", id: "507f1f77bcf86cd799439011" }, user: { _id: "oid" } };
       service.getMyPortfolio.mockResolvedValue({});
 
       await getPortfolio(mockReq, mockRes);
 
-      expect(service.getMyPortfolio).toHaveBeenCalledWith("t", "id1", "oid");
+      expect(service.getMyPortfolio).toHaveBeenCalledWith("t", "507f1f77bcf86cd799439011", "oid");
     });
 
     it("returns 500 on error", async () => {
-      mockReq = { params: { type: "t", id: "id1" } };
+      mockReq = { params: { type: "t", id: "507f1f77bcf86cd799439011" } };
       service.getMyPortfolio.mockRejectedValue(new Error("db"));
 
       await getPortfolio(mockReq, mockRes);

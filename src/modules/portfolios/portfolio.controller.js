@@ -8,6 +8,7 @@ const { isAgentGeneratePlanGateEnabled } = require("../../shared/config/agentGen
 const accountsService = require("../account-teams/accounts.service");
 const { isSuperAdminUser } = require("../account-teams/superAdmin.service");
 const { logCrossAccountSuperAdminEdit } = require("../account-teams/accountAccess.service");
+const { isValidObjectIdParam } = require("../../shared/validation/objectIdParam");
 
 function sendPortfolioError(res, err, fallbackMessage) {
   if (err.code === 11000) {
@@ -255,6 +256,9 @@ exports.proposeAgentEdit = async (req, res) => {
 
 exports.getById = async (req, res) => {
   try {
+    if (!isValidObjectIdParam(req.params.id)) {
+      return res.status(404).json({ error: "Portfolio not found" });
+    }
     const viewerId = req.user?._id || req.user?.id;
     const domainHost = req.get("X-Portfolio-Domain-Host");
     const isAdmin = portfolioService.isPortfolioAdmin(req.user);

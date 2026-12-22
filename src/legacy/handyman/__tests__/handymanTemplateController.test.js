@@ -8,6 +8,7 @@
     const UserModel = require("../../../shared/models/User");
     const controller = require('../controllers/handymanTemplateController');
     const HandymanTemplate = require('../models/HandymanTemplate');
+    const TEMPLATE_ID = '507f1f77bcf86cd799439011';
 
     // ---- Mongoose static method mocks (no real DB) ----
     beforeEach(() => {
@@ -250,11 +251,11 @@
     });
 
     it('getPortfolioById / listPortfolios work', async () => {
-        let req = { params: { id: 'abc' } };
+        let req = { params: { id: TEMPLATE_ID } };
         let res = makeRes();
         await controller.getPortfolioById(req, res);
         expect(res.statusCode).toBe(200);
-        expect(res.body._id.toString()).toBe('abc');
+        expect(res.body._id.toString()).toBe(TEMPLATE_ID);
 
         req = { query: { userId: 'u2' } };
         res = makeRes();
@@ -303,14 +304,14 @@
         expect(res.statusCode).toBe(401);
     });
 
-    it('getPortfolioById -> invalid ObjectId string yields 500 (CastError path)', async () => {
+    it('getPortfolioById -> invalid ObjectId string yields 404', async () => {
         jest
         .spyOn(HandymanTemplate, 'findById')
         .mockRejectedValueOnce(new Error('CastError'));
         const req = { params: { id: 'not-a-valid-objectid' } };
         const res = makeRes();
         await controller.getPortfolioById(req, res);
-        expect(res.statusCode).toBe(500);
+        expect(res.statusCode).toBe(404);
     });
 
     it('listPortfolios -> no filters still returns an array', async () => {

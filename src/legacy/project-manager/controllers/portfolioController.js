@@ -5,6 +5,7 @@ const { uploadToS3, deleteFromS3 } = require("../../../shared/services/s3Service
 const User = require("../../../shared/models/User");
 const { onboardingSessionId } = require("../onboardingSession");
 const { parseResumeLocally, sanitizePortfolio } = require("../parseResumeLocally");
+const { isValidObjectIdParam } = require("../../../shared/validation/objectIdParam");
 
 const ONBOARDING_EMAIL_DOMAIN = "onboarding.invalid";
 const MAX_JOB_TEXT = 20000;
@@ -163,6 +164,9 @@ exports.getAllPortfolios = async(req, res) => {
 exports.getPortfolioById = async(req, res) => {
     const id = req.params.id;
     console.log("id", id, typeof id);
+    if (!isValidObjectIdParam(id)) {
+        return res.status(404).json({ message: "portfolio not found" });
+    }
     try {
         const portfolio = await Portfolio.findById(id);
         if (!portfolio) {

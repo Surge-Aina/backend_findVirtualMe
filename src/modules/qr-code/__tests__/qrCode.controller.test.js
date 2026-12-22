@@ -13,6 +13,8 @@ jest.mock("../qrCode.service", () => ({
 const service = require("../qrCode.service");
 const controller = require("../qrCode.controller");
 
+const VALID_ID = "507f1f77bcf86cd799439011";
+
 describe("qrCode.controller", () => {
   let mockReq;
   let mockRes;
@@ -27,7 +29,7 @@ describe("qrCode.controller", () => {
 
   describe("getOnePublicQrCode", () => {
     it("returns 404 when not found", async () => {
-      mockReq = { params: { id: "x" } };
+      mockReq = { params: { id: VALID_ID } };
       service.getOnePublicQrCode.mockResolvedValue(null);
 
       await controller.getOnePublicQrCode(mockReq, mockRes);
@@ -36,8 +38,8 @@ describe("qrCode.controller", () => {
     });
 
     it("returns qr on success", async () => {
-      mockReq = { params: { id: "x" } };
-      const doc = { _id: "x" };
+      mockReq = { params: { id: VALID_ID } };
+      const doc = { _id: VALID_ID };
       service.getOnePublicQrCode.mockResolvedValue(doc);
 
       await controller.getOnePublicQrCode(mockReq, mockRes);
@@ -46,7 +48,7 @@ describe("qrCode.controller", () => {
     });
 
     it("returns 500 on error", async () => {
-      mockReq = { params: { id: "x" } };
+      mockReq = { params: { id: VALID_ID } };
       service.getOnePublicQrCode.mockRejectedValue(new Error("fail"));
 
       await controller.getOnePublicQrCode(mockReq, mockRes);
@@ -87,7 +89,7 @@ describe("qrCode.controller", () => {
 
   describe("getPublicQrCodesByPortfolio", () => {
     it("returns 500 on error", async () => {
-      mockReq = { query: { portfolioId: "p", type: "t" } };
+      mockReq = { query: { portfolioId: VALID_ID, type: "t" } };
       service.getPublicQrCodesByPortfolio.mockRejectedValue(new Error("db"));
 
       await controller.getPublicQrCodesByPortfolio(mockReq, mockRes);
@@ -104,7 +106,7 @@ describe("qrCode.controller", () => {
     });
 
     it("returns 404 when service returns falsy", async () => {
-      mockReq = { query: { portfolioId: "p", type: "t" } };
+      mockReq = { query: { portfolioId: VALID_ID, type: "t" } };
       service.getPublicQrCodesByPortfolio.mockResolvedValue(null);
 
       await controller.getPublicQrCodesByPortfolio(mockReq, mockRes);
@@ -113,7 +115,7 @@ describe("qrCode.controller", () => {
     });
 
     it("returns qr when found", async () => {
-      mockReq = { query: { portfolioId: "p", type: "t" } };
+      mockReq = { query: { portfolioId: VALID_ID, type: "t" } };
       const doc = [{ _id: "q" }];
       service.getPublicQrCodesByPortfolio.mockResolvedValue(doc);
 

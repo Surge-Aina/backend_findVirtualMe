@@ -13,8 +13,9 @@ const {
 const storage = multer.memoryStorage();
 const upload = multer({ storage });
 const { vendorWrite } = require("../../legacyWriteGuard");
+const validateObjectIdParams = require("../../../shared/middleware/validateObjectIdParams");
 
-router.get("/:vendorId", getAllAbouts);
+router.get("/:vendorId", validateObjectIdParams("vendorId"), getAllAbouts);
 
 router.post(
   "/:vendorId",

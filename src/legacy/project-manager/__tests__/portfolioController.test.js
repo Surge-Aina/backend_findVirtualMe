@@ -197,12 +197,12 @@ describe('Portfolio Controller Tests', () => {
       expect(res.json).toHaveBeenCalledWith({ message: 'portfolio not found' });
     });
 
-    it('should return 500 on invalid ID', async () => {
+    it('should return 404 on invalid ID', async () => {
       req.params.id = 'invalid-id';
 
       await getPortfolioById(req, res);
 
-      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.status).toHaveBeenCalledWith(404);
     });
   });
 

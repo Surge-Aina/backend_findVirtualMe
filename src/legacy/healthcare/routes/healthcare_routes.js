@@ -101,9 +101,14 @@ router.get("/demo", async (req, res) => {
 });
 
 // ✅ Unified route for Dashboard (same pattern as other portfolios - uses _id)
+const { isValidObjectIdParam } = require("../../../shared/validation/objectIdParam");
+
 router.get("/publicPortfolios/Healthcare/:id", async (req, res) => {
   try {
     const { id } = req.params;
+    if (!isValidObjectIdParam(id)) {
+      return res.status(404).json({ error: "Portfolio not found" });
+    }
     const portfolio = await UserData.findById(id);
     
     if (!portfolio) {

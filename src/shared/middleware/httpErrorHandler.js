@@ -1,5 +1,10 @@
 function httpErrorHandler(err, req, res, next) {
   if (!err) return next();
+  if (err.name === "CastError") {
+    return res.status(400).json({
+      error: { code: "bad_request", message: "Invalid request" },
+    });
+  }
   const message = String(err.message || "");
   if (
     message === "Not allowed by CORS" ||

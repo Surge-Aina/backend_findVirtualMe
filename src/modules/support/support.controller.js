@@ -1,9 +1,18 @@
 const SupportForm = require("../../shared/models/supportForm/SupportForm");
 const { sendSupportFormEmails } = require("../../shared/services/emailService");
+const { buildSupportTicketPayload } = require("./supportPayload");
 
 exports.createSupportForm = async (req, res) => {
   try {
-    const sf = new SupportForm(req.body);
+    const built = buildSupportTicketPayload(req.body, {
+      userId: null,
+      userStatus: "Guest User",
+    });
+    if (built.error) {
+      return res.status(built.status || 400).json({ error: built.error });
+    }
+
+    const sf = new SupportForm(built.payload);
     await sf.save();
 
     res.status(201).json(sf);
@@ -17,14 +26,6 @@ exports.submitSupportFormWithEmail = async (req, res) => {
   try {
     console.log("Support form submitted");
 
-    const { name, email, phone, requestType, portfolioId, message } = req.body;
-
-    if (!name || !email || !requestType || !message) {
-      return res.status(400).json({
-        error: "Name, email, request type, and message are required",
-      });
-    }
-
     let userStatus = "Guest User";
     let userId = null;
 
@@ -33,11 +34,20 @@ exports.submitSupportFormWithEmail = async (req, res) => {
       userId = req.user.id;
     }
 
-    const sf = new SupportForm({
-      ...req.body,
-      userStatus,
-      userId,
-    });
+    const built = buildSupportTicketPayload(req.body, { userId, userStatus });
+    if (built.error) {
+      return res.status(built.status || 400).json({
+        error: built.error,
+      });
+    }
+
+    if (!built.payload.requestType) {
+      return res.status(400).json({
+        error: "Name, email, request type, and message are required",
+      });
+    }
+
+    const sf = new SupportForm(built.payload);
 
     await sf.save();
 

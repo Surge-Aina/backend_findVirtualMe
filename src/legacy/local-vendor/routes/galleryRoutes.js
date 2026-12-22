@@ -11,8 +11,9 @@ const {
   insertMultipleGalleryImage,
 } = require("../controllers/galleryController");
 const { vendorWrite } = require("../../legacyWriteGuard");
+const validateObjectIdParams = require("../../../shared/middleware/validateObjectIdParams");
 
-router.get("/:vendorId", getAllGalleryImages);
+router.get("/:vendorId", validateObjectIdParams("vendorId"), getAllGalleryImages);
 router.post("/:vendorId", ...vendorWrite, upload.single("image"), createGalleryImage);
 router.put("/:vendorId/:id", ...vendorWrite, upload.single("image"), updateGalleryImage);
 router.post(
