@@ -331,6 +331,7 @@ function normalizeSections(sections, options = {}) {
   return sections
     .map((section, index) => ({
       sourceIndex: index,
+      original: section,
       section: prepareSection(section, index, options),
     }))
     .sort((a, b) => {
@@ -338,10 +339,17 @@ function normalizeSections(sections, options = {}) {
         a.section.order - b.section.order || a.sourceIndex - b.sourceIndex
       );
     })
-    .map(({ section }, index) => ({
-      ...section,
-      order: index,
-    }));
+    .map(({ section, original }, index) => {
+      const normalized = {
+        ...section,
+        order: index,
+      };
+      const existingId = original?._id;
+      if (existingId != null) {
+        normalized._id = existingId;
+      }
+      return normalized;
+    });
 }
 
 // ─── Create ──────────────────────────────────────────────────────────────────

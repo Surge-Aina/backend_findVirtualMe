@@ -1,6 +1,7 @@
 const { BLOCK_TYPES } = require("./blockTypes");
 const { isFeatureComponentBookingEnabled } = require("../../../shared/config/featureComponentBooking");
 const { isFeatureComponentFaqEnabled } = require("../../../shared/config/featureComponentFaq");
+const { isFeatureComponentBlogEnabled } = require("../../../shared/config/featureComponentBlog");
 
 /**
  * Feature component registry shaped for Puck (https://github.com/puckeditor/puck, MIT).
@@ -35,6 +36,7 @@ const LEGACY_TYPE_ALIASES = Object.freeze({
   voucherOffer: "VoucherOffer",
   bookingRequest: "BookingRequest",
   faq: "Faq",
+  blog: "Blog",
 });
 
 const ROOT_CONFIG = Object.freeze({
@@ -317,6 +319,53 @@ const PUCK_COMPONENTS = Object.freeze({
       voucherRef: "UserVoucher._id for portfolio owner; codes are never stored in section.data",
     },
   },
+  Blog: {
+    label: "Blog / articles",
+    fields: {
+      sectionTitle: { type: "text", label: "Section title", maxLength: 120 },
+      sectionSubtitle: { type: "textarea", label: "Section subtitle", maxLength: 500 },
+      readMoreText: { type: "text", label: "Read more button text", maxLength: 80 },
+      viewAllText: { type: "text", label: "View all text", maxLength: 80 },
+      posts: {
+        type: "array",
+        label: "Posts",
+        min: 0,
+        max: 24,
+        arrayFields: {
+          id: { type: "text", label: "Post id (optional)", maxLength: 64 },
+          slug: { type: "text", label: "Slug (optional)", maxLength: 120 },
+          title: { type: "text", label: "Title", maxLength: 200 },
+          category: { type: "text", label: "Category", maxLength: 80 },
+          excerpt: { type: "textarea", label: "Excerpt", maxLength: 2000 },
+          content: { type: "textarea", label: "Full content", maxLength: 20000 },
+          image: { type: "text", label: "Image URL", maxLength: 2048 },
+          url: { type: "text", label: "Post link (optional)", maxLength: 2048 },
+          publishDate: { type: "text", label: "Publish date", maxLength: 40 },
+          readTime: { type: "text", label: "Read time", maxLength: 40 },
+        },
+        defaultItemProps: {
+          title: "",
+          category: "",
+          excerpt: "",
+          content: "",
+          image: "",
+          url: "",
+          publishDate: "",
+          readTime: "",
+        },
+      },
+    },
+    defaultProps: {
+      sectionTitle: "Blog",
+      sectionSubtitle: "",
+      readMoreText: "Read More",
+      viewAllText: "View All Posts",
+      posts: [],
+    },
+    metadata: {
+      blockType: "blog",
+    },
+  },
   Faq: {
     label: "FAQ",
     fields: {
@@ -435,6 +484,10 @@ const FEATURE_GATED_COMPONENTS = Object.freeze({
     isEnabled: isFeatureComponentFaqEnabled,
     disabledCode: "FEATURE_COMPONENT_FAQ_DISABLED",
   },
+  Blog: {
+    isEnabled: isFeatureComponentBlogEnabled,
+    disabledCode: "FEATURE_COMPONENT_BLOG_DISABLED",
+  },
 });
 
 const COMPONENT_ENABLED_CHECKS = Object.freeze(
@@ -445,6 +498,7 @@ const COMPONENT_ENABLED_CHECKS = Object.freeze(
 
 const BOOKING_DISABLED_CODE = FEATURE_GATED_COMPONENTS.BookingRequest.disabledCode;
 const FAQ_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Faq.disabledCode;
+const BLOG_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Blog.disabledCode;
 
 function resolvePuckComponentType(typeOrLegacyId) {
   if (typeof typeOrLegacyId !== "string") return null;
@@ -502,6 +556,7 @@ function componentIdForBlockType(blockType) {
     if (PUCK_COMPONENTS[type].metadata?.blockType !== blockType) continue;
     // Legacy agent blocks (e.g. faq) stay non-components when the catalog flag is off.
     if (type === "Faq" && !isComponentCatalogEnabled(type)) return null;
+    if (type === "Blog" && !isComponentCatalogEnabled(type)) return null;
     return type;
   }
   return null;
@@ -571,4 +626,5 @@ module.exports = {
   FEATURE_GATED_COMPONENTS,
   BOOKING_DISABLED_CODE,
   FAQ_DISABLED_CODE,
+  BLOG_DISABLED_CODE,
 };
