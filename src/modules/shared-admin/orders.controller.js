@@ -41,6 +41,23 @@ exports.listOrders = async (req, res) => {
   }
 };
 
+exports.createOrder = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const idempotencyKey =
+      cleanString(req.get("Idempotency-Key")) || cleanString(req.get("idempotency-key"));
+    const order = await ordersService.createOrder(
+      req.params.orgId,
+      req.user,
+      req.body || {},
+      idempotencyKey || undefined
+    );
+    res.status(201).json(order);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Organization not found", req });
+  }
+};
+
 exports.getOrder = async (req, res) => {
   try {
     if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
@@ -131,5 +148,53 @@ exports.updateOrderStatus = async (req, res) => {
     res.json(order);
   } catch (err) {
     fromServiceError(res, err, { notFoundTitle: "Order not found" });
+  }
+};
+
+exports.cancelOrder = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const idempotencyKey =
+      cleanString(req.get("Idempotency-Key")) || cleanString(req.get("idempotency-key"));
+    const order = await ordersService.cancelOrder(
+      req.params.orgId,
+      req.user,
+      req.params.orderId,
+      req.body || {},
+      idempotencyKey || undefined
+    );
+    res.json(order);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Order not found", req });
+  }
+};
+
+exports.listOrderNotes = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const page = await ordersService.listOrderNotesPage(
+      req.params.orgId,
+      req.user,
+      req.params.orderId,
+      req.query
+    );
+    res.json(page);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Order not found" });
+  }
+};
+
+exports.createOrderNote = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const note = await ordersService.createOrderNote(
+      req.params.orgId,
+      req.user,
+      req.params.orderId,
+      req.body || {}
+    );
+    res.status(201).json(note);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Order not found", req });
   }
 };

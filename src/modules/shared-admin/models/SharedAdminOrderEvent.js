@@ -12,18 +12,14 @@ const sharedAdminOrderEventSchema = new mongoose.Schema(
     eventType: {
       type: String,
       required: true,
-      enum: ["order.payment_recorded", "order.payment_voided"],
+      enum: [
+        "order.created",
+        "order.cancelled",
+        "order.payment_recorded",
+        "order.payment_voided",
+      ],
     },
-    payload: {
-      orderEventId: { type: String, required: true },
-      orderId: { type: String, required: true },
-      paymentId: { type: String, required: true },
-      customerId: { type: String, default: null },
-      amount: { type: Number, required: true },
-      currency: { type: String, required: true, maxlength: 3 },
-      paymentStatus: { type: String, required: true },
-      totals: { type: mongoose.Schema.Types.Mixed, required: true },
-    },
+    payload: { type: mongoose.Schema.Types.Mixed, required: true },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );

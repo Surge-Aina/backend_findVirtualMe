@@ -136,6 +136,12 @@ orgsRouter.get(
   ordersCtrl.listOrders
 );
 orgsRouter.post(
+  "/:orgId/orders",
+  sharedAdminOrdersModuleGate,
+  validateOrgIdParam,
+  ordersCtrl.createOrder
+);
+orgsRouter.post(
   "/:orgId/orders/search",
   sharedAdminOrdersModuleGate,
   validateOrgIdParam,
@@ -161,6 +167,27 @@ orgsRouter.patch(
   validateOrgIdParam,
   validateOrderIdParam,
   ordersCtrl.updateOrderStatus
+);
+orgsRouter.post(
+  "/:orgId/orders/:orderId/cancel",
+  sharedAdminOrdersModuleGate,
+  validateOrgIdParam,
+  validateOrderIdParam,
+  ordersCtrl.cancelOrder
+);
+orgsRouter.get(
+  "/:orgId/orders/:orderId/notes",
+  sharedAdminOrdersModuleGate,
+  validateOrgIdParam,
+  validateOrderIdParam,
+  ordersCtrl.listOrderNotes
+);
+orgsRouter.post(
+  "/:orgId/orders/:orderId/notes",
+  sharedAdminOrdersModuleGate,
+  validateOrgIdParam,
+  validateOrderIdParam,
+  ordersCtrl.createOrderNote
 );
 orgsRouter.get(
   "/:orgId/orders/:orderId/payments",

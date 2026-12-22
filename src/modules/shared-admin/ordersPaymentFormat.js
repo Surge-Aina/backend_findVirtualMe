@@ -18,12 +18,17 @@ function formatPayment(doc) {
 
 function formatOrderPaymentTotals(doc) {
   return {
-    subtotalCents: doc.subtotalCents,
-    taxCents: doc.taxCents ?? 0,
-    totalCents: doc.totalCents,
+    subtotal: doc.subtotalCents,
+    discountTotal: doc.discountCents ?? 0,
+    taxTotal: doc.taxCents ?? 0,
+    shippingTotal: doc.shippingCents ?? 0,
+    total: doc.totalCents,
     paidTotal: doc.paidTotalCents ?? 0,
     refundedTotal: doc.refundedTotalCents ?? 0,
     refundableAmount: doc.refundableAmountCents ?? 0,
+    subtotalCents: doc.subtotalCents,
+    taxCents: doc.taxCents ?? 0,
+    totalCents: doc.totalCents,
   };
 }
 
@@ -49,13 +54,17 @@ function formatOrder(doc) {
         }))
       : [],
     subtotalCents: doc.subtotalCents,
+    discountCents: doc.discountCents ?? 0,
     taxCents: doc.taxCents ?? 0,
+    shippingCents: doc.shippingCents ?? 0,
     totalCents: doc.totalCents,
     paymentStatus: doc.paymentStatus || "notPaid",
     paidTotal: doc.paidTotalCents ?? 0,
     refundedTotal: doc.refundedTotalCents ?? 0,
     refundableAmount: doc.refundableAmountCents ?? 0,
     totals: formatOrderPaymentTotals(doc),
+    openedAt: doc.openedAt ?? null,
+    cancelledAt: doc.cancelledAt ?? null,
     customerId: doc.customerId ? String(doc.customerId) : null,
     customerFirstName: doc.customerFirstName || "",
     customerLastName: doc.customerLastName || "",
