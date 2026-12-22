@@ -468,12 +468,56 @@ async function submitForPublish({ ownerId, siteId, source = "api" }) {
   };
 }
 
-async function listSiteVersions({ ownerId, siteId }) {
+async function listSiteVersions({ ownerId, siteId, limit }) {
   await assertOwnedSite(ownerId, siteId);
-  const versions = await portfolioDraftService.listVersions(siteId);
+  let versions = await portfolioDraftService.listVersions(siteId);
+  if (limit !== undefined && limit !== null) {
+    const parsed = Number(limit);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      throw new SiteToolsError(400, "validation_error", "limit must be a positive integer", {
+        field: "limit",
+      });
+    }
+    const capped = Math.min(Math.floor(parsed), 100);
+    versions = versions.slice(0, capped);
+  }
   return {
     siteId: String(siteId),
     versions,
+  };
+}
+
+async function getSiteStatus({ ownerId, siteId }) {
+  await assertOwnedSite(ownerId, siteId);
+  const portfolio = await Portfolio.findOne({ _id: siteId, owner: ownerId })
+    .select("slug visibility")
+    .lean();
+  if (!portfolio) throw new SiteToolsError(404, "not_found", "Site not found");
+
+  let draftMode = false;
+  let approvalState = "approved";
+
+  if (isSiteDraftsEnabled()) {
+    const draft = await PortfolioDraft.findOne({ portfolioId: siteId }).lean();
+    if (draft) {
+      draftMode = true;
+      approvalState = draft.approvalState || "pending_owner";
+    }
+  }
+
+  const domains = await sitesService.loadDomains(ownerId, [siteId]);
+  const versions = await portfolioDraftService.listVersions(siteId);
+  const latestVersionNumber = versions.length > 0 ? versions[0].versionNumber : null;
+  const slug = typeof portfolio.slug === "string" ? portfolio.slug.trim().toLowerCase() : "";
+
+  return {
+    siteId: String(siteId),
+    slug,
+    published: portfolio.visibility === "public",
+    draftMode,
+    approvalState,
+    domains: domains.get(String(siteId)) || [],
+    latestVersionNumber,
   };
 }
 
@@ -563,6 +607,7 @@ module.exports = {
   submitForPublish,
   publishSite,
   listSiteVersions,
+  getSiteStatus,
   listSiteVersionsPublic,
   getSiteVersion,
   diffSiteVersions,

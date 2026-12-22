@@ -12,6 +12,8 @@ const siteTools = require("./siteTools.service");
 const { isMcpSiteToolsEnabled } = require("../../shared/config/mcpSiteTools");
 const { isFeatureVersionDiffEnabled } = require("../../shared/config/featureVersionDiff");
 const { isMcpDomainToolsEnabled } = require("../../shared/config/mcpDomainTools");
+const { isMcpOnboardingToolsEnabled } = require("../../shared/config/mcpOnboardingTools");
+const { decodeCursor } = require("./cursor");
 const domainToolsService = require("./domainTools.service");
 
 function textResult(value) {
@@ -49,23 +51,54 @@ function registerTools(server, auth) {
   const ownerId = auth.user._id;
   const onlySiteId = installedSiteId(auth);
 
-  server.registerTool(
-    "list_sites",
-    {
-      description: "List websites owned by the authenticated account.",
-      inputSchema: { limit: z.number().int().min(1).max(100).optional() },
-    },
-    async ({ limit }) => {
-      if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
-      const page = await sitesService.listSites({
-        ownerId,
-        limit: limit || 20,
-        cursor: null,
-        onlySiteId,
-      });
-      return textResult({ sites: page.sites, hasMore: page.hasMore, nextCursor: page.nextCursor });
-    }
-  );
+  if (isMcpOnboardingToolsEnabled()) {
+    server.registerTool(
+      "list_sites",
+      {
+        description: "List websites owned by the authenticated account.",
+        inputSchema: {
+          limit: z.number().int().min(1).max(100).optional(),
+          cursor: z.string().optional(),
+        },
+      },
+      async ({ limit, cursor }) => {
+        if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+        let decodedCursor = null;
+        if (cursor && !onlySiteId) {
+          try {
+            decodedCursor = decodeCursor(cursor);
+          } catch (err) {
+            return toolErrorPayload(err);
+          }
+        }
+        const page = await sitesService.listSites({
+          ownerId,
+          limit: limit || 20,
+          cursor: decodedCursor,
+          onlySiteId,
+        });
+        return textResult({ sites: page.sites, hasMore: page.hasMore, nextCursor: page.nextCursor });
+      }
+    );
+  } else {
+    server.registerTool(
+      "list_sites",
+      {
+        description: "List websites owned by the authenticated account.",
+        inputSchema: { limit: z.number().int().min(1).max(100).optional() },
+      },
+      async ({ limit }) => {
+        if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+        const page = await sitesService.listSites({
+          ownerId,
+          limit: limit || 20,
+          cursor: null,
+          onlySiteId,
+        });
+        return textResult({ sites: page.sites, hasMore: page.hasMore, nextCursor: page.nextCursor });
+      }
+    );
+  }
 
   server.registerTool(
     "get_site",
@@ -273,6 +306,39 @@ function registerTools(server, auth) {
   if (isMcpDomainToolsEnabled()) {
     registerDomainTools(server, auth, { ownerId, onlySiteId });
   }
+
+  if (isMcpOnboardingToolsEnabled()) {
+    registerOnboardingReadTools(server, auth, { ownerId, onlySiteId });
+  }
+}
+
+function registerOnboardingReadTools(server, auth, ctx) {
+  const { ownerId, onlySiteId } = ctx;
+
+  server.registerTool(
+    "get_site_status",
+    {
+      description:
+        "Read publish and draft status for an owned site (no page content or contact fields).",
+      inputSchema: { siteId: z.string() },
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
+    },
+    async ({ siteId }) => {
+      if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+      if (onlySiteId && onlySiteId !== String(siteId)) {
+        return { isError: true, content: [{ type: "text", text: "not_found" }] };
+      }
+      try {
+        const data = await siteTools.getSiteStatus({ ownerId, siteId });
+        return textResult(data);
+      } catch (err) {
+        if (err instanceof siteTools.SiteToolsError && err.code === "not_found") {
+          return { isError: true, content: [{ type: "text", text: "not_found" }] };
+        }
+        return toolErrorPayload(err);
+      }
+    }
+  );
 }
 
 const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false };
@@ -473,25 +539,50 @@ function registerSiteTools(server, auth, ctx) {
     }
   );
 
-  server.registerTool(
-    "list_versions",
-    {
-      description: "List saved version history for an owned site (newest first).",
-      inputSchema: { siteId: z.string() },
-    },
-    async ({ siteId }) => {
-      if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
-      if (onlySiteId && onlySiteId !== String(siteId)) {
-        return { isError: true, content: [{ type: "text", text: "not_found" }] };
+  if (isMcpOnboardingToolsEnabled()) {
+    server.registerTool(
+      "list_versions",
+      {
+        description: "List saved version history for an owned site (newest first).",
+        inputSchema: {
+          siteId: z.string(),
+          limit: z.number().int().min(1).max(100).optional(),
+        },
+      },
+      async ({ siteId, limit }) => {
+        if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+        if (onlySiteId && onlySiteId !== String(siteId)) {
+          return { isError: true, content: [{ type: "text", text: "not_found" }] };
+        }
+        try {
+          const data = await siteTools.listSiteVersions({ ownerId, siteId, limit });
+          return textResult(data);
+        } catch (err) {
+          return toolErrorPayload(err);
+        }
       }
-      try {
-        const data = await siteTools.listSiteVersions({ ownerId, siteId });
-        return textResult(data);
-      } catch (err) {
-        return toolErrorPayload(err);
+    );
+  } else {
+    server.registerTool(
+      "list_versions",
+      {
+        description: "List saved version history for an owned site (newest first).",
+        inputSchema: { siteId: z.string() },
+      },
+      async ({ siteId }) => {
+        if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+        if (onlySiteId && onlySiteId !== String(siteId)) {
+          return { isError: true, content: [{ type: "text", text: "not_found" }] };
+        }
+        try {
+          const data = await siteTools.listSiteVersions({ ownerId, siteId });
+          return textResult(data);
+        } catch (err) {
+          return toolErrorPayload(err);
+        }
       }
-    }
-  );
+    );
+  }
 
   server.registerTool(
     "revert_version",
