@@ -5,6 +5,15 @@ const { renderEducation } = require("./renderEducation");
 const { renderProjects } = require("./renderProjects");
 const { renderTeam } = require("./renderTeam");
 const { renderStats } = require("./renderStats");
+const { renderVideoEmbed } = require("./renderVideoEmbed");
+const { renderBookingRequest } = require("./renderBookingRequest");
+const { renderClientLogos } = require("./renderClientLogos");
+const { renderCertifications } = require("./renderCertifications");
+const { renderCaseStudy } = require("./renderCaseStudy");
+const { renderProcess } = require("./renderProcess");
+const { renderLanguages } = require("./renderLanguages");
+const { renderQrCode } = require("./renderQrCode");
+const { renderVoucherOffer } = require("./renderVoucherOffer");
 
 function renderHero(data) {
   const title = data.practiceName || data.headline || data.title || "Welcome";
@@ -161,6 +170,15 @@ const RENDERERS = Object.freeze({
   projects: renderProjects,
   team: renderTeam,
   stats: renderStats,
+  videoEmbed: renderVideoEmbed,
+  bookingRequest: renderBookingRequest,
+  clientLogos: renderClientLogos,
+  certifications: renderCertifications,
+  caseStudy: renderCaseStudy,
+  process: renderProcess,
+  languages: renderLanguages,
+  qrCode: renderQrCode,
+  voucherOffer: renderVoucherOffer,
 });
 
 function renderSection(section) {
