@@ -140,8 +140,8 @@ function isPrivateIp(address) {
 }
 
 function assertPublicHttpsUrl(raw) {
-  if (typeof raw !== "string" || raw.length === 0 || raw.length > 500 || /[\u0000-\u0020\\#]/.test(raw)) {
-    throw blocked(raw && raw.length > 500 ? "url is too long" : "url must be an https URL");
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > 2000 || /[\u0000-\u0020\\#]/.test(raw)) {
+    throw blocked(raw && raw.length > 2000 ? "url is too long" : "url must be an https URL");
   }
   let url;
   try {
