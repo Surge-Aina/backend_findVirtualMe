@@ -29,9 +29,9 @@ const {
 const router = express.Router();
 const orgsRouter = express.Router({ mergeParams: true });
 
-router.post("/invites/accept", sharedAdminApiGate, auth, ctrl.acceptInvite);
+router.post("/invites/accept", auth, sharedAdminApiGate, ctrl.acceptInvite);
 
-orgsRouter.use(sharedAdminApiGate, auth);
+orgsRouter.use(auth, sharedAdminApiGate);
 
 orgsRouter.get("/:orgId", validateOrgIdParam, ctrl.getOrg);
 orgsRouter.patch("/:orgId", validateOrgIdParam, ctrl.updateOrg);

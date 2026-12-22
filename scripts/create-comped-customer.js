@@ -130,6 +130,7 @@ async function main() {
   console.log(JSON.stringify({ userId: String(user._id) }));
 
   await mongoose.disconnect();
+  process.exit(0);
 }
 
 main().catch(async (err) => {
