@@ -147,6 +147,9 @@ exports.checkPriceAndAvailability = async (req, res) => {
   } catch (error) {
     console.error("Error in checkPriceAndAvailability:", error.message);
     console.log(error?.data?.error);
-    res.status(500).json({ error: error.message || "Failed to check domain price." });
+    if (error.message === "Invalid domain") {
+      return res.status(400).json({ error: "Invalid domain" });
+    }
+    res.status(500).json({ error: "Failed to check domain price." });
   }
 };

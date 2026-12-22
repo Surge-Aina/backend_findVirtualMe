@@ -28,9 +28,14 @@ exports.getPublicPortfolios = async (req, res) => {
 };
 
 // GET my portfolio
+const { isValidObjectIdParam } = require("../../../shared/validation/objectIdParam");
+
 exports.getPortfolio = async (req, res) => {
   try {
     const { type, id } = req.params;
+    if (!isValidObjectIdParam(id)) {
+      return res.status(404).json({ error: "Portfolio not found" });
+    }
     const viewerId = req.user?._id || req.user?.id;
     const result = await getMyPortfolio(type, id, viewerId);
 

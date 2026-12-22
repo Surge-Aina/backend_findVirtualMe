@@ -8,11 +8,13 @@ jest.spyOn(console, "error").mockImplementation(() => {});
 
 // Mock LocalVendorPortfolio with in-memory store
 jest.mock("../models/LocalVendorPortfolio", () => {
+  const mongoose = require("mongoose");
   const dataStore = [];
 
   function MockLocalVendorPortfolio(data) {
     Object.assign(this, data);
-    this._id = this._id || `${dataStore.length + 1}`;
+    this._id =
+      this._id || new mongoose.Types.ObjectId().toString();
   }
 
   MockLocalVendorPortfolio.prototype.save = jest.fn(async function () {
@@ -260,7 +262,7 @@ describe("Local Vendor Portfolio API", () => {
     });
 
     it("should return 404 if vendor not found", async () => {
-      const res = await request(app).get(`${basePath}/999`);
+      const res = await request(app).get(`${basePath}/507f1f77bcf86cd799439099`);
       expect(res.status).toBe(404);
       expect(res.body.error).toBe("Vendor not found");
     });
@@ -270,7 +272,7 @@ describe("Local Vendor Portfolio API", () => {
         .spyOn(LocalVendorPortfolio, "findById")
         .mockRejectedValue(new Error("fail"));
 
-      const res = await request(app).get(`${basePath}/123`);
+      const res = await request(app).get(`${basePath}/507f1f77bcf86cd799439088`);
 
       expect(res.status).toBe(500);
       expect(res.body.error).toBe("Failed to fetch vendor");
@@ -334,7 +336,7 @@ describe("Local Vendor Portfolio API", () => {
     });
 
     it("should return 404 when deleting non existing vendor", async () => {
-      const res = await request(app).delete(`${basePath}/999`);
+      const res = await request(app).delete(`${basePath}/507f1f77bcf86cd799439099`);
       expect(res.status).toBe(404);
       expect(res.body.error).toBe("Vendor not found");
     });
@@ -344,7 +346,7 @@ describe("Local Vendor Portfolio API", () => {
         .spyOn(LocalVendorPortfolio, "findByIdAndDelete")
         .mockRejectedValue(new Error("fail"));
 
-      const res = await request(app).delete(`${basePath}/123`);
+      const res = await request(app).delete(`${basePath}/507f1f77bcf86cd799439088`);
 
       expect(res.status).toBe(500);
       expect(res.body.error).toBe("Failed to delete vendor");
@@ -354,7 +356,7 @@ describe("Local Vendor Portfolio API", () => {
 
   describe("GET /vendor/:vendorId/full (getFullPortfolio)", () => {
     it("should return 404 if vendor not found", async () => {
-      const res = await request(app).get(`${basePath}/999/full`);
+      const res = await request(app).get(`${basePath}/507f1f77bcf86cd799439099/full`);
       expect(res.status).toBe(404);
       expect(res.body.error).toBe("Vendor not found");
     });
@@ -364,7 +366,7 @@ describe("Local Vendor Portfolio API", () => {
         .spyOn(LocalVendorPortfolio, "findById")
         .mockRejectedValue(new Error("fail"));
 
-      const res = await request(app).get(`${basePath}/123/full`);
+      const res = await request(app).get(`${basePath}/507f1f77bcf86cd799439088/full`);
 
       expect(res.status).toBe(500);
       expect(res.body.error).toBe("Failed to fetch full portfolio");

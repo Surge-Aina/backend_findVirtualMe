@@ -1,15 +1,20 @@
 const { socialLinksService } = require("./socialLinks.service");
 const { assertPortfolioOwner } = require("../portfolios/portfolio.service");
+const { isValidObjectIdParam } = require("../../shared/validation/objectIdParam");
 
 exports.getSocialLinks = async (req, res) => {
   try {
     const { portfolioId } = req.params;
+    if (!isValidObjectIdParam(portfolioId)) {
+      return res.status(400).json({ message: "Invalid portfolio identifier" });
+    }
     const data = await socialLinksService.getByPortfolioId(portfolioId);
 
     if (!data) return res.status(404).json({ message: "Social links not found" });
     res.json(data);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("getSocialLinks error:", err);
+    res.status(500).json({ message: "Failed to fetch social links" });
   }
 };
 
@@ -31,6 +36,7 @@ exports.updateSocialLinks = async (req, res) => {
     const updated = await socialLinksService.updateLinks(portfolioId, links);
     res.json(updated);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("updateSocialLinks error:", err);
+    res.status(500).json({ message: "Failed to update social links" });
   }
 };

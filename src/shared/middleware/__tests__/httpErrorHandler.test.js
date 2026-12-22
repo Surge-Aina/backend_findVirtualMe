@@ -31,6 +31,22 @@ describe("httpErrorHandler", () => {
     expect(res.body.error.code).toBe("payload_too_large");
   });
 
+  it("maps CastError to generic 400 without mongoose leak", async () => {
+    const app = express();
+    app.get("/cast", (_req, res, next) => {
+      const err = new Error('Cast to ObjectId failed for value "x" (type string) at path "_id" for model "Portfolio"');
+      err.name = "CastError";
+      next(err);
+    });
+    app.use(httpErrorHandler);
+
+    const res = await request(app).get("/cast");
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("bad_request");
+    expect(JSON.stringify(res.body)).not.toMatch(/Cast to ObjectId/i);
+    expect(JSON.stringify(res.body)).not.toMatch(/Portfolio/i);
+  });
+
   it("maps only CORS errors to 403", async () => {
     const app = express();
     app.get("/cors", (_req, res, next) => next(new Error("Not allowed by CORS")));

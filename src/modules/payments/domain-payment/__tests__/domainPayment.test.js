@@ -115,13 +115,19 @@ describe("GET /api/payments/domain-pricecheck/:domain", () => {
     expect(res.body.totalPrice).toBe("500.18");
   });
 
+  test("returns 400 for invalid domain shape", async () => {
+    const res = await request(app).get("/api/payments/domain-pricecheck/notadomain");
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("Invalid domain");
+  });
+
   test("returns 500 if namecheap throws", async () => {
     namecheap.checkDomain.mockRejectedValue(new Error("Namecheap down"));
 
     const res = await request(app).get("/api/payments/domain-pricecheck/error.com");
 
     expect(res.status).toBe(500);
-    expect(res.body.error).toBe("Namecheap down");
+    expect(res.body.error).toBe("Failed to check domain price.");
   });
 });
 

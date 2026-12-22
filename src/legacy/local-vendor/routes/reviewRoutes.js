@@ -7,8 +7,9 @@ const {
   deleteReview,
 } = require("../controllers/reviewController");
 const { vendorWrite } = require("../../legacyWriteGuard");
+const validateObjectIdParams = require("../../../shared/middleware/validateObjectIdParams");
 
-router.get("/:vendorId", getAllReviews);
+router.get("/:vendorId", validateObjectIdParams("vendorId"), getAllReviews);
 router.post("/:vendorId", createReview);
 router.put("/:vendorId/:id", ...vendorWrite, updateReview);
 router.delete("/:vendorId/:id", ...vendorWrite, deleteReview);

@@ -17,13 +17,17 @@
     });
     const mail = require('nodemailer');
 
+    const TEMPLATE_ID = '507f1f77bcf86cd799439011';
+    const TEMPLATE_MISSING = '507f1f77bcf86cd799439099';
+    const TEMPLATE_NO_SERVICES = '507f1f77bcf86cd799439088';
+
     beforeEach(() => {
     jest.restoreAllMocks();
 
     // Template lookup: emulate .lean() chain
     jest.spyOn(HandymanTemplate, 'findById').mockImplementation((id) => ({
         lean: async () => {
-        if (!id || id === 'not-found') return null;
+        if (!id || id === TEMPLATE_MISSING) return null;
         return {
             _id: id,
             userId: 'u1',
@@ -64,7 +68,7 @@
             name: 'Alice',
             email: 'alice@test.com',
             message: 'Help',
-            templateId: 'tpl1',
+            templateId: TEMPLATE_ID,
             selectedServiceTitles: ['Fix Door', 'Paint'],
         },
         };
@@ -107,7 +111,7 @@
             name: 'Empty',
             email: 'empty@test.com',
             message: 'Hi',
-            templateId: 'tpl1',
+            templateId: TEMPLATE_ID,
             selectedServiceTitles: [],
         },
         };
@@ -126,7 +130,7 @@
             name: 'StringTitles',
             email: 'string@test.com',
             message: 'Hi',
-            templateId: 'tpl1',
+            templateId: TEMPLATE_ID,
             // string → controller does selectedServiceTitles.map and crashes
             selectedServiceTitles: 'Fix Door',
         },
@@ -148,7 +152,7 @@
             name: 'Dave',
             email: 'd@test.com',
             message: 'Hi there',
-            templateId: 'not-found', // our findById mock returns null
+            templateId: TEMPLATE_MISSING,
             selectedServiceTitles: ['Fix Door'],
         },
         };
@@ -167,7 +171,7 @@
             name: 'Eve',
             email: 'eve@test.com',
             message: 'Random',
-            templateId: 'tpl1',
+            templateId: TEMPLATE_ID,
             selectedServiceTitles: ['NonExistentService'],
         },
         };
@@ -195,7 +199,7 @@
             name: 'NoServices',
             email: 'noservices@test.com',
             message: 'Hello',
-            templateId: 'tpl-without-services',
+            templateId: TEMPLATE_NO_SERVICES,
             selectedServiceTitles: ['Fix Door'],
         },
         };
@@ -218,7 +222,7 @@
             name: 'Fail',
             email: 'fail@test.com',
             message: 'boom',
-            templateId: 'tpl1',
+            templateId: TEMPLATE_ID,
             selectedServiceTitles: ['Fix Door'],
         },
         };
@@ -241,7 +245,7 @@
             name: 'X',
             email: 'x@x.com',
             message: 'm',
-            templateId: 'tplX',
+            templateId: TEMPLATE_ID,
         },
         };
         const res = makeRes();
@@ -257,7 +261,7 @@
             // name intentionally omitted
             email: '',
             message: '',
-            templateId: 'tpl1',
+            templateId: TEMPLATE_ID,
             selectedServiceTitles: ['Fix Door'],
         },
         };

@@ -13,6 +13,7 @@ const {
   deleteTaggedImage,
 } = require("../controllers/taggedImageController");
 const { vendorWrite } = require("../../legacyWriteGuard");
+const validateObjectIdParams = require("../../../shared/middleware/validateObjectIdParams");
 
 // Upload a new image
 router.post("/:vendorId/upload", ...vendorWrite, upload.single("image"), uploadImage);
@@ -27,10 +28,10 @@ router.put("/:vendorId/:imageId/tags/:tagIndex", ...vendorWrite, updateTag);
 router.delete("/:vendorId/:imageId/tags/:tagIndex", ...vendorWrite, deleteTag);
 
 // Get a single tagged image with populated tags
-router.get("/:vendorId/:imageId", getTaggedImage);
+router.get("/:vendorId/:imageId", validateObjectIdParams("vendorId", "imageId"), getTaggedImage);
 
 // Get all tagged images
-router.get("/:vendorId", getAllTaggedImages);
+router.get("/:vendorId", validateObjectIdParams("vendorId"), getAllTaggedImages);
 
 router.delete("/:vendorId/:imageId", ...vendorWrite, deleteTaggedImage);
 

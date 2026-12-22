@@ -1,14 +1,18 @@
 // qrCode.controller.js
 const service = require("./qrCode.service");
+const { isValidObjectIdParam } = require("../../shared/validation/objectIdParam");
 
 exports.getOnePublicQrCode = async (req, res) => {
   try {
+    if (!isValidObjectIdParam(req.params.id)) {
+      return res.status(400).json({ message: "Invalid identifier" });
+    }
     const qr = await service.getOnePublicQrCode(req.params.id);
     if (!qr) return res.status(404).json({ message: "QR code not found" });
     res.json(qr);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: err.message });
+    console.error("getOnePublicQrCode error:", err);
+    res.status(500).json({ message: "Failed to fetch QR code" });
   }
 };
 
@@ -35,6 +39,9 @@ exports.getPublicQrCodesByPortfolio = async (req, res) => {
     if (!portfolioId || !type) {
       return res.status(400).json({ message: "Portfolio id and type are required" });
     }
+    if (!isValidObjectIdParam(String(portfolioId))) {
+      return res.status(400).json({ message: "Invalid portfolio identifier" });
+    }
 
     const qr = await service.getPublicQrCodesByPortfolio({ id: portfolioId, type });
     if (!qr) {
@@ -42,8 +49,8 @@ exports.getPublicQrCodesByPortfolio = async (req, res) => {
     }
     res.json(qr);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: err.message });
+    console.error("getPublicQrCodesByPortfolio error:", err);
+    res.status(500).json({ message: "Failed to fetch QR code" });
   }
 };
 

@@ -5,6 +5,7 @@ const UserModel = require("../../../shared/models/User");
 const nodemailer = require('nodemailer');
 const { notifyLeadCaptured, notifyFormSubmitted } = require('../../../modules/public-api/lifecycleEvents');
 const { consentContactFromBody } = require('../../../modules/public-api/leadConsent');
+const { isValidObjectIdParam } = require('../../../shared/validation/objectIdParam');
 
 function buildTransporter() {
   return nodemailer.createTransport({
@@ -32,6 +33,13 @@ const createInquiry = async (req, res) => {
     let total = 0;
     let saveTemplateId = templateId || undefined;
     let savePortfolioId = portfolioId || undefined;
+
+    if (portfolioId && !isValidObjectIdParam(String(portfolioId))) {
+      return res.status(400).json({ message: 'Invalid portfolio identifier' });
+    }
+    if (templateId && !isValidObjectIdParam(String(templateId))) {
+      return res.status(400).json({ message: 'Invalid template identifier' });
+    }
 
     // ─── Unified v2 handyman portfolio (portfolios_v2) ───
     if (portfolioId) {
