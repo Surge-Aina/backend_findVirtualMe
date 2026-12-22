@@ -1,4 +1,10 @@
 const { text, attr, optionalHref, wrapSection } = require("./helpers");
+const { renderSkills } = require("./renderSkills");
+const { renderExperience } = require("./renderExperience");
+const { renderEducation } = require("./renderEducation");
+const { renderProjects } = require("./renderProjects");
+const { renderTeam } = require("./renderTeam");
+const { renderStats } = require("./renderStats");
 
 function renderHero(data) {
   const title = data.practiceName || data.headline || data.title || "Welcome";
@@ -149,6 +155,12 @@ const RENDERERS = Object.freeze({
   socialLinks: renderSocialLinks,
   hours: renderHours,
   contact: renderContact,
+  skills: renderSkills,
+  experience: renderExperience,
+  education: renderEducation,
+  projects: renderProjects,
+  team: renderTeam,
+  stats: renderStats,
 });
 
 function renderSection(section) {
