@@ -50,6 +50,8 @@ const DATA_MAPPING = Object.freeze({
     "Team roster (sectionTitle, sectionIntro, items with name/role/bio/imageUrl/profileUrl). Registered when FEATURE_COMPONENT_TEAM_ENABLED is true.",
   stats:
     "Healthcare-style counters (yearsExperience, patientsServed, successRate, doctorsCount, visibility, showStatsSection). Registered when FEATURE_COMPONENT_STATS_ENABLED is true.",
+  projects:
+    "Portfolio projects (sectionTitle, items with name/time/description/about/githubUrl/liveUrl/link). Registered when FEATURE_COMPONENT_PROJECTS_ENABLED is true.",
 });
 
 function sectionIdStr(section) {

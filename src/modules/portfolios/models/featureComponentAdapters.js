@@ -464,6 +464,22 @@ function blogSectionToPuck(sectionData = {}) {
   };
 }
 
+function projectsSectionToPuck(sectionData = {}) {
+  return {
+    sectionTitle: sectionData.sectionTitle || "Projects",
+    items: Array.isArray(sectionData.items) ? copyJson(sectionData.items) : [],
+  };
+}
+
+function projectsPuckToSection(puckProps = {}, existing = {}) {
+  return {
+    ...preserveEditorMeta(existing),
+    ...existing,
+    sectionTitle: puckProps.sectionTitle ?? existing.sectionTitle,
+    items: copyJson(puckProps.items || []),
+  };
+}
+
 function teamSectionToPuck(sectionData = {}) {
   return {
     sectionTitle: sectionData.sectionTitle || "Our team",
@@ -649,6 +665,10 @@ const ADAPTERS = {
   Stats: {
     toPuck: statsSectionToPuck,
     toSection: statsPuckToSection,
+  },
+  Projects: {
+    toPuck: projectsSectionToPuck,
+    toSection: projectsPuckToSection,
   },
 };
 
