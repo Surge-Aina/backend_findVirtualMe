@@ -2,6 +2,8 @@ const { normalizePuckType, PUCK_COMPONENTS, assertComponentTypeEnabled } = requi
 const { assertValidIanaTimezone } = require("../../../shared/validation/ianaTimezone");
 const { propsToSectionData } = require("./puckDataMapping");
 const { isComponentVideoEnabled } = require("../../../shared/config/featureComponentVideo");
+const { isComponentTeamEnabled } = require("../../../shared/config/featureComponentTeam");
+const { isComponentStatsEnabled } = require("../../../shared/config/featureComponentStats");
 
 const MAX_CONFIG_BYTES = 50 * 1024;
 
@@ -562,6 +564,62 @@ function validateComponentProps(typeOrLegacyId, props) {
     if (merged.ctaUrl) {
       merged.ctaUrl = validateHttpUrlWithHost(merged.ctaUrl, "ctaUrl");
       validateTextValue(merged.ctaUrl, { maxLength: 2048 }, "ctaUrl", { httpUrl: true });
+    }
+  }
+  if (type === "Team" && isComponentTeamEnabled()) {
+    if (Array.isArray(merged.items)) {
+      merged.items = merged.items.map((item, index) => {
+        const out = { ...item };
+        const rawImage = props?.items?.[index]?.imageUrl ?? out.imageUrl;
+        const rawProfile = props?.items?.[index]?.profileUrl ?? out.profileUrl;
+        for (const [raw, field] of [
+          [rawImage, `items[${index}].imageUrl`],
+          [rawProfile, `items[${index}].profileUrl`],
+        ]) {
+          if (typeof raw === "string" && /^\s*(javascript|data):/i.test(raw.trim())) {
+            throw new ComponentConfigError(`${field} must use http(s) or a same-site path`, {
+              code: "invalid_component_config",
+              details: { field },
+            });
+          }
+        }
+        if (out.imageUrl !== undefined && out.imageUrl !== null && out.imageUrl !== "") {
+          out.imageUrl = normalizeQrCodeTarget(out.imageUrl, `items[${index}].imageUrl`);
+        } else if (out.imageUrl === "") {
+          out.imageUrl = "";
+        }
+        if (out.profileUrl !== undefined && out.profileUrl !== null && out.profileUrl !== "") {
+          out.profileUrl = normalizeQrCodeTarget(out.profileUrl, `items[${index}].profileUrl`);
+        } else if (out.profileUrl === "") {
+          out.profileUrl = "";
+        }
+        return out;
+      });
+    }
+  }
+  if (type === "Stats" && isComponentStatsEnabled()) {
+    if (merged.showStatsSection !== undefined && typeof merged.showStatsSection !== "boolean") {
+      throw new ComponentConfigError("showStatsSection must be a boolean", {
+        code: "invalid_component_config",
+        details: { field: "showStatsSection" },
+      });
+    }
+    const vis = merged.visibility;
+    if (vis !== undefined && vis !== null) {
+      if (typeof vis !== "object" || Array.isArray(vis)) {
+        throw new ComponentConfigError("visibility must be an object", {
+          code: "invalid_component_config",
+          details: { field: "visibility" },
+        });
+      }
+      for (const key of ["yearsExperience", "patientsServed", "successRate", "doctorsCount"]) {
+        if (vis[key] !== undefined && typeof vis[key] !== "boolean") {
+          throw new ComponentConfigError(`visibility.${key} must be a boolean`, {
+            code: "invalid_component_config",
+            details: { field: `visibility.${key}` },
+          });
+        }
+      }
     }
   }
   if (type === "VideoEmbed" && isComponentVideoEnabled()) {

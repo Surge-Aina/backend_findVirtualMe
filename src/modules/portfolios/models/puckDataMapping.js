@@ -46,6 +46,10 @@ const DATA_MAPPING = Object.freeze({
     "Blog / articles cards (sectionTitle, sectionSubtitle, readMoreText, viewAllText, posts[]). Registered when FEATURE_COMPONENT_BLOG_ENABLED is true.",
   videoEmbed:
     "Embedded or hosted video (sectionTitle, title, description, provider, embedUrl, videoUrl, posterImageUrl). Registered when FEATURE_COMPONENT_VIDEO_ENABLED is true.",
+  team:
+    "Team roster (sectionTitle, sectionIntro, items with name/role/bio/imageUrl/profileUrl). Registered when FEATURE_COMPONENT_TEAM_ENABLED is true.",
+  stats:
+    "Healthcare-style counters (yearsExperience, patientsServed, successRate, doctorsCount, visibility, showStatsSection). Registered when FEATURE_COMPONENT_STATS_ENABLED is true.",
 });
 
 function sectionIdStr(section) {
