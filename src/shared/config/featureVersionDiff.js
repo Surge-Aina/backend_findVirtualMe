@@ -2,7 +2,7 @@
  * When FEATURE_VERSION_DIFF_ENABLED is exactly "true", version detail/diff APIs and MCP tools are exposed.
  */
 function isFeatureVersionDiffEnabled(env = process.env) {
-  return String(env.FEATURE_VERSION_DIFF_ENABLED || "").toLowerCase() === "true";
+  return env.FEATURE_VERSION_DIFF_ENABLED === "true";
 }
 
 function assertFeatureVersionDiffEnabled() {

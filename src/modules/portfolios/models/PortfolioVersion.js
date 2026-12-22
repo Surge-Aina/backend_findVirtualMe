@@ -3,6 +3,7 @@ const { Schema } = mongoose;
 
 const SectionSchema = new Schema(
   {
+    sectionRef: { type: String, default: "" },
     type: { type: String, required: true },
     order: { type: Number, required: true },
     visible: { type: Boolean, default: true },

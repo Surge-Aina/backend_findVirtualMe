@@ -13,7 +13,7 @@ const TEST_USER_ID = "507f1f77bcf86cd799439011";
 
 jest.mock("../../../shared/middleware/auth", () => (req, _res, next) => {
   const id = req.headers["x-test-user-id"] || TEST_USER_ID;
-  req.user = { _id: id, id, email: "owner@example.com" };
+  req.user = { _id: id, id, email: "owner@example.test" };
   next();
 });
 
@@ -109,7 +109,7 @@ describe("versionDiff.service (pure)", () => {
       sections: [
         { _id: "bbb", type: "about", order: 0, data: { body: "Changed" } },
         { _id: "aaa", type: "summary", order: 1, data: { name: "A" } },
-        { _id: "ccc", type: "contact", order: 2, data: { email: "a@test.com" } },
+        { _id: "ccc", type: "contact", order: 2, data: { email: "a@example.test" } },
       ],
     };
     const diff = comparePortfolioSnapshots(from, to);
@@ -131,6 +131,54 @@ describe("versionDiff.service (pure)", () => {
     const blob = JSON.stringify(diff);
     expect(blob).not.toContain("secret");
     expect(blob).not.toContain('"password"');
+  });
+
+  it("aligns version sections without _id to draft/published sections that keep _id", () => {
+    const from = {
+      title: "Same",
+      sections: [
+        { type: "summary", order: 0, data: { name: "A" } },
+        { type: "about", order: 1, data: { body: "B" } },
+      ],
+    };
+    const to = {
+      title: "Same",
+      sections: [
+        { _id: "507f1f77bcf86cd799439011", type: "summary", order: 0, data: { name: "A" } },
+        { _id: "507f1f77bcf86cd799439012", type: "about", order: 1, data: { body: "B" } },
+      ],
+    };
+    const diff = comparePortfolioSnapshots(from, to);
+    expect(diff.summary).toEqual({ added: 0, removed: 0, moved: 0, changed: 0 });
+  });
+
+  it("reports reorder between saved versions without false add/remove", () => {
+    const sections = [
+      { type: "summary", order: 0, data: { name: "A" } },
+      { type: "about", order: 1, data: { body: "B" } },
+    ];
+    const from = { title: "T", sections };
+    const to = {
+      title: "T",
+      sections: [
+        { type: "about", order: 0, data: { body: "B" } },
+        { type: "summary", order: 1, data: { name: "A" } },
+      ],
+    };
+    const diff = comparePortfolioSnapshots(from, to);
+    expect(diff.summary).toEqual({ added: 0, removed: 0, moved: 2, changed: 0 });
+  });
+
+  it("does not flag empty object settings as changed", () => {
+    const from = { title: "T", sections: [] };
+    const to = {
+      title: "T",
+      themeTokens: {},
+      pageBannerDefaults: null,
+      sections: [],
+    };
+    const diff = comparePortfolioSnapshots(from, to);
+    expect(diff.summary).toEqual({ added: 0, removed: 0, moved: 0, changed: 0 });
   });
 });
 
@@ -333,6 +381,96 @@ describe("version diff feature flag and routes", () => {
         });
       expect(diffed.status).toBe(200);
       expect(JSON.stringify(diffed.body)).toContain("settings.title");
+    });
+
+    describe("end-to-end diff routes", () => {
+      async function publishPortfolio(user, portfolio) {
+        await portfolioDraftService.ensureDraft(portfolio._id);
+        const res = await request(ownerApp)
+          .post(`/api/portfolios/${portfolio._id}/publish`)
+          .set("x-test-user-id", String(user._id));
+        expect(res.status).toBe(200);
+        return res.body.versionNumber;
+      }
+
+      it("returns zero diff for unchanged site against draft and published", async () => {
+        const user = await createTestUser();
+        const portfolio = await createPortfolio(user._id, {
+          title: "Stable Site",
+          sections: [
+            { type: "summary", order: 0, data: { name: "Pat" } },
+            { type: "about", order: 1, data: { body: "Hello" } },
+          ],
+        });
+        const versionNumber = await publishPortfolio(user, portfolio);
+
+        for (const against of ["draft", "published"]) {
+          const res = await request(ownerApp)
+            .get(`/api/portfolios/${portfolio._id}/versions/${versionNumber}/diff?against=${against}`)
+            .set("x-test-user-id", String(user._id));
+          expect(res.status).toBe(200);
+          expect(res.body.diff.summary).toEqual({ added: 0, removed: 0, moved: 0, changed: 0 });
+        }
+      });
+
+      it("reports one section data change after a real section edit", async () => {
+        const user = await createTestUser();
+        const portfolio = await createPortfolio(user._id, {
+          title: "Edit Site",
+          sections: [
+            { type: "summary", order: 0, data: { name: "Before" } },
+            { type: "about", order: 1, data: { body: "Static" } },
+          ],
+        });
+        const versionNumber = await publishPortfolio(user, portfolio);
+        const live = await Portfolio.findById(portfolio._id).lean();
+        const summaryId = live.sections.find((s) => s.type === "summary")._id.toString();
+
+        const patched = await request(ownerApp)
+          .patch(`/api/portfolios/${portfolio._id}/sections/${summaryId}`)
+          .set("x-test-user-id", String(user._id))
+          .send({ data: { name: "After edit" } });
+        expect(patched.status).toBe(200);
+
+        const res = await request(ownerApp)
+          .get(`/api/portfolios/${portfolio._id}/versions/${versionNumber}/diff?against=draft`)
+          .set("x-test-user-id", String(user._id));
+        expect(res.status).toBe(200);
+        expect(res.body.diff.summary).toMatchObject({ added: 0, removed: 0, changed: 1 });
+        expect(res.body.diff.changes.some((c) => c.sectionType === "summary" && c.kind === "changed")).toBe(
+          true
+        );
+      });
+
+      it("reports reorder without spurious add/remove", async () => {
+        const user = await createTestUser();
+        const portfolio = await createPortfolio(user._id, {
+          title: "Reorder Site",
+          sections: [
+            { type: "summary", order: 0, data: { name: "One" } },
+            { type: "about", order: 1, data: { body: "Two" } },
+          ],
+        });
+        const versionNumber = await publishPortfolio(user, portfolio);
+        const live = await Portfolio.findById(portfolio._id).lean();
+        const ordered = [...live.sections].sort((a, b) => a.order - b.order);
+        const reorderedIds = [ordered[1]._id.toString(), ordered[0]._id.toString()];
+
+        const reorder = await request(ownerApp)
+          .patch(`/api/portfolios/${portfolio._id}/reorder`)
+          .set("x-test-user-id", String(user._id))
+          .send({ orderedIds: reorderedIds });
+        expect(reorder.status).toBe(200);
+
+        const res = await request(ownerApp)
+          .get(`/api/portfolios/${portfolio._id}/versions/${versionNumber}/diff?against=draft`)
+          .set("x-test-user-id", String(user._id));
+        expect(res.status).toBe(200);
+        expect(res.body.diff.summary.added).toBe(0);
+        expect(res.body.diff.summary.removed).toBe(0);
+        expect(res.body.diff.summary.moved).toBeGreaterThanOrEqual(1);
+        expect(res.body.diff.summary.changed).toBe(0);
+      });
     });
 
     it("records a version when MCP add_component mutates the draft", async () => {
