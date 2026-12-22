@@ -66,6 +66,71 @@ function validateOrderIdParam(req, res, next) {
   return next();
 }
 
+function validateIntegrationIdParam(req, res, next) {
+  const { integrationId } = req.params;
+  if (!mongoose.isValidObjectId(integrationId)) {
+    return sendProblem(res, {
+      status: 400,
+      title: "Bad request",
+      detail: "Invalid integrationId",
+      code: "invalid_integration_id",
+    });
+  }
+  return next();
+}
+
+function validateAppIdParam(req, res, next) {
+  const { appId } = req.params;
+  if (!mongoose.isValidObjectId(appId)) {
+    return sendProblem(res, {
+      status: 400,
+      title: "Bad request",
+      detail: "Invalid appId",
+      code: "invalid_app_id",
+    });
+  }
+  return next();
+}
+
+function validatePartnerKeyIdParam(req, res, next) {
+  const { keyId } = req.params;
+  if (!mongoose.isValidObjectId(keyId)) {
+    return sendProblem(res, {
+      status: 400,
+      title: "Bad request",
+      detail: "Invalid keyId",
+      code: "invalid_key_id",
+    });
+  }
+  return next();
+}
+
+function validateWebhookEndpointIdParam(req, res, next) {
+  const { endpointId } = req.params;
+  if (!mongoose.isValidObjectId(endpointId)) {
+    return sendProblem(res, {
+      status: 400,
+      title: "Bad request",
+      detail: "Invalid endpointId",
+      code: "invalid_endpoint_id",
+    });
+  }
+  return next();
+}
+
+function validateWebhookDeliveryIdParam(req, res, next) {
+  const { deliveryId } = req.params;
+  if (!mongoose.isValidObjectId(deliveryId)) {
+    return sendProblem(res, {
+      status: 400,
+      title: "Bad request",
+      detail: "Invalid deliveryId",
+      code: "invalid_delivery_id",
+    });
+  }
+  return next();
+}
+
 function validatePaymentIdParam(req, res, next) {
   const { paymentId } = req.params;
   if (!mongoose.isValidObjectId(paymentId)) {
@@ -86,4 +151,9 @@ module.exports = {
   validateCustomerIdParam,
   validateOrderIdParam,
   validatePaymentIdParam,
+  validateIntegrationIdParam,
+  validateAppIdParam,
+  validatePartnerKeyIdParam,
+  validateWebhookEndpointIdParam,
+  validateWebhookDeliveryIdParam,
 };

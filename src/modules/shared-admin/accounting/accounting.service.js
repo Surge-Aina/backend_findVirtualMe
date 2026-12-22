@@ -31,6 +31,7 @@ const {
   renderPrintableHtml,
 } = require("./accounting.documentResponse");
 const { redactPiiForLog } = require("../sharedAdminPii");
+const { emitPeriodLockIntegrationEvent } = require("../integrations/accountingIntegrations");
 
 const DOCUMENT_REQUEST_FIELDS = {
   invoice: new Set(["kind", "orderId"]),
@@ -276,7 +277,16 @@ async function setPeriodLock(orgId, actor, body) {
   } finally {
     await session.endSession();
   }
-  return { closedThrough: (await getOrCreateSettingsDoc(orgId)).closedThrough };
+  const closedThrough = (await getOrCreateSettingsDoc(orgId)).closedThrough;
+  const eventType =
+    closedThrough && (!previous || closedThrough > previous) ? "period.closed" : "period.reopened";
+  setImmediate(() => {
+    emitPeriodLockIntegrationEvent(orgId, eventType, {
+      closedThrough,
+      previousClosedThrough: previous,
+    }).catch(() => {});
+  });
+  return { closedThrough };
 }
 
 async function listPeriodLockHistory(orgId, actor, query = {}) {

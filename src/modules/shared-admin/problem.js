@@ -58,6 +58,7 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
       "already_invited",
       "invite_not_pending",
       "too_many_invites",
+      "endpoint_disabled",
     ]);
     const code = known.has(err.code) ? err.code : "conflict";
     const title =
@@ -94,6 +95,14 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
       code,
     });
   }
+  if (status === 429) {
+    return sendProblem(res, {
+      status: 429,
+      title: "Too many requests",
+      detail: err.message,
+      code: err.code === "too_many_requests" ? "too_many_requests" : "too_many_requests",
+    });
+  }
   if (status === 422) {
     const known422 = new Set(["idempotency_key_reused", "role_not_assignable"]);
     const code = known422.has(err.code) ? err.code : "unprocessable_entity";
@@ -106,11 +115,15 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
     return sendProblem(res, { status: 422, title, detail: err.message, code });
   }
   if (status === 503) {
+    const code =
+      err.code === "credential_storage_unconfigured"
+        ? "credential_storage_unconfigured"
+        : "service_unavailable";
     return sendProblem(res, {
       status: 503,
       title: "Service unavailable",
       detail: err.message,
-      code: err.code === "service_unavailable" ? "service_unavailable" : "service_unavailable",
+      code,
     });
   }
   if (status === 501) {

@@ -27,6 +27,7 @@ const {
   assertPaymentLedgerNotInClosedPeriod,
 } = require("./accounting/accounting.periodLock");
 const { redactPiiForLog } = require("./sharedAdminPii");
+const { emitOrderPaymentIntegrationEvent } = require("./integrations/orderIntegrations");
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -237,6 +238,9 @@ async function persistPaymentEvent(orgId, orderDoc, paymentDoc, eventType) {
     orderId: orderDoc._id,
     eventType,
     payload,
+  });
+  setImmediate(() => {
+    emitOrderPaymentIntegrationEvent(orgId, eventType, payload).catch(() => {});
   });
   console.info(
     "shared_admin_order_event",

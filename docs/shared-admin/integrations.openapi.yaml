@@ -70,6 +70,16 @@ info:
     signing secret and the same format. The platform accepts either header and uses the same
     deprecation date.
 
+    **Signing-secret rotation (zero downtime).** `rotateWebhookEndpointSecret` replaces an
+    endpoint's signing secret with a new one, shown once. The previous secret stays valid for a grace
+    window (default 24 hours, 0 to 7 days), as in Svix's dual-secret rotation model. During the
+    window every signature header carries one `v1=` value per valid secret, separated the same way:
+    `t=<unix>,v1=<hex with the new secret>,v1=<hex with the previous secret>`. A receiver MUST accept
+    the delivery if **any** `v1` value matches the secret it holds, so it can switch to the new secret
+    at any time in the window. After `previousSecretExpiresAt` only the new secret signs. Rotating
+    again during a window replaces the previous secret with the one that was current, and starts a
+    new window.
+
     ## Feature flag
     The whole module ships behind the flag `integrations`, **off by default**. While off, every
     operation returns `503` problem+json with `code: module_disabled`. This holds for every module,
@@ -639,6 +649,88 @@ paths:
         '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
         '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
         '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/webhook-endpoints/{endpointId}/test:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/EndpointId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: testWebhookEndpoint
+      tags: [Webhook endpoints]
+      summary: Send a test event to a webhook endpoint
+      description: |
+        Queues one `webhook.test` delivery to this endpoint only (the test-event ping, modelled on
+        Svix's `webhook.test` message). It is sent even if the endpoint does not subscribe to
+        `webhook.test`, and it appears in the delivery log like any other delivery, with its
+        attempts. `webhook.test` is never sent by platform activity and cannot be subscribed to.
+        The target URL is checked again before sending (SSRF protection). The payload carries ids and
+        a fixed message only, never personal data:
+
+        ```json
+        {"id": "evt_...", "type": "webhook.test", "createdAt": "...", "orgId": "...", "apiVersion": "...",
+         "data": {"endpointId": "whe_01", "message": "This is a test event."}}
+        ```
+      x-permission: webhooks:write
+      responses:
+        '202':
+          description: The test delivery was queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409':
+          description: "The endpoint is disabled (`code: endpoint_disabled`). Enable it first."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../_common/common.yaml#/components/schemas/Problem'
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/webhook-endpoints/{endpointId}/rotate-secret:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/EndpointId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: rotateWebhookEndpointSecret
+      tags: [Webhook endpoints]
+      summary: Rotate a webhook endpoint's signing secret
+      description: |
+        Creates a new signing secret and returns it **once** in `signingSecret`. The secret that was
+        current becomes the previous secret and keeps signing alongside the new one for
+        `gracePeriodSeconds` (see "Signing-secret rotation" above), so receivers can switch without
+        downtime. `gracePeriodSeconds: 0` retires the old secret at once. The body is optional.
+        Secrets are never returned by any other operation.
+      x-permission: webhooks:write
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookSecretRotate'
+      responses:
+        '200':
+          description: Rotated. The new secret is shown once.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookSecretRotated'
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
   /orgs/{orgId}/webhook-deliveries:
     parameters:
       - $ref: '../_common/common.yaml#/components/parameters/OrgId'
@@ -706,7 +798,11 @@ paths:
       operationId: redeliverWebhookDelivery
       tags: [Webhook deliveries]
       summary: Retry a delivery now
-      description: Resets the delivery to `pending`, schedules it immediately and queues it. Does not reset `attemptCount`.
+      description: |
+        Manual retry (replay) of a delivery: resets it to `pending`, schedules it immediately and
+        queues it. The same event envelope (same `envelopeId`) is sent again, signed with the
+        endpoint's current secret(s). Does not reset `attemptCount`; the manual attempt is added to
+        the delivery's attempt log.
       x-permission: webhooks:write
       responses:
         '202':
@@ -1155,8 +1251,46 @@ components:
           description: Subscribed event types, or `*` for all.
           items: {type: string}
         enabled: {type: boolean}
+        secretRotatedAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: When the signing secret was last rotated; `null` if it never was.
+        previousSecretExpiresAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: |
+            End of the rotation grace window, while the previous secret still signs alongside the
+            current one. `null` when there is no previous secret or the window has ended.
         createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
         updatedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+    WebhookSecretRotate:
+      type: object
+      additionalProperties: false
+      properties:
+        gracePeriodSeconds:
+          type: integer
+          minimum: 0
+          maximum: 604800
+          default: 86400
+          description: How long the previous secret keeps signing. Default 24 hours, at most 7 days; `0` retires it at once.
+      examples:
+        - gracePeriodSeconds: 86400
+    WebhookSecretRotated:
+      type: object
+      required: [endpoint, signingSecret, previousSecretExpiresAt]
+      properties:
+        endpoint: {$ref: '#/components/schemas/WebhookEndpoint'}
+        signingSecret:
+          type: string
+          readOnly: true
+          description: The new HMAC-SHA256 signing secret. Shown once.
+        previousSecretExpiresAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: Until when the previous secret still signs; `null` when it was retired at once.
     WebhookEndpointCreate:
       type: object
       required: [url, events]
@@ -1219,9 +1353,10 @@ components:
           nextAttemptAt: null
           lastHttpStatus: 502
           lastError: HTTP 502
+          lastLatencyMs: 812
           createdAt: '2026-12-02T08:00:00Z'
           updatedAt: '2026-12-02T12:00:00Z'
-      required: [id, endpointId, endpointUrl, envelopeId, eventType, status, attemptCount, nextAttemptAt, lastHttpStatus, lastError, createdAt, updatedAt]
+      required: [id, endpointId, endpointUrl, envelopeId, eventType, status, attemptCount, nextAttemptAt, lastHttpStatus, lastError, lastLatencyMs, createdAt, updatedAt]
       properties:
         id: {type: string}
         endpointId: {type: string}
@@ -1242,16 +1377,63 @@ components:
         lastError:
           type: [string, 'null']
           description: Short reason such as `HTTP 502`. Never contains response bodies or secrets.
+        lastLatencyMs:
+          type: [integer, 'null']
+          minimum: 0
+          description: Round-trip time of the last attempt in milliseconds; `null` when no attempt was made or none was recorded.
         createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
         updatedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+    WebhookDeliveryAttempt:
+      type: object
+      description: |
+        One recorded attempt to POST a delivery to its endpoint (the delivery-attempts log, modelled
+        on Svix message attempts). Strictly non-PII: status codes, timing and a short reason only,
+        never response bodies, headers or secrets.
+      required: [id, attemptNumber, trigger, outcome, httpStatus, latencyMs, error, attemptedAt]
+      properties:
+        id: {type: string}
+        attemptNumber:
+          type: integer
+          minimum: 1
+          description: Position of this attempt in the delivery's history, starting at 1.
+        trigger:
+          type: string
+          enum: [initial, automatic_retry, manual_retry]
+          description: What caused the attempt; `manual_retry` is a call to `redeliverWebhookDelivery`.
+        outcome:
+          type: string
+          enum: [delivered, failed]
+        httpStatus:
+          type: [integer, 'null']
+          description: The endpoint's response status; `null` when no response was received.
+        latencyMs:
+          type: [integer, 'null']
+          minimum: 0
+        error:
+          type: [string, 'null']
+          description: Short reason such as `HTTP 502`, `Timed out` or `Network error`. `null` when delivered.
+        attemptedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+      examples:
+        - id: att_01
+          attemptNumber: 1
+          trigger: initial
+          outcome: failed
+          httpStatus: 502
+          latencyMs: 812
+          error: HTTP 502
+          attemptedAt: '2026-12-02T08:00:01Z'
     WebhookDeliveryDetail:
       allOf:
         - $ref: '#/components/schemas/WebhookDelivery'
         - type: object
-          required: [payload]
+          required: [payload, attempts]
           properties:
             payload:
               $ref: '#/components/schemas/EventEnvelope'
+            attempts:
+              type: array
+              description: Every recorded attempt, oldest first. Empty for deliveries made before attempt logging started.
+              items: {$ref: '#/components/schemas/WebhookDeliveryAttempt'}
     EventEnvelope:
       type: object
       description: The event body POSTed to endpoints.
