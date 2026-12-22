@@ -20,6 +20,8 @@ app.use("/stripe-webhook", stripeWebhookRoutes);
 app.use(express.json({ limit: "1mb" }));
 
 mountModules(app);
+const { mountSiteExport } = require("./modules/site-export/mountSiteExport");
+mountSiteExport(app);
 mountLegacy(app);
 
 app.use(httpErrorHandler);

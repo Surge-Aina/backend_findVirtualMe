@@ -1,0 +1,64 @@
+function renderCss() {
+  return `/* FindVirtualMe static export — deterministic baseline styles */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  color: #111827;
+  background: #f9fafb;
+}
+main {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 3rem;
+}
+.fvm-section {
+  background: #fff;
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.fvm-hero h1 {
+  margin: 0 0 0.5rem;
+  font-size: 2rem;
+}
+.fvm-lead {
+  margin: 0;
+  color: #4b5563;
+}
+.fvm-list,
+.fvm-hours,
+.fvm-social {
+  padding-left: 1.25rem;
+}
+.fvm-gallery img,
+.fvm-post img,
+.fvm-profile {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+}
+.fvm-faq dt {
+  font-weight: 600;
+  margin-top: 0.75rem;
+}
+.fvm-faq dd {
+  margin: 0.25rem 0 0.75rem;
+}
+blockquote {
+  margin: 1rem 0;
+  padding-left: 1rem;
+  border-left: 3px solid #dbeafe;
+}
+`;
+}
+
+module.exports = {
+  renderCss,
+};
