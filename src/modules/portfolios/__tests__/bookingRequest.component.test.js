@@ -28,6 +28,8 @@ jest.mock("openai", () =>
   }))
 );
 
+const { componentIdForBlockType } = require("../models/componentRegistry");
+
 const mockSendGenericContactEmails = jest.fn().mockResolvedValue(undefined);
 jest.mock("../../../shared/services/emailService", () => ({
   sendGenericContactEmails: (...args) => mockSendGenericContactEmails(...args),
@@ -74,6 +76,31 @@ async function issueWriteKey() {
     scopes: ["sites:read", "sites:write"],
     name: `Write-${nonce()}`,
   });
+}
+
+function seedBookingRequestAndServicesSections() {
+  return [
+    { type: "hero", order: 0, data: { headline: "Welcome" } },
+    {
+      type: "services",
+      order: 1,
+      data: {
+        title: "Offerings",
+        items: [{ title: "Consult", description: "Standard visit." }],
+      },
+    },
+    {
+      type: "bookingRequest",
+      order: 2,
+      data: {
+        sectionTitle: "Book",
+        timezone: "America/New_York",
+        minNoticeHours: 0,
+        daysAheadMax: 30,
+        services: [{ name: "Consult" }],
+      },
+    },
+  ];
 }
 
 async function addPublishedBookingSection(site, props = {}) {
@@ -185,6 +212,60 @@ describe("BookingRequest feature component", () => {
       });
       expect(res.status).toBe(404);
       expect(res.body.code).toBe("FEATURE_COMPONENT_BOOKING_DISABLED");
+    });
+
+    it("keeps stored bookingRequest sections addressable like main when the gate is off", async () => {
+      const site = await createOwnerPortfolio({ sections: seedBookingRequestAndServicesSections() });
+      const servicesSection = site.sections.find((s) => s.type === "services");
+      const bookingSection = site.sections.find((s) => s.type === "bookingRequest");
+      const servicesSectionId = servicesSection._id.toString();
+      const bookingSectionId = bookingSection._id.toString();
+      const readKey = await createKey({
+        userId: TEST_USER_ID,
+        scopes: ["sites:read"],
+        name: "Read",
+      });
+      const writeKey = await issueWriteKey();
+
+      expect(componentIdForBlockType("bookingRequest")).toBe("BookingRequest");
+
+      const ownerListed = await request(ownerApp).get(`/api/portfolios/components?siteId=${site._id}`);
+      expect(ownerListed.status).toBe(200);
+      expect(ownerListed.body.config.components.BookingRequest).toBeUndefined();
+      const ownerTypes = ownerListed.body.data.content.map((c) => c.type);
+      expect(ownerTypes).toEqual(["Services", "BookingRequest"]);
+
+      const publicListed = await request(publicApp)
+        .get(`/api/public/v1/sites/${site._id}/components`)
+        .set("Authorization", `Bearer ${readKey.secret}`);
+      expect(publicListed.status).toBe(200);
+      const publicTypes = publicListed.body.data.data.content.map((c) => c.type);
+      expect(publicTypes).toEqual(["Services", "BookingRequest"]);
+
+      const patched = await request(publicApp)
+        .patch(`/api/public/v1/sites/${site._id}/components/${bookingSectionId}`)
+        .set("Authorization", `Bearer ${writeKey.secret}`)
+        .send({
+          props: {
+            sectionTitle: "Cannot edit",
+            timezone: "America/New_York",
+            services: [{ name: "Consult" }],
+          },
+        });
+      expect(patched.status).toBe(404);
+      expect(patched.body.error.code).toBe("FEATURE_COMPONENT_BOOKING_DISABLED");
+
+      const reorder = await request(publicApp)
+        .post(`/api/public/v1/sites/${site._id}/components/reorder`)
+        .set("Authorization", `Bearer ${writeKey.secret}`)
+        .send({ sectionIds: [servicesSectionId, bookingSectionId] });
+      expect(reorder.status).toBe(200);
+      expect(reorder.body.data.sections.map((s) => s.type)).toEqual(["Services", "BookingRequest"]);
+
+      const deleted = await request(publicApp)
+        .delete(`/api/public/v1/sites/${site._id}/components/${bookingSectionId}`)
+        .set("Authorization", `Bearer ${writeKey.secret}`);
+      expect(deleted.status).toBe(200);
     });
   });
 
