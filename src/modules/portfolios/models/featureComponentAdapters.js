@@ -468,24 +468,14 @@ function bookingRequestPuckToSection(puckProps = {}, existing = {}) {
 
 function voucherOfferPuckToSection(puckProps = {}, existing = {}) {
   const voucherId = puckProps.voucherId || existing.userVoucherId || existing.voucherId || "";
-  const merged = {
+  return {
     ...preserveEditorMeta(existing),
-    ...existing,
     sectionTitle: puckProps.title || existing.sectionTitle || "Special offer",
     userVoucherId: voucherId,
-    description: puckProps.description || "",
+    description: puckProps.description ?? "",
     cta: puckProps.cta || "Learn more",
     ctaUrl: puckProps.ctaUrl || "",
   };
-  delete merged.title;
-  delete merged.voucherId;
-  delete merged.code;
-  delete merged.codes;
-  delete merged.redemptionCount;
-  delete merged.redemptions;
-  delete merged.redemption_count;
-  delete merged.voucherCode;
-  return merged;
 }
 
 const ADAPTERS = {

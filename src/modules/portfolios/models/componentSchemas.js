@@ -50,11 +50,50 @@ function assertAllowedKey(key, path) {
 
 const PATH_SEGMENT = /^[a-zA-Z0-9_.~%-]*$/;
 const PATH_QUERY = /^[a-zA-Z0-9&=%_.~+-]*$/;
+const ENCODED_DOT_SEGMENTS = /%2e/i;
+const ENCODED_SLASH_OR_BACKSLASH = /%(?:2f|5c)/i;
+
+function decodeUrlPathSegment(segment) {
+  try {
+    return decodeURIComponent(segment.replace(/\+/g, " "));
+  } catch (_err) {
+    return segment;
+  }
+}
+
+function assertNoEncodedTraversalInUrl(raw, parsed, path) {
+  const lower = String(raw).toLowerCase();
+  if (ENCODED_DOT_SEGMENTS.test(lower) || ENCODED_SLASH_OR_BACKSLASH.test(lower)) {
+    throw new ComponentConfigError(`${path} must not contain encoded path traversal`, {
+      code: "invalid_component_config",
+      details: { field: path },
+    });
+  }
+  const segments = String(parsed.pathname || "")
+    .split("/")
+    .filter(Boolean);
+  for (const segment of segments) {
+    const decoded = decodeUrlPathSegment(segment);
+    if (decoded === ".." || decoded === ".") {
+      throw new ComponentConfigError(`${path} must not contain path traversal`, {
+        code: "invalid_component_config",
+        details: { field: path },
+      });
+    }
+  }
+}
 
 function validateHttpUrlWithHost(value, path) {
   const trimmed = String(value).trim();
   if (!trimmed) {
     throw new ComponentConfigError(`${path} must be a non-empty http(s) URL`, {
+      code: "invalid_component_config",
+      details: { field: path },
+    });
+  }
+  const withoutScheme = trimmed.replace(/^https?:\/\//i, "");
+  if (withoutScheme.startsWith("/")) {
+    throw new ComponentConfigError(`${path} must include a host`, {
       code: "invalid_component_config",
       details: { field: path },
     });
@@ -80,6 +119,7 @@ function validateHttpUrlWithHost(value, path) {
       details: { field: path },
     });
   }
+  assertNoEncodedTraversalInUrl(trimmed, parsed, path);
   return trimmed;
 }
 
