@@ -6,6 +6,8 @@ const { isComponentVideoEnabled } = require("../../../shared/config/featureCompo
 const { isComponentTeamEnabled } = require("../../../shared/config/featureComponentTeam");
 const { isComponentStatsEnabled } = require("../../../shared/config/featureComponentStats");
 const { isComponentProjectsEnabled } = require("../../../shared/config/featureComponentProjects");
+const { isComponentCertificationsEnabled } = require("../../../shared/config/featureComponentCertifications");
+const { isComponentClientLogosEnabled } = require("../../../shared/config/featureComponentClientLogos");
 
 /**
  * Feature component registry shaped for Puck (https://github.com/puckeditor/puck, MIT).
@@ -45,6 +47,9 @@ const LEGACY_TYPE_ALIASES = Object.freeze({
   team: "Team",
   stats: "Stats",
   projects: "Projects",
+  certifications: "Certifications",
+  clientLogos: "ClientLogos",
+  client_logos: "ClientLogos",
 });
 
 const ROOT_CONFIG = Object.freeze({
@@ -364,6 +369,72 @@ const PUCK_COMPONENTS = Object.freeze({
       blockType: "projects",
     },
   },
+  Certifications: {
+    label: "Certifications",
+    fields: {
+      sectionTitle: { type: "text", label: "Section title", maxLength: 120 },
+      items: {
+        type: "array",
+        label: "Certifications",
+        min: 0,
+        max: 48,
+        arrayFields: {
+          name: { type: "text", label: "Name", maxLength: 200 },
+          issuer: { type: "text", label: "Issuer", maxLength: 200 },
+          credentialId: { type: "text", label: "Credential ID", maxLength: 120 },
+          earnedDate: { type: "text", label: "Earned date", maxLength: 40 },
+          expiresDate: { type: "text", label: "Expires date", maxLength: 40 },
+          url: { type: "text", label: "Credential URL", maxLength: 2048 },
+        },
+        defaultItemProps: {
+          name: "",
+          issuer: "",
+          credentialId: "",
+          earnedDate: "",
+          expiresDate: "",
+          url: "",
+        },
+      },
+    },
+    defaultProps: {
+      sectionTitle: "Certifications",
+      items: [],
+    },
+    metadata: {
+      blockType: "certifications",
+    },
+  },
+  ClientLogos: {
+    label: "Client logos",
+    fields: {
+      sectionTitle: { type: "text", label: "Section title", maxLength: 120 },
+      sectionIntro: { type: "textarea", label: "Section intro", maxLength: 500 },
+      items: {
+        type: "array",
+        label: "Logos",
+        min: 0,
+        max: 48,
+        arrayFields: {
+          name: { type: "text", label: "Name", maxLength: 200 },
+          logoUrl: { type: "text", label: "Logo image URL", maxLength: 2048 },
+          url: { type: "text", label: "Link URL", maxLength: 2048 },
+        },
+        defaultItemProps: {
+          name: "",
+          logoUrl: "",
+          url: "",
+        },
+      },
+    },
+    defaultProps: {
+      sectionTitle: "Trusted by",
+      sectionIntro: "",
+      items: [],
+    },
+    metadata: {
+      blockType: "clientLogos",
+    },
+  },
   Stats: {
     label: "Statistics",
     fields: {
@@ -679,6 +750,14 @@ const FEATURE_GATED_COMPONENTS = Object.freeze({
     isEnabled: isComponentProjectsEnabled,
     disabledCode: "FEATURE_COMPONENT_PROJECTS_DISABLED",
   },
+  Certifications: {
+    isEnabled: isComponentCertificationsEnabled,
+    disabledCode: "FEATURE_COMPONENT_CERTIFICATIONS_DISABLED",
+  },
+  ClientLogos: {
+    isEnabled: isComponentClientLogosEnabled,
+    disabledCode: "FEATURE_COMPONENT_CLIENT_LOGOS_DISABLED",
+  },
 });
 
 const COMPONENT_ENABLED_CHECKS = Object.freeze(
@@ -694,6 +773,8 @@ const VIDEO_DISABLED_CODE = FEATURE_GATED_COMPONENTS.VideoEmbed.disabledCode;
 const TEAM_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Team.disabledCode;
 const STATS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Stats.disabledCode;
 const PROJECTS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Projects.disabledCode;
+const CERTIFICATIONS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Certifications.disabledCode;
+const CLIENT_LOGOS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.ClientLogos.disabledCode;
 
 function resolvePuckComponentType(typeOrLegacyId) {
   if (typeof typeOrLegacyId !== "string") return null;
@@ -756,6 +837,8 @@ function componentIdForBlockType(blockType) {
     if (type === "Team" && !isComponentCatalogEnabled(type)) return null;
     if (type === "Stats" && !isComponentCatalogEnabled(type)) return null;
     if (type === "Projects" && !isComponentCatalogEnabled(type)) return null;
+    if (type === "Certifications" && !isComponentCatalogEnabled(type)) return null;
+    if (type === "ClientLogos" && !isComponentCatalogEnabled(type)) return null;
     return type;
   }
   return null;
@@ -830,4 +913,6 @@ module.exports = {
   TEAM_DISABLED_CODE,
   STATS_DISABLED_CODE,
   PROJECTS_DISABLED_CODE,
+  CERTIFICATIONS_DISABLED_CODE,
+  CLIENT_LOGOS_DISABLED_CODE,
 };

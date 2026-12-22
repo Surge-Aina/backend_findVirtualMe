@@ -52,6 +52,10 @@ const DATA_MAPPING = Object.freeze({
     "Healthcare-style counters (yearsExperience, patientsServed, successRate, doctorsCount, visibility, showStatsSection). Registered when FEATURE_COMPONENT_STATS_ENABLED is true.",
   projects:
     "Portfolio projects (sectionTitle, items with name/time/description/about/githubUrl/liveUrl/link). Registered when FEATURE_COMPONENT_PROJECTS_ENABLED is true.",
+  certifications:
+    "Credentials (sectionTitle, items with name/issuer/credentialId/earnedDate/expiresDate/url). Registered when FEATURE_COMPONENT_CERTIFICATIONS_ENABLED is true.",
+  clientLogos:
+    "Partner logos (sectionTitle, sectionIntro, items with name/logoUrl/url). Registered when FEATURE_COMPONENT_CLIENT_LOGOS_ENABLED is true.",
 });
 
 function sectionIdStr(section) {

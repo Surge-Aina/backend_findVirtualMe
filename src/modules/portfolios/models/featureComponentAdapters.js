@@ -480,6 +480,40 @@ function projectsPuckToSection(puckProps = {}, existing = {}) {
   };
 }
 
+function certificationsSectionToPuck(sectionData = {}) {
+  return {
+    sectionTitle: sectionData.sectionTitle || "Certifications",
+    items: Array.isArray(sectionData.items) ? copyJson(sectionData.items) : [],
+  };
+}
+
+function certificationsPuckToSection(puckProps = {}, existing = {}) {
+  return {
+    ...preserveEditorMeta(existing),
+    ...existing,
+    sectionTitle: puckProps.sectionTitle ?? existing.sectionTitle,
+    items: copyJson(puckProps.items || []),
+  };
+}
+
+function clientLogosSectionToPuck(sectionData = {}) {
+  return {
+    sectionTitle: sectionData.sectionTitle || "Trusted by",
+    sectionIntro: sectionData.sectionIntro || "",
+    items: Array.isArray(sectionData.items) ? copyJson(sectionData.items) : [],
+  };
+}
+
+function clientLogosPuckToSection(puckProps = {}, existing = {}) {
+  return {
+    ...preserveEditorMeta(existing),
+    ...existing,
+    sectionTitle: puckProps.sectionTitle ?? existing.sectionTitle,
+    sectionIntro: puckProps.sectionIntro ?? existing.sectionIntro ?? "",
+    items: copyJson(puckProps.items || []),
+  };
+}
+
 function teamSectionToPuck(sectionData = {}) {
   return {
     sectionTitle: sectionData.sectionTitle || "Our team",
@@ -669,6 +703,14 @@ const ADAPTERS = {
   Projects: {
     toPuck: projectsSectionToPuck,
     toSection: projectsPuckToSection,
+  },
+  Certifications: {
+    toPuck: certificationsSectionToPuck,
+    toSection: certificationsPuckToSection,
+  },
+  ClientLogos: {
+    toPuck: clientLogosSectionToPuck,
+    toSection: clientLogosPuckToSection,
   },
 };
 
