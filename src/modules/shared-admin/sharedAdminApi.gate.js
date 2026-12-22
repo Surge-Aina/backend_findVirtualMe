@@ -6,6 +6,9 @@ const { isSharedAdminOrdersModuleEnabled } = require("../../shared/config/shared
 const {
   isSharedAdminAccountingModuleEnabled,
 } = require("../../shared/config/sharedAdminAccounting");
+const {
+  isSharedAdminIntegrationsModuleEnabled,
+} = require("../../shared/config/sharedAdminIntegrations");
 const { sendProblem } = require("./problem");
 
 function sharedAdminApiGate(req, res, next) {
@@ -56,9 +59,22 @@ function sharedAdminAccountingModuleGate(req, res, next) {
   return next();
 }
 
+function sharedAdminIntegrationsModuleGate(req, res, next) {
+  if (!isSharedAdminIntegrationsModuleEnabled()) {
+    return sendProblem(res, {
+      status: 503,
+      title: "Service unavailable",
+      detail: "Shared admin integrations module is disabled",
+      code: "module_disabled",
+    });
+  }
+  return next();
+}
+
 module.exports = {
   sharedAdminApiGate,
   sharedAdminCustomersModuleGate,
   sharedAdminOrdersModuleGate,
   sharedAdminAccountingModuleGate,
+  sharedAdminIntegrationsModuleGate,
 };

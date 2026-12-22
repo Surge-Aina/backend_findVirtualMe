@@ -6,7 +6,7 @@ const Account = require("../../account-teams/models/Account");
 const AccountMembership = require("../../account-teams/models/AccountMembership");
 const User = require("../../../shared/models/User");
 const SharedAdminCustomer = require("../models/SharedAdminCustomer");
-const SharedAdminCustomerEvent = require("../models/SharedAdminCustomerEvent");
+const SharedAdminIntegrationOutboxEvent = require("../models/SharedAdminIntegrationOutboxEvent");
 const SharedAdminOrder = require("../models/SharedAdminOrder");
 const sharedAdminRoutes = require("../sharedAdmin.routes");
 const {
@@ -587,7 +587,7 @@ describe("shared-admin customers API", () => {
       .set("Idempotency-Key", `idem-${nonce()}`)
       .send({ name: "Noop", email: `noop.${nonce()}@example.test`, phone: "+14155550700" });
     const id = create.body.id;
-    await SharedAdminCustomerEvent.deleteMany({ customerId: id });
+    await SharedAdminIntegrationOutboxEvent.deleteMany({ org: account._id });
 
     const patch = await request(app)
       .patch(`/api/admin/orgs/${account._id}/customers/${id}`)
@@ -596,7 +596,7 @@ describe("shared-admin customers API", () => {
       .send({ company: create.body.company });
     expect(patch.status).toBe(200);
     expect(patch.body.version).toBe(1);
-    expect(await SharedAdminCustomerEvent.countDocuments({ customerId: id })).toBe(0);
+    expect(await SharedAdminIntegrationOutboxEvent.countDocuments({ org: account._id })).toBe(0);
   });
 
   it("returns 422 when create omits email and phone", async () => {
@@ -623,15 +623,15 @@ describe("shared-admin customers API", () => {
         phone: "+14155550600",
       });
     expect(create.status).toBe(201);
-    const events = await SharedAdminCustomerEvent.find({ org: account._id }).lean();
+    const events = await SharedAdminIntegrationOutboxEvent.find({ org: account._id }).lean();
     expect(events).toHaveLength(1);
     expect(events[0].eventType).toBe("customer.created");
-    expect(events[0].payload).toMatchObject({
+    expect(events[0].envelope.data).toMatchObject({
       status: "active",
       version: 1,
       changed: [],
     });
-    expect(Object.keys(events[0].payload).sort()).toEqual(
+    expect(Object.keys(events[0].envelope.data).sort()).toEqual(
       ["changed", "customerEventId", "customerId", "status", "version"].sort()
     );
   });

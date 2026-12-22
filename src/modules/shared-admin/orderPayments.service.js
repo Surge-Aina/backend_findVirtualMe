@@ -27,6 +27,7 @@ const {
   assertPaymentLedgerNotInClosedPeriod,
 } = require("./accounting/accounting.periodLock");
 const { redactPiiForLog } = require("./sharedAdminPii");
+const { emitOrderPaymentIntegrationEvent, orderTotalsForEvent } = require("./integrations/orderIntegrations");
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -210,17 +211,6 @@ async function persistIdempotency(orgId, operation, idempotencyKey, scopeKey, re
   }
 }
 
-function formatOrderTotals(doc) {
-  return {
-    subtotalCents: doc.subtotalCents,
-    taxCents: doc.taxCents ?? 0,
-    totalCents: doc.totalCents,
-    paidTotal: doc.paidTotalCents ?? 0,
-    refundedTotal: doc.refundedTotalCents ?? 0,
-    refundableAmount: doc.refundableAmountCents ?? 0,
-  };
-}
-
 async function persistPaymentEvent(orgId, orderDoc, paymentDoc, eventType) {
   const payload = {
     orderEventId: new mongoose.Types.ObjectId().toString(),
@@ -230,13 +220,16 @@ async function persistPaymentEvent(orgId, orderDoc, paymentDoc, eventType) {
     amount: paymentDoc.amount,
     currency: orderDoc.currency || "USD",
     paymentStatus: orderDoc.paymentStatus,
-    totals: formatOrderTotals(orderDoc),
+    totals: orderTotalsForEvent(orderDoc),
   };
   await SharedAdminOrderEvent.create({
     org: orgId,
     orderId: orderDoc._id,
     eventType,
     payload,
+  });
+  setImmediate(() => {
+    emitOrderPaymentIntegrationEvent(orgId, eventType, payload).catch(() => {});
   });
   console.info(
     "shared_admin_order_event",
@@ -465,5 +458,5 @@ module.exports = {
   listOrderPaymentsPage,
   createOrderPayment,
   voidOrderPayment,
-  formatOrderTotals,
+  orderTotalsForEvent,
 };

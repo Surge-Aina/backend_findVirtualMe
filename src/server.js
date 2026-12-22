@@ -8,6 +8,12 @@ const app = require("./index");
 const { startOrphanImageGcCron } = require("./modules/media/gcOrphanImages");
 const { startWebhookSweeper } = require("./modules/public-api/webhookDelivery");
 const {
+  isSharedAdminIntegrationsModuleEnabled,
+} = require("./shared/config/sharedAdminIntegrations");
+const {
+  startSharedAdminIntegrationsDeliverySweeper,
+} = require("./modules/shared-admin/integrations/integrationsDelivery");
+const {
   ensureAccountsCreatedFromOwnerIndex,
 } = require("./modules/account-teams/ensureAccountsCreatedFromOwnerIndex");
 const {
@@ -33,6 +39,9 @@ connectDB()
     startMembershipUserPartialUniqueIndex();
     startOrphanImageGcCron();
     startWebhookSweeper();
+    if (isSharedAdminIntegrationsModuleEnabled()) {
+      startSharedAdminIntegrationsDeliverySweeper();
+    }
     app.listen(PORT, () => {
       console.log(`listening on PORT:${PORT}`);
     });

@@ -5,11 +5,13 @@ const {
   sharedAdminCustomersModuleGate,
   sharedAdminOrdersModuleGate,
   sharedAdminAccountingModuleGate,
+  sharedAdminIntegrationsModuleGate,
 } = require("./sharedAdminApi.gate");
 const ctrl = require("./usersRoles.controller");
 const customersCtrl = require("./customers.controller");
 const ordersCtrl = require("./orders.controller");
 const accountingCtrl = require("./accounting.controller");
+const integrationsCtrl = require("./integrations.controller");
 const {
   validateOrgIdParam,
   validateMemberIdParam,
@@ -17,6 +19,11 @@ const {
   validateCustomerIdParam,
   validateOrderIdParam,
   validatePaymentIdParam,
+  validateIntegrationIdParam,
+  validateAppIdParam,
+  validatePartnerKeyIdParam,
+  validateWebhookEndpointIdParam,
+  validateWebhookDeliveryIdParam,
 } = require("./validateOrgParams.middleware");
 
 const router = express.Router();
@@ -186,6 +193,124 @@ orgsRouter.post(
 );
 
 const accountingGate = [sharedAdminAccountingModuleGate, validateOrgIdParam];
+const integrationsGate = [sharedAdminIntegrationsModuleGate, validateOrgIdParam];
+
+orgsRouter.get("/:orgId/integrations", ...integrationsGate, integrationsCtrl.listIntegrations);
+orgsRouter.post("/:orgId/integrations", ...integrationsGate, integrationsCtrl.createIntegration);
+orgsRouter.get(
+  "/:orgId/integrations/:integrationId",
+  ...integrationsGate,
+  validateIntegrationIdParam,
+  integrationsCtrl.getIntegration
+);
+orgsRouter.post(
+  "/:orgId/integrations/:integrationId/test",
+  ...integrationsGate,
+  validateIntegrationIdParam,
+  integrationsCtrl.testIntegration
+);
+orgsRouter.post(
+  "/:orgId/integrations/:integrationId/disconnect",
+  ...integrationsGate,
+  validateIntegrationIdParam,
+  integrationsCtrl.disconnectIntegration
+);
+orgsRouter.post(
+  "/:orgId/integrations/:integrationId/rotate",
+  ...integrationsGate,
+  validateIntegrationIdParam,
+  integrationsCtrl.rotateIntegration
+);
+orgsRouter.get(
+  "/:orgId/integrations/:integrationId/links",
+  ...integrationsGate,
+  validateIntegrationIdParam,
+  integrationsCtrl.listIntegrationLinks
+);
+orgsRouter.put(
+  "/:orgId/integrations/:integrationId/links/:appId",
+  ...integrationsGate,
+  validateIntegrationIdParam,
+  validateAppIdParam,
+  integrationsCtrl.upsertIntegrationLink
+);
+orgsRouter.delete(
+  "/:orgId/integrations/:integrationId/links/:appId",
+  ...integrationsGate,
+  validateIntegrationIdParam,
+  validateAppIdParam,
+  integrationsCtrl.deleteIntegrationLink
+);
+orgsRouter.get("/:orgId/partner-keys", ...integrationsGate, integrationsCtrl.listPartnerKeys);
+orgsRouter.post("/:orgId/partner-keys", ...integrationsGate, integrationsCtrl.createPartnerKey);
+orgsRouter.get(
+  "/:orgId/partner-keys/:keyId",
+  ...integrationsGate,
+  validatePartnerKeyIdParam,
+  integrationsCtrl.getPartnerKey
+);
+orgsRouter.delete(
+  "/:orgId/partner-keys/:keyId",
+  ...integrationsGate,
+  validatePartnerKeyIdParam,
+  integrationsCtrl.revokePartnerKey
+);
+orgsRouter.get(
+  "/:orgId/webhook-event-types",
+  ...integrationsGate,
+  integrationsCtrl.listWebhookEventTypes
+);
+orgsRouter.get("/:orgId/webhook-endpoints", ...integrationsGate, integrationsCtrl.listWebhookEndpoints);
+orgsRouter.post("/:orgId/webhook-endpoints", ...integrationsGate, integrationsCtrl.createWebhookEndpoint);
+orgsRouter.get(
+  "/:orgId/webhook-endpoints/:endpointId",
+  ...integrationsGate,
+  validateWebhookEndpointIdParam,
+  integrationsCtrl.getWebhookEndpoint
+);
+orgsRouter.patch(
+  "/:orgId/webhook-endpoints/:endpointId",
+  ...integrationsGate,
+  validateWebhookEndpointIdParam,
+  integrationsCtrl.updateWebhookEndpoint
+);
+orgsRouter.delete(
+  "/:orgId/webhook-endpoints/:endpointId",
+  ...integrationsGate,
+  validateWebhookEndpointIdParam,
+  integrationsCtrl.deleteWebhookEndpoint
+);
+orgsRouter.post(
+  "/:orgId/webhook-endpoints/:endpointId/test",
+  ...integrationsGate,
+  validateWebhookEndpointIdParam,
+  integrationsCtrl.testWebhookEndpoint
+);
+orgsRouter.post(
+  "/:orgId/webhook-endpoints/:endpointId/rotate-secret",
+  ...integrationsGate,
+  validateWebhookEndpointIdParam,
+  integrationsCtrl.rotateWebhookEndpointSecret
+);
+orgsRouter.get("/:orgId/webhook-deliveries", ...integrationsGate, integrationsCtrl.listWebhookDeliveries);
+orgsRouter.get(
+  "/:orgId/webhook-deliveries/:deliveryId",
+  ...integrationsGate,
+  validateWebhookDeliveryIdParam,
+  integrationsCtrl.getWebhookDelivery
+);
+orgsRouter.post(
+  "/:orgId/webhook-deliveries/:deliveryId/redeliver",
+  ...integrationsGate,
+  validateWebhookDeliveryIdParam,
+  integrationsCtrl.redeliverWebhookDelivery
+);
+orgsRouter.get("/:orgId/inbound-events", ...integrationsGate, integrationsCtrl.listInboundEvents);
+orgsRouter.get(
+  "/:orgId/inbound-events/:provider/:eventId",
+  ...integrationsGate,
+  integrationsCtrl.getInboundEvent
+);
 
 orgsRouter.get("/:orgId/accounting/settings", ...accountingGate, accountingCtrl.getAccountingSettings);
 orgsRouter.put("/:orgId/accounting/settings", ...accountingGate, accountingCtrl.updateAccountingSettings);

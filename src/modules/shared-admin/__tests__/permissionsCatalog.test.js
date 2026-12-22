@@ -1,6 +1,7 @@
 const {
   PERMISSION,
   AGREED_USERS_ROLES_PERMISSIONS,
+  INTEGRATIONS_PERMISSIONS,
   ALL_ORG_PERMISSIONS,
   permissionsForRole,
 } = require("../permissionsCatalog");
@@ -19,8 +20,10 @@ describe("permissionsCatalog", () => {
         "roles:read",
       ])
     );
-    expect(ALL_ORG_PERMISSIONS).toEqual(AGREED_USERS_ROLES_PERMISSIONS);
-    expect(ALL_ORG_PERMISSIONS).toHaveLength(24);
+    expect(ALL_ORG_PERMISSIONS).toEqual(
+      expect.arrayContaining([...AGREED_USERS_ROLES_PERMISSIONS, ...INTEGRATIONS_PERMISSIONS])
+    );
+    expect(ALL_ORG_PERMISSIONS).toHaveLength(34);
     expect(ALL_ORG_PERMISSIONS).toEqual(
       expect.arrayContaining([
         "org:update",
@@ -56,14 +59,22 @@ describe("permissionsCatalog", () => {
       PERMISSION.CUSTOMERS_UPDATE,
       PERMISSION.ACCOUNTING_READ,
       PERMISSION.ACCOUNTING_ISSUE,
+      PERMISSION.INTEGRATIONS_WRITE,
+      PERMISSION.PARTNER_KEYS_WRITE,
+      PERMISSION.WEBHOOKS_WRITE,
     ]));
-    expect(permissionsForRole("editor")).toHaveLength(11);
+    expect(permissionsForRole("editor")).not.toContain(PERMISSION.INTEGRATIONS_DELETE);
+    expect(permissionsForRole("editor")).toHaveLength(18);
     expect(permissionsForRole("viewer")).toEqual([
       PERMISSION.ORG_READ,
       PERMISSION.MEMBERS_READ,
       PERMISSION.ROLES_READ,
       PERMISSION.ORDERS_READ,
       PERMISSION.CUSTOMERS_READ,
+      PERMISSION.INTEGRATIONS_READ,
+      PERMISSION.PARTNER_KEYS_READ,
+      PERMISSION.WEBHOOKS_READ,
+      PERMISSION.EVENTS_READ,
     ]);
     expect(permissionsForRole("viewer")).not.toContain(PERMISSION.ACCOUNTING_READ);
   });

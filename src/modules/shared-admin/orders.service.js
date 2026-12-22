@@ -17,6 +17,7 @@ const {
 } = require("./ordersPaymentFormat");
 const { recomputeOrderPaymentFields, serviceError } = require("./orderPaymentState");
 const { assertOrderChargeNotInClosedPeriod } = require("./accounting/accounting.periodLock");
+const { emitOrderIntegrationEvent } = require("./integrations/orderIntegrations");
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -307,6 +308,15 @@ async function updateOrderStatus(orgId, actor, orderId, body = {}) {
 
   await applyOrderStatusTransitionTransactional(orgId, orderId, status);
   const refreshed = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
+  const eventType =
+    status === "cancelled"
+      ? "order.cancelled"
+      : status === "refunded"
+        ? "order.refunded"
+        : "order.updated";
+  setImmediate(() => {
+    emitOrderIntegrationEvent(orgId, eventType, refreshed).catch(() => {});
+  });
   return hydrateAndFormatOrder(refreshed);
 }
 
@@ -382,6 +392,9 @@ async function completeOrder(orgId, actor, orderId, idempotencyKey) {
   await completeOpenOrderInTransaction(orgId, orderId);
   const completed = await SharedAdminOrder.findOne({ _id: orderId, org: orgId });
   const body = await hydrateAndFormatOrder(completed);
+  setImmediate(() => {
+    emitOrderIntegrationEvent(orgId, "order.completed", completed).catch(() => {});
+  });
   if (key) {
     await persistCompleteIdempotency(orgId, completed._id, key, body);
     completed.completeIdempotencyKey = key;
