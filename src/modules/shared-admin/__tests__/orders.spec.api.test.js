@@ -7,7 +7,7 @@ const AccountMembership = require("../../account-teams/models/AccountMembership"
 const User = require("../../../shared/models/User");
 const SharedAdminOrder = require("../models/SharedAdminOrder");
 const SharedAdminCustomer = require("../models/SharedAdminCustomer");
-const SharedAdminOrderEvent = require("../models/SharedAdminOrderEvent");
+const SharedAdminIntegrationOutboxEvent = require("../models/SharedAdminIntegrationOutboxEvent");
 const SharedAdminOrderNote = require("../models/SharedAdminOrderNote");
 const sharedAdminRoutes = require("../sharedAdmin.routes");
 const { redactPiiForLog } = require("../sharedAdminPii");
@@ -383,26 +383,26 @@ describe("shared-admin orders spec gaps API", () => {
         })
       );
     await new Promise((r) => setImmediate(r));
-    const createEvents = await SharedAdminOrderEvent.find({
+    const createEvents = await SharedAdminIntegrationOutboxEvent.find({
       org: account._id,
       eventType: "order.created",
     }).lean();
     expect(createEvents).toHaveLength(1);
-    expect(createEvents[0].payload.customerId).toBeNull();
-    expect(JSON.stringify(createEvents[0].payload)).not.toMatch(/@example\.test/);
-    const redacted = redactPiiForLog({ payload: createEvents[0].payload });
+    expect(createEvents[0].envelope.data.customerId).toBeNull();
+    expect(JSON.stringify(createEvents[0].envelope.data)).not.toMatch(/@example\.test/);
+    const redacted = redactPiiForLog({ payload: createEvents[0].envelope.data });
     expect(redacted.payload).toBeDefined();
 
     await request(app)
       .post(`/api/admin/orgs/${account._id}/orders/${created.body.id}/cancel`)
       .set("Authorization", `Bearer ${token}`);
     await new Promise((r) => setImmediate(r));
-    const cancelEvents = await SharedAdminOrderEvent.find({
+    const cancelEvents = await SharedAdminIntegrationOutboxEvent.find({
       org: account._id,
       eventType: "order.cancelled",
     }).lean();
     expect(cancelEvents).toHaveLength(1);
-    expect(cancelEvents[0].payload.totals.total).toBe(created.body.totals.total);
+    expect(cancelEvents[0].envelope.data.totals.total).toBe(created.body.totals.total);
   });
 
   it("paginates order notes with cursor", async () => {

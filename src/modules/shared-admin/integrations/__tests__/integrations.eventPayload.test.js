@@ -25,7 +25,9 @@ describe("integrations event payloads", () => {
   it("maps order payment totals to OrderTotals field names", () => {
     const totals = orderTotalsForEvent({
       subtotalCents: 10000,
+      discountCents: 250,
       taxCents: 500,
+      shippingCents: 300,
       totalCents: 10500,
       paidTotalCents: 2000,
       refundedTotalCents: 0,
@@ -33,9 +35,9 @@ describe("integrations event payloads", () => {
     });
     expect(totals).toEqual({
       subtotal: 10000,
-      discountTotal: 0,
+      discountTotal: 250,
       taxTotal: 500,
-      shippingTotal: 0,
+      shippingTotal: 300,
       total: 10500,
       paidTotal: 2000,
       refundedTotal: 0,

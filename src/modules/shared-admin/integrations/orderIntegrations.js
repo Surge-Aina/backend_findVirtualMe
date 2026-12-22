@@ -6,9 +6,9 @@ const crypto = require("crypto");
 function orderTotalsForEvent(doc) {
   return {
     subtotal: doc.subtotalCents,
-    discountTotal: 0,
+    discountTotal: doc.discountCents ?? 0,
     taxTotal: doc.taxCents ?? 0,
-    shippingTotal: 0,
+    shippingTotal: doc.shippingCents ?? 0,
     total: doc.totalCents,
     paidTotal: doc.paidTotalCents ?? 0,
     refundedTotal: doc.refundedTotalCents ?? 0,
