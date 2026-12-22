@@ -499,7 +499,9 @@ function blockTypeForComponent(typeOrLegacyId) {
 
 function componentIdForBlockType(blockType) {
   for (const type of PUCK_COMPONENT_TYPES) {
-    if (PUCK_COMPONENTS[type].metadata?.blockType === blockType) return type;
+    if (PUCK_COMPONENTS[type].metadata?.blockType !== blockType) continue;
+    if (!isComponentCatalogEnabled(type)) return null;
+    return type;
   }
   return null;
 }

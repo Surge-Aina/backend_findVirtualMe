@@ -100,6 +100,26 @@ function sampleFaqProps(overrides = {}) {
   };
 }
 
+/** Agent sites may already persist legacy `faq` sections before the feature flag is enabled. */
+function seedFaqAndServicesSections() {
+  return [
+    { type: "hero", order: 0, data: { headline: "Welcome" } },
+    {
+      type: "faq",
+      order: 1,
+      data: sampleFaqProps(),
+    },
+    {
+      type: "services",
+      order: 2,
+      data: {
+        title: "Offerings",
+        items: [{ title: "Synthetic service", description: "For @example.test only." }],
+      },
+    },
+  ];
+}
+
 describe("Faq feature component", () => {
   const envSnapshot = {};
 
@@ -215,6 +235,57 @@ describe("Faq feature component", () => {
       expect(added.status).toBe(404);
       expect(added.body.error.code).toBe("FEATURE_COMPONENT_FAQ_DISABLED");
     });
+
+    it("treats stored faq sections like main when the flag is off", async () => {
+      const site = await createOwnerPortfolio({ sections: seedFaqAndServicesSections() });
+      const faqSection = site.sections.find((s) => s.type === "faq");
+      const faqSectionId = faqSection._id.toString();
+      const readKey = await issueReadKey();
+      const writeKey = await issueWriteKey();
+
+      const ownerListed = await request(ownerApp).get(`/api/portfolios/components?siteId=${site._id}`);
+      expect(ownerListed.status).toBe(200);
+      expect(ownerListed.body.config.components.Faq).toBeUndefined();
+      const ownerTypes = ownerListed.body.data.content.map((c) => c.type);
+      expect(ownerTypes).toEqual(["Services"]);
+      expect(ownerTypes).not.toContain("Faq");
+
+      const publicListed = await request(publicApp)
+        .get(`/api/public/v1/sites/${site._id}/components`)
+        .set("Authorization", `Bearer ${readKey.secret}`);
+      expect(publicListed.status).toBe(200);
+      const publicTypes = publicListed.body.data.data.content.map((c) => c.type);
+      expect(publicTypes).toEqual(["Services"]);
+
+      const deleted = await request(publicApp)
+        .delete(`/api/public/v1/sites/${site._id}/components/${faqSectionId}`)
+        .set("Authorization", `Bearer ${writeKey.secret}`);
+      expect(deleted.status).toBe(400);
+      expect(deleted.body.error.code).toBe("not_a_component");
+
+      const afterDelete = await Portfolio.findById(site._id).lean();
+      expect(afterDelete.sections.some((s) => s._id.toString() === faqSectionId)).toBe(true);
+
+      const patched = await request(publicApp)
+        .patch(`/api/public/v1/sites/${site._id}/components/${faqSectionId}`)
+        .set("Authorization", `Bearer ${writeKey.secret}`)
+        .send({ props: sampleFaqProps({ sectionTitle: "Hacked title" }) });
+      expect(patched.status).toBe(400);
+      expect(patched.body.error.code).toBe("not_a_component");
+
+      const servicesSectionId = site.sections.find((s) => s.type === "services")._id.toString();
+      const reorderFaqOnly = await request(publicApp)
+        .post(`/api/public/v1/sites/${site._id}/components/reorder`)
+        .set("Authorization", `Bearer ${writeKey.secret}`)
+        .send({ sectionIds: [faqSectionId] });
+      expect(reorderFaqOnly.status).toBe(400);
+
+      const reorderServices = await request(publicApp)
+        .post(`/api/public/v1/sites/${site._id}/components/reorder`)
+        .set("Authorization", `Bearer ${writeKey.secret}`)
+        .send({ sectionIds: [servicesSectionId] });
+      expect(reorderServices.status).toBe(200);
+    });
   });
 
   describe("feature-gated component flag-off matrix", () => {
@@ -251,6 +322,35 @@ describe("Faq feature component", () => {
   describe("FEATURE_COMPONENT_FAQ_ENABLED=true", () => {
     beforeEach(() => {
       process.env.FEATURE_COMPONENT_FAQ_ENABLED = "true";
+    });
+
+    it("manages a pre-existing stored faq section when the flag is on", async () => {
+      const site = await createOwnerPortfolio({ sections: seedFaqAndServicesSections() });
+      const faqSectionId = site.sections.find((s) => s.type === "faq")._id.toString();
+      const writeKey = await issueWriteKey();
+      const readKey = await issueReadKey();
+
+      const ownerListed = await request(ownerApp).get(`/api/portfolios/components?siteId=${site._id}`);
+      expect(ownerListed.body.data.content.some((c) => c.type === "Faq")).toBe(true);
+
+      const updated = await request(publicApp)
+        .patch(`/api/public/v1/sites/${site._id}/components/${faqSectionId}`)
+        .set("Authorization", `Bearer ${writeKey.secret}`)
+        .send({
+          props: sampleFaqProps({ sectionTitle: "Updated stored FAQ @example.test" }),
+        });
+      expect(updated.status).toBe(200);
+      expect(updated.body.data.section.type).toBe("Faq");
+
+      const publicListed = await request(publicApp)
+        .get(`/api/public/v1/sites/${site._id}/components`)
+        .set("Authorization", `Bearer ${readKey.secret}`);
+      expect(publicListed.body.data.data.content.some((c) => c.type === "Faq")).toBe(true);
+
+      const removed = await request(publicApp)
+        .delete(`/api/public/v1/sites/${site._id}/components/${faqSectionId}`)
+        .set("Authorization", `Bearer ${writeKey.secret}`);
+      expect(removed.status).toBe(200);
     });
 
     it("lists Faq in owner catalog, public catalog, and MCP list_components", async () => {
