@@ -1,0 +1,27 @@
+extends:
+  - recommended
+apis:
+  integrations:
+    root: ./integrations/openapi.yaml
+  orders:
+    root: ./orders/openapi.yaml
+  customers:
+    root: ./customers/openapi.yaml
+  overview:
+    root: ./overview/openapi.yaml
+  accounting:
+    root: ./accounting/openapi.yaml
+  users-roles:
+    root: ./users-roles/openapi.yaml
+  common:
+    root: ./_common/common.yaml
+    rules:
+      no-empty-servers: off
+      no-unused-components: off
+      info-license: off
+rules:
+  no-server-example.com: off
+  operation-4xx-response: error
+  operation-operationId-unique: error
+  no-unused-components: warn
+  security-defined: error

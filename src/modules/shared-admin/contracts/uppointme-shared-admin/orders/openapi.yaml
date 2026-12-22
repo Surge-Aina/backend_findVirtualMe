@@ -1,0 +1,1335 @@
+openapi: 3.1.0
+info:
+  title: Shared admin contract - orders module
+  version: 0.1.0
+  summary: Orders of an organisation's customers, with line items, payment and fulfilment status, cancel and refund.
+  description: |
+    Draft contract for the **orders** admin module (owned by UppointMe; shared module, reviewed by
+    FindVirtualMe). There is no shared service: each product serves these routes from its own backend
+    (UppointMe from a Cloudflare Worker with D1, FindVirtualMe from Express with MongoDB), and the
+    shared admin UI talks to whichever `apiBaseUrl` it is given.
+
+    ## Open-source reference
+    The order model follows the shape used by **Medusa** (MIT, <https://github.com/medusajs/medusa>):
+    one order carries an order status, a separate **payment status** and a separate **fulfilment
+    status**, with line items and money totals. Only the concepts are borrowed; no Medusa code is
+    copied. (Saleor, BSD-3-Clause, uses a similar split.) Neither product has orders yet, so this is a
+    green-field draft.
+
+    ## Concepts
+
+    | Concept | Meaning |
+    |---|---|
+    | Order | A customer's purchase in one org. Has `status` (`draft`, `open`, `completed`, `cancelled`), `paymentStatus` and `fulfillmentStatus`. |
+    | Line item | A product/variant snapshot with `quantity`, `unitPrice` and computed `total`. Prices are copied at order time, so later catalogue changes do not alter old orders. |
+    | Customer snapshot | `customerId` (reference to the customers resource, `null` for guests) plus `name`, `email`, `phone` (PII, `x-pii: true`). See Customer data (PII). |
+    | Totals | `subtotal`, `discountTotal`, `taxTotal`, `shippingTotal`, `total`, `paidTotal`, `refundedTotal`, all in minor units of `currency`. |
+    | Payment | A manually **recorded** payment (cash, card taken in person, bank transfer, other) against an order. It can be **voided** (never deleted). See Payments. |
+    | Refund | A recorded refund against an order, limited to `refundableAmount`. Refunds are **recorded** by the admin; this contract does not move money through a payment provider. |
+
+    ## Money
+    Amounts are **integers in the currency's minor unit** (for example paise or cents), **never
+    floats**, in every request and response and in any event or webhook payload. `currency` matches
+    `^[A-Z]{3}$`.
+    `currency` is an ISO 4217 code in uppercase. All amounts of one order use its `currency`.
+
+    ## Status values and transitions
+    Each status is a closed enum. A change that is not listed is refused with `409` problem+json
+    (`code: illegal_transition`). Setting a status to its current value is a no-op, not an error.
+
+    | Field | Values | Allowed transitions |
+    |---|---|---|
+    | `status` | `draft`, `open`, `completed`, `cancelled` | `draft` to `open` or `cancelled`; `open` to `completed` or `cancelled`; `completed` and `cancelled` are terminal |
+    | `paymentStatus` | `notPaid`, `awaiting`, `partiallyPaid`, `paid`, `partiallyRefunded`, `refunded`, `cancelled` | `notPaid` to `awaiting`, `partiallyPaid`, `paid` or `cancelled`; `awaiting` to `partiallyPaid`, `paid`, `notPaid` or `cancelled`; `partiallyPaid` to `notPaid`, `paid`, `partiallyRefunded` or `refunded`; `paid` to `notPaid`, `partiallyPaid`, `partiallyRefunded` or `refunded`; `partiallyRefunded` to `refunded`; `refunded` and `cancelled` are terminal |
+    | `fulfillmentStatus` | `notFulfilled`, `partiallyFulfilled`, `fulfilled`, `shipped`, `delivered`, `returned`, `cancelled` | `notFulfilled` to `partiallyFulfilled`, `fulfilled` or `cancelled`; `partiallyFulfilled` to `fulfilled` or `cancelled`; `fulfilled` to `shipped`, `delivered` or `returned`; `shipped` to `delivered` or `returned`; `delivered` to `returned`; `returned` and `cancelled` are terminal |
+
+    The same tables are machine-readable in `x-transitions` on each status schema. In this admin
+    contract, `status` changes through `PATCH` (`draft` to `open`) and `POST .../cancel`, and
+    `paymentStatus` changes through `POST .../payments`, `POST .../payments/{paymentId}/void` and
+    `POST .../refunds`.
+
+    ## Payments
+    A payment is recorded by staff for money received outside the product (cash, a card machine, a
+    bank transfer). **Nothing here moves money or calls a payment provider.** Each payment is stored as
+    an entry (`Payment`: `id`, `amount`, `method`, `recordedBy`, `createdAt`, `voidedAt`) that is never
+    edited or deleted; a mistake is corrected by **voiding** it. The order's own `currency` applies:
+    there is no currency in the request.
+
+    - `paidTotal` on the order is the sum of the payments that are not voided (orders that were marked
+      paid before this contract existed carry their paid amount as a baseline, so `paidTotal` is the
+      amount of money received, never more than `total`).
+    - `paymentStatus` is recomputed after every payment, void and refund. With `refundedTotal = 0`:
+      `paidTotal = 0` is `notPaid`, `0 < paidTotal < total` is `partiallyPaid`, `paidTotal >= total` is
+      `paid`. With `refundedTotal > 0`: `refundedTotal >= paidTotal` is `refunded`, else
+      `partiallyRefunded`.
+    - `refundableAmount` is `paidTotal - refundedTotal` (never below `0`) while `paymentStatus` is
+      `partiallyPaid`, `paid` or `partiallyRefunded`, and `0` otherwise.
+    - **Terminal statuses.**
+      - `cancelled` is sticky: once `paymentStatus` is `cancelled`, recomputing it after a payment, void
+        or refund never moves it out of `cancelled`.
+      - `refunded` stays terminal for recording payments: recording a payment on an order whose
+        `paymentStatus` is `refunded` is refused with `409` (`code: illegal_transition`). A void on an
+        order whose `paymentStatus` is `refunded` is only ever refused with `409`
+        (`code: void_exceeds_refundable`), never with another code: taking a payment away always leaves
+        less paid than was refunded.
+    - **Cancel with money on the order.** `POST .../cancel` is refused with `409` problem+json
+      (`code: balance_not_refunded`) while `paidTotal > refundedTotal`: the money received must be
+      refunded first. Cancelling an already cancelled order still returns it unchanged.
+    - Record (`POST .../payments`) is refused with `409` problem+json when the order is `cancelled`
+      (`code: order_cancelled`), when `paymentStatus` is `refunded` (`code: illegal_transition`), or when
+      `paidTotal + amount` would be more than `total` (`code: payment_exceeds_balance`, the body also
+      carries `balanceDue`). A completed order can still be paid.
+    - Void (`POST .../payments/{paymentId}/void`) is **idempotent**: voiding a payment that is already
+      voided returns it unchanged with `200`. It is refused with `409` when the order is `cancelled`
+      (`code: order_cancelled`) and when taking the payment away would leave `paidTotal` below
+      `refundedTotal`, that is, below what has already been refunded (`code: void_exceeds_refundable`,
+      the body also carries `refundableAmount`).
+    - `note` on a payment is personal data (`x-pii: true`): at most 500 characters, never logged, never
+      put in an event.
+
+    ## Events
+    Orders emit events that carry **ids and integer amounts only** (no customer name, email, phone or
+    payment note), delivered through the integrations webhook endpoints (the event types an endpoint can
+    subscribe to are listed by `GET /orgs/{orgId}/webhook-event-types` in the integrations contract). The payment events are `order.payment_recorded` and `order.payment_voided`; their
+    payload is `OrderPaymentEvent`. Both are emitted once per state change (a repeat of an idempotent
+    request or a second void of the same payment emits nothing).
+
+    ## Refunds
+    A refund can be recorded only for what is still refundable. `refundableAmount` on the order is
+    `paidTotal - refundedTotal` when `paymentStatus` is `partiallyPaid`, `paid` or `partiallyRefunded`
+    (for a fully paid order that is `total - refundedTotal`), and `0` otherwise
+    (`notPaid`, `awaiting`, `refunded`, `cancelled`). A refund whose `amount` is greater than
+    `refundableAmount` is refused with `409` problem+json (`code: refund_exceeds_refundable`).
+    Refunds are recorded by the admin; this contract does not move money through a payment provider.
+
+    ## Customer data (PII)
+    `customerId` is the reference to the product's customers resource (on FindVirtualMe, its
+    customers module). It is nullable for guest orders. The snapshot fields `name`, `email` and
+    `phone` are personal data and are marked `x-pii: true`; `phone` is E.164. Webhooks and events
+    about orders carry `customerId` only, never `name`, `email` or `phone`, and logs MUST never
+    contain them. Backends MUST limit who can read the snapshot.
+
+    ## Tenancy
+    Everything lives under `/orgs/{orgId}`. Backends MUST scope every query by the org and answer
+    `404` to a non-member. `orgId` maps to the product's own tenant id: on FindVirtualMe
+    `orgId = Account._id`; on UppointMe it is the customer account id. Paths are relative to each
+    product's `apiBaseUrl`: FindVirtualMe serves `/api/admin` + path, UppointMe serves `/api` + path.
+
+    ## Authentication
+    Two schemes, either accepted: `bearerAuth` (token mode) or `cookieAuth` (cookie mode). The root
+    `security` lists both. On state-changing operations (POST, PUT, PATCH, DELETE) the cookie
+    alternative additionally requires `csrfHeader`, as declared by the operation-level `security`;
+    GET and HEAD never need it. Bearer is FindVirtualMe's mode; cookie + CSRF is UppointMe's.
+
+    ## Permissions
+    Every operation declares the permission it needs in `x-permission` (`<resource>:<action>`):
+    `orders:read`, `orders:create`, `orders:update`, `orders:cancel`, `orders:refund`, `orders:delete`.
+    `orders:delete` guards the one destructive-style operation, voiding a recorded payment, and is held
+    by `account_admin` only (like the `:delete` permissions of integrations). Recording a payment needs
+    `orders:update`, so an `editor` can record but not void. Which roles hold them is defined by the
+    users-roles module (owned by FindVirtualMe).
+
+    ## Idempotency
+    `POST` operations that create something or move money-like state (create order, cancel, refund,
+    add note) accept an optional `Idempotency-Key` header; **recording a payment requires it** (so a
+    double tap cannot record two cash payments): without it the request is `400` problem+json
+    (`code: idempotency_key_required`). Voiding a payment accepts it optionally and is idempotent anyway. A repeat with the same key and same body
+    returns the original result; the same key with a different body is `422` problem+json
+    (`code: idempotency_key_reused`). Keys are retained for **24 hours** after the first request;
+    after that the key may be reused as a new request. A key is scoped to the org and the operation.
+    For the **payments** operations this is stated explicitly: the `Idempotency-Key` of
+    `createOrderPayment` is scoped to the org and the operation only, **not to the order**, so reusing a
+    key on a different order of the same org is `422` problem+json (`code: idempotency_key_reused`),
+    even when the body is the same.
+
+    ## Concurrency
+    `Order` has a `version`. Updates MAY send `If-Match` with the version; a stale version is `409`.
+
+    ## Closed accounting periods
+    When the org has closed its books (accounting module, `PUT /orgs/{orgId}/accounting/period-lock`), what was
+    posted in a closed period is frozen. These operations are refused with `409` problem+json
+    (`code: period_closed`, the body also carries `closedThrough`): `updateOrder` and `cancelOrder` when the order
+    was opened (left `draft`) on or before `closedThrough`; `voidOrderPayment` when the payment was recorded on or
+    before it; and `createOrderPayment` and `createOrderRefund` when the new entry would be dated on or before it
+    (on a healthy backend entries are dated now, after `closedThrough`, so recording a payment or a refund on an
+    old order still works; the refusal is the guard for a skewed clock, an import or a future back-dating
+    feature). Dates are calendar dates in the org's accounting timezone. `period_closed` is checked before the
+    other state checks of these operations. Without the accounting module nothing changes.
+
+    ## Billed at
+    `billedAt` is read-only and nullable. The accounting module sets it when the **first invoice** of the order is
+    issued (to that invoice's `issuedAt`) and never changes or clears it; it is `null` for an order that was
+    never invoiced, and always `null` without the accounting module. Setting it does not change `version`. It
+    does not date the ledger (accounting's `charge` entry is dated when the order left `draft`).
+
+    ## Feature flag
+    The whole module ships behind the flag `orders`, **off by default**. While off, every operation
+    returns `503` problem+json with `code: module_disabled`. This holds for every module, teams
+    included: `404` is only for an unknown resource or id.
+
+    ## Conventions
+    JSON is camelCase (`orgId`, `createdAt`); snake_case is for database columns only.
+    Errors are RFC 9457 `application/problem+json`. Lists use cursor pagination (`cursor`, `limit`;
+    response `items` + `nextCursor`). Timestamps are RFC 3339 UTC.
+  license:
+    name: MIT
+    identifier: MIT
+  contact:
+    name: UppointMe
+    url: https://github.com/uppointme/shared-admin
+servers:
+  - url: '{apiBaseUrl}'
+    description: |
+      A product backend that implements this contract; the host and the prefix are per product.
+      All paths in this document are relative to this base URL. FindVirtualMe: `<FVM_API_BASE>/api/admin`;
+      UppointMe: `<origin>/api`.
+    variables:
+      apiBaseUrl:
+        default: https://uppointme.com/api
+        description: Product specific base URL including the product's admin prefix (FVM `/api/admin`, UppointMe `/api`).
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+tags:
+  - name: Orders
+    description: List, read, create and update orders.
+  - name: Order actions
+    description: Cancel and refund.
+  - name: Order notes
+    description: Internal notes on an order.
+  - name: Order payments
+    description: Manually recorded payments, and voiding them.
+paths:
+  /orgs/{orgId}/orders:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listOrders
+      tags: [Orders]
+      summary: List orders
+      x-permission: orders:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/OrderStatus'}
+        - name: paymentStatus
+          in: query
+          schema: {$ref: '#/components/schemas/PaymentStatus'}
+        - name: fulfillmentStatus
+          in: query
+          schema: {$ref: '#/components/schemas/FulfillmentStatus'}
+        - name: customerId
+          in: query
+          schema: {type: string}
+        - name: createdFrom
+          in: query
+          schema: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        - name: createdTo
+          in: query
+          schema: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        - name: sort
+          in: query
+          description: Sort field with optional `-` prefix for descending. Default `-createdAt`.
+          schema:
+            type: string
+            enum: [createdAt, -createdAt, total, -total]
+            default: -createdAt
+      responses:
+        '200':
+          description: A page of order summaries (no line items).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderSummaryList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: createOrder
+      tags: [Orders]
+      summary: Create an order (manual / draft)
+      description: |
+        Creates an order from the admin, for example a phone or in-person order. Totals are computed
+        by the backend from the line items. The order starts as `draft` unless `status: open` is sent.
+      x-permission: orders:create
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderCreate'}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/orders/search:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: searchOrders
+      tags: [Orders]
+      summary: Search orders (free text in the body)
+      description: |
+        Same filters and the same response as `GET /orgs/{orgId}/orders`, but the free-text term `q`
+        travels in the request body instead of the query string, so customer names and emails typed
+        into a search box do not end up in URLs, access logs or browser history. `q` and the customer
+        fields it matches are personal data (`x-pii: true`). Read-only: it changes nothing.
+      x-permission: orders:read
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderSearch'}
+      responses:
+        '200':
+          description: A page of order summaries (no line items), as for the list operation.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderSummaryList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/orders/bulk-status:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: bulkUpdateOrderStatus
+      tags: [Order actions]
+      summary: Bulk-update order status
+      description: |
+        Applies one target status (`open`, `completed`, or `cancelled`) to up to 50 orders in a single
+        request. Partial success: orders with valid transitions are updated and returned in `updated`;
+        orders that cannot transition (for example `not_found`, `illegal_transition`,
+        `balance_not_refunded`, `period_closed`, or `order_closed`) are reported per item in `failed`
+        without rolling back the valid items. Orders already in the target status are idempotent no-ops
+        returned in `updated`. Requires `orders:update`, and additionally requires `orders:cancel`
+        (`403` otherwise) when `status` is `cancelled`.
+      x-permission: orders:update
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderBulkStatusRequest'}
+      responses:
+        '200':
+          description: Partial-success batch result with updated orders and per-item failures.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderBulkStatusResponse'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/orders/export.csv:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: exportOrdersCsv
+      tags: [Orders]
+      summary: Export orders as RFC-4180 CSV
+      description: |
+        Downloads matching orders as an RFC-4180 CSV file (`\r\n` line endings, standard double-quote escaping).
+        Every cell whose string value begins with `=`, `+`, `-`, `@`, tab (`\t`), or carriage return (`\r`)
+        is neutralized with a leading `'` to prevent spreadsheet formula injection (including E.164 phone numbers
+        beginning with `+`).
+        Filters: `status`, `paymentStatus`, `fulfillmentStatus`, `currency`, `from`, and `to` only.
+        There is **no `q`** (and no `email` or `phone` query parameters): personal data never travels in a
+        URL, and any request carrying `q`, `email`, or `phone` is `400`.
+        Columns: `id,number,status,paymentStatus,fulfillmentStatus,currency,subtotal,tax,shipping,discount,total,paidTotal,refundedTotal,itemCount,customerName,customerEmail,customerPhone,createdAt,updatedAt`.
+      x-permission: orders:read
+      parameters:
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/OrderStatus'}
+        - name: paymentStatus
+          in: query
+          schema: {$ref: '#/components/schemas/PaymentStatus'}
+        - name: fulfillmentStatus
+          in: query
+          schema: {$ref: '#/components/schemas/FulfillmentStatus'}
+        - name: currency
+          in: query
+          schema: {$ref: '#/components/schemas/Currency'}
+        - name: from
+          in: query
+          description: Inclusive lower bound on `createdAt` (RFC 3339).
+          schema: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        - name: to
+          in: query
+          description: Inclusive upper bound on `createdAt` (RFC 3339).
+          schema: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+      responses:
+        '200':
+          description: RFC-4180 CSV export of matching orders.
+          headers:
+            Content-Disposition:
+              description: Attachment filename (`orders.csv` or `orders-<status>.csv`).
+              schema: {type: string}
+            Cache-Control:
+              description: Always `no-store`.
+              schema: {type: string, enum: [no-store]}
+          content:
+            text/csv:
+              schema: {type: string}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/orders/{orderId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      operationId: getOrder
+      tags: [Orders]
+      summary: Get an order with its line items, refunds and notes
+      x-permission: orders:read
+      responses:
+        '200':
+          description: The order.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    patch:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: updateOrder
+      tags: [Orders]
+      summary: Update an order
+      description: |
+        JSON merge-patch style; omitted fields are unchanged. Allowed: customer snapshot, shipping
+        address, metadata, and moving a `draft` to `open`. Line items of a non-draft order cannot be
+        changed here. Cancelled and completed orders reject changes with `409`.
+        Also refused with `409` (`code: period_closed`) when the order was billed in a closed accounting period.
+      x-permission: orders:update
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: The `version` last read. If it is stale the update is refused with `409`.
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderUpdate'}
+      responses:
+        '200':
+          description: The updated order.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/orders/{orderId}/cancel:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/OrderId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: cancelOrder
+      tags: [Order actions]
+      summary: Cancel an order
+      description: |
+        Sets `status` to `cancelled`. Not allowed for a completed order (`409`). Refused with `409`
+        problem+json (`code: balance_not_refunded`) while `paidTotal > refundedTotal`: money received
+        on the order must be refunded first. Cancelling does not refund; use the refund operation.
+        Cancelling an already cancelled order returns it unchanged. Refused with `409` (`code: period_closed`)
+        when the order was billed in a closed accounting period.
+      x-permission: orders:cancel
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderCancel'}
+      responses:
+        '200':
+          description: The cancelled order.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/orders/{orderId}/complete:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/OrderId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: completeOrder
+      tags: [Order actions]
+      summary: Complete an order
+      description: |
+        Sets `status` to `completed`. Only allowed from `open`: a `draft`, `completed` or `cancelled`
+        order is refused with `409` problem+json (`code: illegal_transition`). Idempotent through the
+        optional `Idempotency-Key` header: a retry with the same key and body replays the original
+        result instead of hitting the `409` of an order that is already completed. `completed` is
+        terminal.
+      x-permission: orders:update
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The completed order.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/orders/{orderId}/payments:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      operationId: listOrderPayments
+      tags: [Order payments]
+      summary: List the payments of an order
+      description: Every entry, voided ones included (they carry `voidedAt`), newest first.
+      x-permission: orders:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of payments.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PaymentList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: createOrderPayment
+      tags: [Order payments]
+      summary: Record a payment
+      description: |
+        Records money received outside the product. `Idempotency-Key` is **required** (`400`
+        `idempotency_key_required` without it; kept 24 hours; same key with a different body is `422`
+        `idempotency_key_reused`). The key is scoped to the org and the operation, not to the order:
+        reusing it on a different order is `422` `idempotency_key_reused` too. `amount` is in the order's currency. Refused with `409` problem+json
+        when the order is cancelled (`order_cancelled`), when its payment status is `refunded`
+        (`illegal_transition`) or when the payment would overpay the total (`payment_exceeds_balance`).
+        Recomputes `paymentStatus` (`partiallyPaid` or `paid`), `paidTotal` and `refundableAmount`.
+        Emits `order.payment_recorded`. This records the payment; it does not call a payment provider. Also refused
+        with `409` (`period_closed`) when the payment would be dated in a closed accounting period.
+      x-permission: orders:update
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PaymentCreate'}
+      responses:
+        '201':
+          description: Recorded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Payment'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/orders/{orderId}/payments/{paymentId}/void:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/OrderId'
+      - $ref: '#/components/parameters/PaymentId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: voidOrderPayment
+      tags: [Order payments]
+      summary: Void a payment
+      description: |
+        Marks the payment as voided (`voidedAt`); the entry stays in the list. **Idempotent**: voiding a
+        payment that is already voided returns it unchanged with `200` and emits nothing. Recomputes
+        `paymentStatus`, `paidTotal` and `refundableAmount`. Refused with `409` problem+json when the
+        order is cancelled (`order_cancelled`) and when the void would leave `paidTotal` below what has
+        already been refunded (`void_exceeds_refundable`), and when the payment was recorded in a closed
+        accounting period (`period_closed`). Emits `order.payment_voided`.
+      x-permission: orders:delete
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The voided payment.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Payment'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/orders/{orderId}/refunds:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      operationId: listOrderRefunds
+      tags: [Order actions]
+      summary: List refunds of an order
+      x-permission: orders:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of refunds.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RefundList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: createOrderRefund
+      tags: [Order actions]
+      summary: Record a refund
+      description: |
+        Records a refund. If `amount` is greater than the order's `refundableAmount`, the refund is
+        refused with `409` problem+json (`code: refund_exceeds_refundable`). Updates `refundedTotal`,
+        `refundableAmount` and `paymentStatus`
+        (`partiallyRefunded` or `refunded`). This records the refund; it does not call a payment
+        provider. Also refused with `409` (`period_closed`) when the refund would be dated in a closed
+        accounting period.
+      x-permission: orders:refund
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RefundCreate'}
+      responses:
+        '201':
+          description: Recorded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refund'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/orders/{orderId}/notes:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      operationId: listOrderNotes
+      tags: [Order notes]
+      summary: List internal notes
+      x-permission: orders:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of notes, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderNoteList'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: createOrderNote
+      tags: [Order notes]
+      summary: Add an internal note
+      description: Notes are internal to the org's staff and never shown to the customer.
+      x-permission: orders:update
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderNoteCreate'}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderNote'}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+webhooks:
+  order.payment_recorded:
+    post:
+      operationId: onOrderPaymentRecorded
+      tags: [Order payments]
+      summary: A payment was recorded
+      description: Event type `order.payment_recorded`. Delivered through the integrations webhook endpoints, as an event envelope whose `data` is `OrderPaymentEvent`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: order.payment_recorded}
+                data: {$ref: '#/components/schemas/OrderPaymentEvent'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+  order.payment_voided:
+    post:
+      operationId: onOrderPaymentVoided
+      tags: [Order payments]
+      summary: A payment was voided
+      description: Event type `order.payment_voided`. Same envelope and `data` as `order.payment_recorded`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: order.payment_voided}
+                data: {$ref: '#/components/schemas/OrderPaymentEvent'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/bearerAuth'
+    cookieAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/cookieAuth'
+    csrfHeader:
+      $ref: '../_common/common.yaml#/components/securitySchemes/csrfHeader'
+  parameters:
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema: {type: string}
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema: {type: string}
+    IdempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Client generated key, unique per logical request, 1 to 255 characters. **Required**: a missing
+        key is `400` (`idempotency_key_required`). Retained for 24 hours. Same key and same body replays
+        the original result; same key with a different body is `422`.
+      schema: {type: string, minLength: 1, maxLength: 255}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Client generated key, unique per logical request, up to 255 characters. Retained for 24 hours.
+        Same key and same body replays the original result; same key with a different body is `422`.
+      schema: {type: string, minLength: 1, maxLength: 255}
+  schemas:
+    OrderStatus:
+      type: string
+      description: |
+        Lifecycle of the order itself. `completed` and `cancelled` are terminal.
+        Allowed transitions are listed in `x-transitions`; any other change is `409`
+        problem+json with `code: illegal_transition`.
+      enum: [draft, open, completed, cancelled]
+      x-transitions:
+        draft: [open, cancelled]
+        open: [completed, cancelled]
+        completed: []
+        cancelled: []
+    PaymentStatus:
+      type: string
+      description: |
+        Payment state, independent of the order status. Recomputed from recorded payments, voids and
+        refunds (see Payments). `refunded` and `cancelled` are terminal. Allowed transitions are in
+        `x-transitions`; any other change is `409` problem+json with `code: illegal_transition`.
+      enum: [notPaid, awaiting, partiallyPaid, paid, partiallyRefunded, refunded, cancelled]
+      x-transitions:
+        notPaid: [awaiting, partiallyPaid, paid, cancelled]
+        awaiting: [partiallyPaid, paid, notPaid, cancelled]
+        partiallyPaid: [notPaid, paid, partiallyRefunded, refunded]
+        paid: [notPaid, partiallyPaid, partiallyRefunded, refunded]
+        partiallyRefunded: [refunded]
+        refunded: []
+        cancelled: []
+    FulfillmentStatus:
+      type: string
+      description: |
+        Fulfilment state, independent of the order and payment status. This admin contract has no
+        operation that changes it (products change it in their own fulfilment flow), but products
+        MUST follow `x-transitions`. `returned` and `cancelled` are terminal.
+      enum: [notFulfilled, partiallyFulfilled, fulfilled, shipped, delivered, returned, cancelled]
+      x-transitions:
+        notFulfilled: [partiallyFulfilled, fulfilled, cancelled]
+        partiallyFulfilled: [fulfilled, cancelled]
+        fulfilled: [shipped, delivered, returned]
+        shipped: [delivered, returned]
+        delivered: [returned]
+        returned: []
+        cancelled: []
+    Money:
+      type: integer
+      format: int64
+      description: |
+        Amount in the currency's minor unit (for example paise or cents). Always an integer, never a
+        float, in every request, response, and in any event or webhook payload that carries an amount.
+      minimum: 0
+    Currency:
+      type: string
+      pattern: '^[A-Z]{3}$'
+      description: ISO 4217 currency code.
+      examples: [INR]
+    CustomerSnapshot:
+      type: object
+      description: |
+        Contact data copied onto the order. `name`, `email` and `phone` are personal data
+        (`x-pii: true`): webhooks and events carry `customerId` only, and logs never contain them.
+      properties:
+        customerId:
+          type: [string, 'null']
+          description: |
+            Reference to the product's customers resource (on FindVirtualMe, its customers module).
+            `null` for guest orders.
+        name: {type: [string, 'null'], maxLength: 200, x-pii: true}
+        email: {type: [string, 'null'], format: email, maxLength: 254, x-pii: true}
+        phone:
+          type: [string, 'null']
+          pattern: '^\+[1-9]\d{1,14}$'
+          description: E.164, for example `+919876543210`.
+          x-pii: true
+    Address:
+      type: object
+      description: "A postal address. Personal data (`x-pii: true`)."
+      x-pii: true
+      properties:
+        line1: {type: [string, 'null'], maxLength: 200}
+        line2: {type: [string, 'null'], maxLength: 200}
+        city: {type: [string, 'null'], maxLength: 100}
+        region: {type: [string, 'null'], maxLength: 100}
+        postalCode: {type: [string, 'null'], maxLength: 20}
+        country:
+          type: [string, 'null']
+          pattern: '^[A-Z]{2}$'
+          description: ISO 3166-1 alpha-2.
+    OrderTotals:
+      type: object
+      required: [subtotal, discountTotal, taxTotal, shippingTotal, total, paidTotal, refundedTotal, refundableAmount]
+      properties:
+        subtotal: {$ref: '#/components/schemas/Money'}
+        discountTotal: {$ref: '#/components/schemas/Money'}
+        taxTotal: {$ref: '#/components/schemas/Money'}
+        shippingTotal: {$ref: '#/components/schemas/Money'}
+        total: {$ref: '#/components/schemas/Money'}
+        paidTotal:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          description: |
+            Money received: the sum of the recorded payments that are not voided (plus the baseline of
+            orders that were marked paid before payments could be recorded). Never more than `total`.
+            Computed by the backend.
+        refundedTotal: {$ref: '#/components/schemas/Money'}
+        refundableAmount:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          description: |
+            What can still be refunded: `paidTotal - refundedTotal` when `paymentStatus` is
+            `partiallyPaid`, `paid` or `partiallyRefunded`, otherwise `0`. Computed by the backend.
+    OrderLineItem:
+      type: object
+      required: [id, title, quantity, unitPrice, total]
+      properties:
+        id: {type: string}
+        productId: {type: [string, 'null']}
+        variantId: {type: [string, 'null']}
+        sku: {type: [string, 'null'], maxLength: 100}
+        title: {type: string, maxLength: 300}
+        quantity: {type: integer, minimum: 1}
+        unitPrice: {$ref: '#/components/schemas/Money'}
+        total:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          description: '`unitPrice * quantity`, computed by the backend.'
+    OrderLineItemInput:
+      type: object
+      required: [title, quantity, unitPrice]
+      properties:
+        productId: {type: string}
+        variantId: {type: string}
+        sku: {type: string, maxLength: 100}
+        title: {type: string, minLength: 1, maxLength: 300}
+        quantity: {type: integer, minimum: 1, maximum: 10000}
+        unitPrice: {$ref: '#/components/schemas/Money'}
+    OrderSummary:
+      type: object
+      description: An order as it appears in lists (no line items, notes or refunds).
+      required: [id, number, status, paymentStatus, fulfillmentStatus, currency, totals, itemCount, customer, createdAt, updatedAt, version]
+      properties:
+        id: {type: string}
+        number:
+          type: string
+          description: Human readable order number, unique per org.
+          examples: ['1001']
+        status: {$ref: '#/components/schemas/OrderStatus'}
+        paymentStatus: {$ref: '#/components/schemas/PaymentStatus'}
+        fulfillmentStatus: {$ref: '#/components/schemas/FulfillmentStatus'}
+        currency: {$ref: '#/components/schemas/Currency'}
+        totals: {$ref: '#/components/schemas/OrderTotals'}
+        itemCount:
+          type: integer
+          minimum: 0
+          description: Number of line items on the order (not the sum of quantities).
+        customer:
+          oneOf:
+            - $ref: '#/components/schemas/CustomerSnapshot'
+            - type: 'null'
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        updatedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        billedAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: Read-only. When the first invoice was issued by the accounting module; `null` until then. See "Billed at".
+        version:
+          type: integer
+          minimum: 1
+          description: Increases on every change. Send it back in `If-Match` to detect conflicting edits.
+      examples:
+        - id: ord_01
+          number: '1001'
+          status: open
+          paymentStatus: paid
+          fulfillmentStatus: notFulfilled
+          currency: INR
+          totals: {subtotal: 50000, discountTotal: 0, taxTotal: 9000, shippingTotal: 0, total: 59000, paidTotal: 59000, refundedTotal: 0, refundableAmount: 59000}
+          itemCount: 1
+          customer: {customerId: cus_01, name: Example Customer, email: customer@example.test}
+          createdAt: '2026-12-01T10:00:00Z'
+          updatedAt: '2026-12-01T10:00:00Z'
+          version: 1
+    Order:
+      allOf:
+        - $ref: '#/components/schemas/OrderSummary'
+        - type: object
+          required: [items, refunds, notes]
+          properties:
+            items:
+              type: array
+              items: {$ref: '#/components/schemas/OrderLineItem'}
+            shippingAddress:
+              oneOf:
+                - $ref: '#/components/schemas/Address'
+                - type: 'null'
+              x-pii: true
+            refunds:
+              type: array
+              items: {$ref: '#/components/schemas/Refund'}
+            notes:
+              type: array
+              items: {$ref: '#/components/schemas/OrderNote'}
+            cancelledAt:
+              oneOf:
+                - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+                - type: 'null'
+            metadata:
+              type: object
+              additionalProperties: true
+              description: Product specific extra fields. Must not contain secrets.
+      examples:
+        - id: ord_01
+          number: '1001'
+          status: open
+          paymentStatus: paid
+          fulfillmentStatus: notFulfilled
+          currency: INR
+          totals: {subtotal: 50000, discountTotal: 0, taxTotal: 9000, shippingTotal: 0, total: 59000, paidTotal: 59000, refundedTotal: 0, refundableAmount: 59000}
+          itemCount: 1
+          customer: {customerId: cus_01, name: Example Customer, email: customer@example.test}
+          items:
+            - {id: li_01, productId: prd_01, title: Example product, quantity: 2, unitPrice: 25000, total: 50000}
+          shippingAddress: {line1: 1 Example Street, city: Pune, region: MH, postalCode: '411001', country: IN}
+          refunds: []
+          notes: []
+          cancelledAt: null
+          createdAt: '2026-12-01T10:00:00Z'
+          updatedAt: '2026-12-01T10:00:00Z'
+          version: 1
+    OrderCreate:
+      type: object
+      required: [currency, items]
+      properties:
+        currency: {$ref: '#/components/schemas/Currency'}
+        status:
+          type: string
+          enum: [draft, open]
+          default: draft
+        items:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: {$ref: '#/components/schemas/OrderLineItemInput'}
+        customer: {$ref: '#/components/schemas/CustomerSnapshot'}
+        shippingAddress:
+          allOf: [{$ref: '#/components/schemas/Address'}]
+          x-pii: true
+        discountTotal: {$ref: '#/components/schemas/Money'}
+        taxTotal: {$ref: '#/components/schemas/Money'}
+        shippingTotal: {$ref: '#/components/schemas/Money'}
+        metadata:
+          type: object
+          additionalProperties: true
+    OrderUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        status:
+          type: string
+          enum: [open]
+          description: Only `draft` to `open` is allowed here. Use cancel for `cancelled`.
+        customer: {$ref: '#/components/schemas/CustomerSnapshot'}
+        shippingAddress:
+          allOf: [{$ref: '#/components/schemas/Address'}]
+          x-pii: true
+        metadata:
+          type: object
+          additionalProperties: true
+    OrderCancel:
+      type: object
+      properties:
+        reason: {type: string, maxLength: 500}
+    Refund:
+      type: object
+      required: [id, orderId, amount, reason, createdAt, createdBy]
+      properties:
+        id: {type: string}
+        orderId: {type: string}
+        amount: {$ref: '#/components/schemas/Money'}
+        reason: {type: [string, 'null'], maxLength: 500}
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        createdBy:
+          type: [string, 'null']
+          description: Id of the staff user who recorded it.
+      examples:
+        - id: ref_01
+          orderId: ord_01
+          amount: 10000
+          reason: Damaged item
+          createdAt: '2026-12-02T10:00:00Z'
+          createdBy: usr_01
+    RefundCreate:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          minimum: 1
+          description: Must be greater than 0.
+        reason: {type: string, maxLength: 500}
+    PaymentMethod:
+      type: string
+      enum: [cash, card_present, bank_transfer, other]
+      description: How the money was received. Free text is not accepted; use `other` and a `note`.
+    Payment:
+      type: object
+      description: One recorded payment (a ledger entry). Never edited or deleted; voided instead.
+      required: [id, orderId, amount, method, recordedBy, createdAt]
+      properties:
+        id: {type: string}
+        orderId: {type: string}
+        amount:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          minimum: 1
+          description: In the order's `currency`, integer minor units, greater than 0.
+        method: {$ref: '#/components/schemas/PaymentMethod'}
+        note:
+          type: [string, 'null']
+          maxLength: 500
+          x-pii: true
+          description: 'Optional staff note. Personal data, so it is never logged and never put in an event.'
+        recordedBy:
+          type: [string, 'null']
+          description: Id of the staff user who recorded it.
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        voidedAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: When it was voided; absent or `null` while it counts towards `paidTotal`.
+      examples:
+        - id: pay_01
+          orderId: ord_01
+          amount: 5000
+          method: cash
+          recordedBy: usr_01
+          createdAt: '2026-12-02T10:00:00Z'
+          voidedAt: null
+    PaymentCreate:
+      type: object
+      required: [amount, method]
+      additionalProperties: false
+      properties:
+        amount:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          minimum: 1
+          description: Integer minor units of the order's currency, greater than 0. There is no currency field.
+        method: {$ref: '#/components/schemas/PaymentMethod'}
+        note:
+          type: string
+          maxLength: 500
+          x-pii: true
+          description: Optional. Personal data, never logged.
+    PaymentList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Payment'}
+        nextCursor:
+          type: [string, 'null']
+    OrderPaymentEvent:
+      type: object
+      description: |
+        `data` of the events `order.payment_recorded` and `order.payment_voided`. Ids and integer amounts
+        only: no customer name, email or phone and no payment `note`. `amount` is the amount of the
+        payment, `paymentStatus` and `totals` are the order's state after the change.
+      required: [orderEventId, orderId, paymentId, customerId, amount, currency, paymentStatus, totals]
+      additionalProperties: false
+      properties:
+        orderEventId:
+          type: string
+          description: Id of the order's audit event this delivery comes from (stable across retries).
+        orderId: {type: string}
+        paymentId: {type: string}
+        customerId: {type: [string, 'null']}
+        amount: {$ref: '#/components/schemas/Money'}
+        currency: {$ref: '#/components/schemas/Currency'}
+        paymentStatus: {$ref: '#/components/schemas/PaymentStatus'}
+        totals: {$ref: '#/components/schemas/OrderTotals'}
+      x-event-types: [order.payment_recorded, order.payment_voided]
+      examples:
+        - orderEventId: oev_01
+          orderId: ord_01
+          paymentId: pay_01
+          customerId: cus_01
+          amount: 5000
+          currency: INR
+          paymentStatus: partiallyPaid
+          totals: {subtotal: 50000, discountTotal: 0, taxTotal: 9000, shippingTotal: 0, total: 59000, paidTotal: 5000, refundedTotal: 0, refundableAmount: 5000}
+    OrderNote:
+      type: object
+      required: [id, body, createdAt, createdBy]
+      properties:
+        id: {type: string}
+        body: {type: string, maxLength: 2000}
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        createdBy: {type: [string, 'null']}
+      examples:
+        - id: note_01
+          body: Customer asked for gift wrap.
+          createdAt: '2026-12-01T11:00:00Z'
+          createdBy: usr_01
+    OrderNoteCreate:
+      type: object
+      required: [body]
+      properties:
+        body: {type: string, minLength: 1, maxLength: 2000}
+    OrderSearch:
+      type: object
+      description: |
+        Body of `POST /orgs/{orgId}/orders/search`. The same filters as the list operation, plus the
+        free-text term `q`.
+      properties:
+        q:
+          type: string
+          maxLength: 100
+          description: Free-text search over order number and customer name/email.
+          x-pii: true
+        status: {$ref: '#/components/schemas/OrderStatus'}
+        paymentStatus: {$ref: '#/components/schemas/PaymentStatus'}
+        fulfillmentStatus: {$ref: '#/components/schemas/FulfillmentStatus'}
+        customerId: {type: string}
+        createdFrom: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        createdTo: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        sort:
+          type: string
+          enum: [createdAt, -createdAt, total, -total]
+          default: -createdAt
+        cursor:
+          type: string
+          maxLength: 512
+          description: Opaque cursor from a previous page's `nextCursor`.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+    OrderSummaryList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/OrderSummary'}
+        nextCursor:
+          type: [string, 'null']
+    RefundList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Refund'}
+        nextCursor:
+          type: [string, 'null']
+    OrderNoteList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/OrderNote'}
+        nextCursor:
+          type: [string, 'null']
+    OrderBulkStatusTarget:
+      type: string
+      description: Target lifecycle status accepted by bulk status updates.
+      enum: [open, completed, cancelled]
+    OrderBulkStatusRequest:
+      type: object
+      required: [orderIds, status]
+      additionalProperties: false
+      properties:
+        orderIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Up to 50 order IDs to transition. Duplicate IDs are deduplicated in order.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+        status:
+          $ref: '#/components/schemas/OrderBulkStatusTarget'
+        reason:
+          type: [string, 'null']
+          maxLength: 500
+          description: Optional cancellation reason when `status` is `cancelled`.
+    OrderBulkStatusFailure:
+      type: object
+      required: [orderId, code, message]
+      properties:
+        orderId: {type: string}
+        code:
+          type: string
+          description: Machine-readable reason such as `not_found`, `illegal_transition`, `balance_not_refunded`, `period_closed`, or `order_closed`.
+        message: {type: string}
+    OrderBulkStatusResponse:
+      type: object
+      required: [updated, failed]
+      properties:
+        updated:
+          type: array
+          items: {$ref: '#/components/schemas/OrderSummary'}
+        failed:
+          type: array
+          items: {$ref: '#/components/schemas/OrderBulkStatusFailure'}

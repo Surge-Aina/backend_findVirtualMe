@@ -1,0 +1,373 @@
+openapi: 3.1.0
+info:
+  title: Shared admin contract - overview and global search
+  version: 0.1.0
+  summary: Read-only dashboard overview (KPIs, daily orders trend, recent activity) and one global search across orders and customers.
+  description: |
+    Draft contract for the **overview** admin module and the **global search** in the admin header
+    (drafted by UppointMe for review by FindVirtualMe). There is no shared service: each product serves
+    these routes from its own backend, and the shared admin UI talks to whichever `apiBaseUrl` it is given.
+    UppointMe already serves both routes (read-only, on existing tables, no migration).
+
+    ## Overview
+    `GET /orgs/{orgId}/overview?window=7d|30d|90d` (default `30d`) returns, for one org:
+    - `orders`: all-time counts (`total`, `open`, `completed`, `canceled`, `draft`), `gmv` per currency
+      and a `series` with one bucket per UTC day of the window (the daily orders trend).
+    - `customers`: `active` (all-time) and `newInWindow`.
+    - `webhooks`: `activeEndpoints`, delivery counts in the window with `successRate`, and `latencyMs`.
+    - `team`: `activeMembers` and `pendingInvites`.
+    - `recentActivity`: newest first, at most 20, ids, types, statuses, amounts and timestamps only.
+
+    Every member role of the org may read it (`account_admin`, `editor`, `viewer`). The response carries
+    **no customer name, email, phone or address** and no member name or email.
+
+    GMV is per currency and amounts of different currencies are never added together. Amounts are
+    **integers in the currency's minor unit**, never floats.
+
+    ## Global search
+    `POST /orgs/{orgId}/search` with JSON body `{ "q": "..." }` (`q` 1 to 100 characters) returns at most 10 matching orders and at
+    most 10 matching customers:
+    - Orders match an exact order number (`1001` or `#1001`) or a status word (`draft`, `open`,
+      `completed`, `canceled`/`cancelled`).
+    - Customers match a substring of name, email or phone. A customer hit carries `id`, `status`, a
+      display `label` (the name when there is one, otherwise a masked contact) and masked email and phone,
+      **never** the full email or phone.
+    Search is **`account_admin` only** because it matches on customer contact data; another member gets
+    `403`. Backends MUST NOT log the search term.
+
+    `q` travels **only in the request body**, the same body-only rule as the customers and orders
+    lookups, because it can be a name, email or phone. It MUST NOT be put in a URL or logged.
+
+    ## Tenancy
+    Everything lives under `/orgs/{orgId}`. Backends MUST scope every query by the org and answer `404`
+    to a non-member. Paths are relative to each product's `apiBaseUrl`.
+
+    ## Authentication
+    Two schemes, either accepted: `bearerAuth` (token mode) or `cookieAuth` (cookie mode). Global search
+    is a `POST` that changes nothing; in cookie mode it still requires the `csrfHeader`, like the other
+    `POST` lookups.
+
+    ## Permissions
+    Every operation declares the permission it needs in `x-permission`: `overview:read` for the overview
+    and `overview:search` for global search. Proposed role mapping (the users-roles module, owned by
+    FindVirtualMe, has the final say): `overview:read` for `account_admin`, `editor` and `viewer`;
+    `overview:search` for `account_admin` only.
+
+    ## Feature flag
+    Both operations ship behind the flag `overview`, **off by default**. While off for an org, they
+    return `503` problem+json with `code: module_disabled`.
+
+    ## Conventions
+    JSON is camelCase. Errors are RFC 9457 `application/problem+json`. Timestamps are RFC 3339 UTC;
+    days in the series are UTC calendar days (`YYYY-MM-DD`).
+  license:
+    name: MIT
+    identifier: MIT
+  contact:
+    name: UppointMe
+    url: https://github.com/uppointme/shared-admin
+servers:
+  - url: '{apiBaseUrl}'
+    description: |
+      A product backend that implements this contract; the host and the prefix are per product.
+      FindVirtualMe: `<FVM_API_BASE>/api/admin`; UppointMe: `<origin>/api`.
+    variables:
+      apiBaseUrl:
+        default: https://uppointme.com/api
+        description: Product specific base URL including the product's admin prefix (FVM `/api/admin`, UppointMe `/api`).
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+tags:
+  - name: Overview
+    description: Dashboard KPIs, daily orders trend and recent activity.
+  - name: Search
+    description: Global search across orders and customers.
+paths:
+  /orgs/{orgId}/overview:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: getOverview
+      tags: [Overview]
+      summary: Dashboard overview for one org
+      description: |
+        KPIs, the daily orders trend and the recent activity feed. Read-only. Any member role of the org.
+      x-permission: overview:read
+      parameters:
+        - name: window
+          in: query
+          required: false
+          description: Length of the window in days, including today (UTC). Default `30d`. Anything else is `400` (code `invalid_window`).
+          schema:
+            type: string
+            enum: [7d, 30d, 90d]
+            default: 30d
+      responses:
+        '200':
+          description: The overview.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Overview' }
+        '400': { $ref: '../_common/common.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../_common/common.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../_common/common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '../_common/common.yaml#/components/responses/NotFound' }
+        '405': { $ref: '../_common/common.yaml#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '../_common/common.yaml#/components/responses/ServiceUnavailable' }
+  /orgs/{orgId}/search:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: globalSearch
+      tags: [Search]
+      summary: Global search across orders and customers (account_admin only)
+      description: |
+        Matching orders (exact number or status word) and customers (substring of name, email or phone,
+        returned masked). Read-only: nothing is changed. `q` is sent in the JSON body so a name, email or
+        phone never ends up in URLs, access logs or browser history. `account_admin` only; another member
+        gets `403`. A missing body, a body that is not JSON, or a `q` that is missing, blank or longer than
+        100 characters is `400` (`code: invalid_query`).
+      x-permission: overview:search
+      requestBody:
+        required: true
+        description: A body that is missing, not JSON, or has no valid q is 400 (code invalid_query), not 422.
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GlobalSearchRequest' }
+      responses:
+        '200':
+          description: Matching orders and masked customer hits.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SearchResults' }
+        '400': { $ref: '../_common/common.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../_common/common.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../_common/common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '../_common/common.yaml#/components/responses/NotFound' }
+        '405': { $ref: '../_common/common.yaml#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '../_common/common.yaml#/components/responses/ServiceUnavailable' }
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/bearerAuth'
+    cookieAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/cookieAuth'
+    csrfHeader:
+      $ref: '../_common/common.yaml#/components/securitySchemes/csrfHeader'
+  schemas:
+    OverviewWindow:
+      type: string
+      enum: [7d, 30d, 90d]
+    CurrencyAmount:
+      type: object
+      description: GMV in one currency. Amounts are integers in the currency's minor unit.
+      required: [currency, amount, orders]
+      additionalProperties: false
+      properties:
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        amount:
+          type: integer
+          description: Sum of `total - refunded_total` over open and completed orders, minor units.
+        orders:
+          type: integer
+          minimum: 0
+    OverviewDay:
+      type: object
+      description: One UTC calendar day of the window.
+      required: [date, orders, open, completed, canceled, gmv]
+      additionalProperties: false
+      properties:
+        date:
+          type: string
+          format: date
+        orders:
+          type: integer
+          minimum: 0
+          description: Orders created that day, every status.
+        open: { type: integer, minimum: 0 }
+        completed: { type: integer, minimum: 0 }
+        canceled: { type: integer, minimum: 0 }
+        gmv:
+          type: array
+          items: { $ref: '#/components/schemas/CurrencyAmount' }
+    OverviewOrders:
+      type: object
+      required: [total, open, completed, canceled, draft, gmv, series]
+      additionalProperties: false
+      properties:
+        total: { type: integer, minimum: 0, description: "All-time, every status." }
+        open: { type: integer, minimum: 0 }
+        completed: { type: integer, minimum: 0 }
+        canceled: { type: integer, minimum: 0 }
+        draft: { type: integer, minimum: 0 }
+        gmv:
+          type: array
+          description: All-time GMV per currency (open and completed orders, net of refunds), by currency ascending.
+          items: { $ref: '#/components/schemas/CurrencyAmount' }
+        series:
+          type: array
+          description: One bucket per UTC day of the window, oldest first, ending today.
+          items: { $ref: '#/components/schemas/OverviewDay' }
+    OverviewCustomers:
+      type: object
+      required: [active, newInWindow]
+      additionalProperties: false
+      properties:
+        active: { type: integer, minimum: 0, description: "Active (not archived) customers, all-time." }
+        newInWindow: { type: integer, minimum: 0, description: "Customers created in the window, any status." }
+    OverviewWebhooks:
+      type: object
+      required: [activeEndpoints, deliveries, latencyMs]
+      additionalProperties: false
+      properties:
+        activeEndpoints: { type: integer, minimum: 0 }
+        deliveries:
+          type: object
+          description: Outgoing webhook deliveries created in the window.
+          required: [total, delivered, failed, pending, successRate]
+          additionalProperties: false
+          properties:
+            total: { type: integer, minimum: 0 }
+            delivered: { type: integer, minimum: 0 }
+            failed: { type: integer, minimum: 0 }
+            pending: { type: integer, minimum: 0 }
+            successRate:
+              type: [number, 'null']
+              minimum: 0
+              maximum: 100
+              description: delivered / (delivered + failed) in percent, one decimal; `null` when none finished.
+        latencyMs:
+          type: object
+          required: [p50, avg]
+          additionalProperties: false
+          properties:
+            p50: { type: [integer, 'null'], description: Median latency of finished deliveries in the window; `null` when none. }
+            avg: { type: [integer, 'null'], description: Mean latency of finished deliveries in the window; `null` when none. }
+    OverviewTeam:
+      type: object
+      required: [activeMembers, pendingInvites]
+      additionalProperties: false
+      properties:
+        activeMembers: { type: integer, minimum: 0 }
+        pendingInvites: { type: integer, minimum: 0, description: "Not accepted, not revoked, not expired." }
+    ActivityItem:
+      type: object
+      description: |
+        One recent event. Ids, types, statuses, amounts and timestamps only: never a customer name, email,
+        phone or address, and never a member name or email.
+      required: [id, source, type, at]
+      properties:
+        id: { type: string }
+        source:
+          type: string
+          enum: [order, webhook, team]
+        type:
+          type: string
+          description: Order event type (e.g. `order.created`), `webhook.delivery_failed`, or a member audit action (e.g. `member.invited`).
+        at: { $ref: '../_common/common.yaml#/components/schemas/Timestamp' }
+        orderId: { type: [string, 'null'] }
+        orderNumber: { type: [string, 'null'] }
+        currency: { type: [string, 'null'] }
+        amount: { type: [integer, 'null'], description: Minor units. }
+        endpointId: { type: string }
+        eventType: { type: string }
+        attempts: { type: integer, minimum: 0 }
+        httpStatus: { type: [integer, 'null'] }
+        fromRole: { type: [string, 'null'] }
+        toRole: { type: [string, 'null'] }
+    Overview:
+      type: object
+      required: [orgId, window, range, generatedAt, orders, customers, webhooks, team, recentActivity]
+      additionalProperties: false
+      properties:
+        orgId: { type: string }
+        window: { $ref: '#/components/schemas/OverviewWindow' }
+        range:
+          type: object
+          description: From is the start of the UTC day (days - 1) days ago; to is now.
+          required: [from, to]
+          additionalProperties: false
+          properties:
+            from: { $ref: '../_common/common.yaml#/components/schemas/Timestamp' }
+            to: { $ref: '../_common/common.yaml#/components/schemas/Timestamp' }
+        generatedAt: { $ref: '../_common/common.yaml#/components/schemas/Timestamp' }
+        orders: { $ref: '#/components/schemas/OverviewOrders' }
+        customers: { $ref: '#/components/schemas/OverviewCustomers' }
+        webhooks: { $ref: '#/components/schemas/OverviewWebhooks' }
+        team: { $ref: '#/components/schemas/OverviewTeam' }
+        recentActivity:
+          type: array
+          maxItems: 20
+          description: Newest first.
+          items: { $ref: '#/components/schemas/ActivityItem' }
+    SearchOrderHit:
+      type: object
+      required: [type, id, number, status, currency, total, createdAt]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [order] }
+        id: { type: string }
+        number: { type: string, description: The order number as text. }
+        status:
+          type: string
+          enum: [draft, open, completed, canceled]
+        currency: { type: string }
+        total: { type: integer, description: Minor units. }
+        createdAt: { $ref: '../_common/common.yaml#/components/schemas/Timestamp' }
+    SearchCustomerHit:
+      type: object
+      description: A masked customer match. Never the full email or phone.
+      required: [type, id, status, label, emailMasked, phoneMasked]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [customer] }
+        id: { type: string }
+        status: { type: string, enum: [active, archived] }
+        label:
+          type: [string, 'null']
+          description: The customer's name when there is one, otherwise a masked contact.
+          x-pii: true
+        emailMasked:
+          type: [string, 'null']
+          description: e.g. `a•••@example.com`.
+          x-pii: true
+        phoneMasked:
+          type: [string, 'null']
+          description: e.g. `•••• 1234`.
+          x-pii: true
+    GlobalSearchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        q:
+          type: string
+          description: Search term, 1 to 100 characters after trimming. May be personal data; never logged.
+          x-pii: true
+    SearchResults:
+      type: object
+      required: [orders, customers]
+      additionalProperties: false
+      properties:
+        orders:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/SearchOrderHit' }
+        customers:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/SearchCustomerHit' }

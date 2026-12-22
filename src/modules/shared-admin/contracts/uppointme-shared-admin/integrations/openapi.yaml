@@ -1,0 +1,1568 @@
+openapi: 3.1.0
+info:
+  title: Shared admin contract - integrations module
+  version: 0.1.0
+  summary: Connected apps, app links, partner API keys, webhook endpoints and deliveries, inbound events.
+  description: |
+    Contract for the **integrations** admin module. There is no shared service: each product
+    serves these routes from its own backend (UppointMe from a Cloudflare Worker with D1, FindVirtualMe
+    from Express with MongoDB), and the shared admin UI talks to whichever `apiBaseUrl` it is given.
+    The module is generalised from UppointMe's `migrations/0002_integrations.sql` and its Worker
+    routes; it is an original design, not derived from any hosted integration platform.
+
+    ## Concepts
+
+    | Concept | Meaning | Origin (UppointMe 0002) |
+    |---|---|---|
+    | Integration | An org's connection to an external app/provider. Credentials are encrypted at rest and **never returned**; only the last 4 characters are. Creating or rotating one reveals an *inbound signing secret* once. | `account_integrations` |
+    | App link | Links an integration to one of the org's apps, optionally with a provider-side sub-resource id (`externalRef`). | `app_integration_links` |
+    | Partner API key | Machine credential an external system uses against the Partner API. The secret is shown **once** on creation; lists only show the prefix and last 4. Revocation is soft. | `partner_api_keys` |
+    | Webhook endpoint | HTTPS URL that receives signed outbound events, with a per-endpoint signing secret shown once. | `webhook_endpoints` |
+    | Webhook delivery | One attempt-tracked delivery of one event to one endpoint, retried with exponential backoff (max 8 attempts, delay capped at 1 hour) and manually redeliverable. | `webhook_deliveries` |
+    | Inbound event | A signed event pushed *by a provider into the platform*, stored sanitised (no personal data), idempotent per `(provider, eventId)`. Read-only here. | `inbound_integration_events` |
+
+    ## Tenancy
+    Everything lives under `/orgs/{orgId}`. Backends MUST scope every query by the org and
+    answer `404` to a non-member. `orgId` maps to the product's own tenant id: on FindVirtualMe
+    `orgId = Account._id`; on UppointMe it is the customer account id. Paths are relative to each
+    product's `apiBaseUrl`: FindVirtualMe serves `/api/admin` + path (e.g. `/api/admin/orgs/{orgId}/...`),
+    UppointMe serves `/api` + path (e.g. `/api/orgs/{orgId}/...`). See `servers`.
+
+    ## Authentication
+    Two schemes, either accepted (see `security`): `bearerAuth` (token mode) or `cookieAuth`
+    (cookie mode). The root `security` lists both. On state-changing operations (POST, PUT, PATCH,
+    DELETE) the cookie alternative additionally requires `csrfHeader`, as declared by the
+    operation-level `security`; GET and HEAD never need it. A backend
+    implements the one that matches its product and may implement both. **Bearer is FindVirtualMe's
+    mode; cookie + CSRF is UppointMe's.** The optional `X-Account-Id` request header defined in `_common`
+    (`OrgHintHeader`) is a hint only: the path `orgId` is authoritative.
+
+    ## Permissions
+    Operations declare the permission string they need in `x-permission` (format
+    `<resource>:<action>`, e.g. `integrations:read`). The set used by this module:
+    `integrations:read`, `integrations:write`, `integrations:delete`, `partner-keys:read`,
+    `partner-keys:write`, `partner-keys:delete`, `webhooks:read`, `webhooks:write`,
+    `webhooks:delete`, `events:read`. The three `:delete` permissions guard the destructive
+    operations (disconnect an integration, unlink an app, revoke a partner key, delete a webhook
+    endpoint), so a role can create and edit without being able to remove. Only `account_admin`
+    holds them:
+
+    | Role | `:read` | `:write` | `:delete` |
+    |---|---|---|---|
+    | `account_admin` | yes | yes | yes |
+    | `editor` | yes | yes (read, connect, update) | no |
+    | `viewer` | yes | no | no |
+
+    Role-to-permission mapping is defined by
+    the users-roles module (owned by FindVirtualMe); `GET /me/permissions` there returns what the
+    caller holds (agreed: `GET /orgs/{orgId}/me/permissions`; users-roles spec from FVM, later).
+
+    ## Webhook signatures
+    Outbound deliveries are signed with HMAC-SHA256 using the endpoint's signing secret
+    (`t=<unix>,v1=<hex>` over `<t>.<raw body>`; reject skew over 300 s).
+
+    | Header | Status |
+    |---|---|
+    | `Admin-Signature` | Current, product neutral. Receivers MUST accept it. |
+    | `UppointMe-Signature` | **Deprecated** legacy alias with the same value, sent by UppointMe. Senders MAY send both headers (dual-sending) so existing receivers keep working. Removal date: **2027-06-30**. New receivers MUST NOT depend on it. |
+
+    Inbound events (provider to platform) are signed by the provider with the connection's inbound
+    signing secret and the same format. The platform accepts either header and uses the same
+    deprecation date.
+
+    **Signing-secret rotation (zero downtime).** `rotateWebhookEndpointSecret` replaces an
+    endpoint's signing secret with a new one, shown once. The previous secret stays valid for a grace
+    window (default 24 hours, 0 to 7 days), as in Svix's dual-secret rotation model. During the
+    window every signature header carries one `v1=` value per valid secret, separated the same way:
+    `t=<unix>,v1=<hex with the new secret>,v1=<hex with the previous secret>`. A receiver MUST accept
+    the delivery if **any** `v1` value matches the secret it holds, so it can switch to the new secret
+    at any time in the window. After `previousSecretExpiresAt` only the new secret signs. Rotating
+    again during a window replaces the previous secret with the one that was current, and starts a
+    new window.
+
+    ## Feature flag
+    The whole module ships behind the flag `integrations`, **off by default**. While off, every
+    operation returns `503` problem+json with `code: module_disabled`. This holds for every module,
+    teams included: `404` is only for an unknown resource or id.
+
+    ## Conventions
+    Errors are RFC 9457 `application/problem+json`. Lists use cursor pagination
+    (`cursor`, `limit`; response `items` + `nextCursor`). Timestamps are RFC 3339 UTC.
+    Secrets (`apiKey`, `apiSecret`, `signingSecret`, `inboundWebhookSecret`) never appear in
+    logs, list responses or error details.
+  license:
+    name: MIT
+    identifier: MIT
+  contact:
+    name: UppointMe
+    url: https://github.com/uppointme/shared-admin
+servers:
+  - url: '{apiBaseUrl}'
+    description: |
+      A product backend that implements this contract; the host and the prefix are per product.
+      All paths in this document are relative to this base URL. FindVirtualMe: `<origin>/api/admin`;
+      UppointMe: `<origin>/api`.
+    variables:
+      apiBaseUrl:
+        default: https://uppointme.com/api
+        description: Product specific base URL including the product's admin prefix (FVM `/api/admin`, UppointMe `/api`).
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+tags:
+  - name: Integrations
+    description: Connected apps (providers) and their credentials.
+  - name: App links
+    description: Links between an integration and the org's apps.
+  - name: Partner API keys
+    description: Machine credentials for the Partner API.
+  - name: Webhook endpoints
+    description: Outbound webhook subscriptions.
+  - name: Webhook deliveries
+    description: Delivery log and retry of outbound events.
+  - name: Inbound events
+    description: Events pushed by providers into the platform.
+paths:
+  /orgs/{orgId}/integrations:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listIntegrations
+      tags: [Integrations]
+      summary: List connected apps
+      x-permission: integrations:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+        - name: provider
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/IntegrationStatus'
+      responses:
+        '200':
+          description: A page of integrations, newest first. Credentials are never included.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationList'
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: createIntegration
+      tags: [Integrations]
+      summary: Connect an app
+      description: |
+        Stores the credentials encrypted and mints an inbound signing secret. The secret is
+        returned **once** in `inboundWebhookSecret`. `(provider, externalRef)` is unique per org.
+        Accepts an optional `Idempotency-Key` header with the same semantics as the orders module:
+        the key is kept for **24 hours**, is scoped to the org and the operation, a repeat with the
+        same key and the same body replays the original result (including `inboundWebhookSecret`),
+        and the same key with a different body is `422` problem+json (`code: idempotency_key_reused`).
+      x-permission: integrations:write
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IntegrationCreate'
+      responses:
+        '201':
+          description: Connected.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationCreated'
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/integrations/{integrationId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/IntegrationId'
+    get:
+      operationId: getIntegration
+      tags: [Integrations]
+      summary: Get a connected app
+      x-permission: integrations:read
+      responses:
+        '200':
+          description: The integration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Integration'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/integrations/{integrationId}/test:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/IntegrationId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: testIntegration
+      tags: [Integrations]
+      summary: "Run a connectivity check (stub: 501 for now)"
+      description: |
+        **Not to be relied on yet.** While the connectivity check is a stub, this operation returns
+        `501` problem+json with `code: not_implemented` and does not change `lastTestAt` or `status`.
+        Once implemented it will run the check, update `lastTestAt` and `status` (`connected` or
+        `error`) and answer `200` with `IntegrationTestResult`. Clients MUST treat `501` as "not
+        available", not as a failed connection.
+      x-permission: integrations:write
+      responses:
+        '200':
+          description: Result of the check (only once the check is implemented).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationTestResult'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '501': {$ref: '../_common/common.yaml#/components/responses/NotImplemented'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/integrations/{integrationId}/disconnect:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/IntegrationId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: disconnectIntegration
+      tags: [Integrations]
+      summary: Disconnect a connected app
+      description: Sets `status` to `disconnected` and emits `integration.disconnected`. Idempotent. Links are kept but inactive.
+      x-permission: integrations:delete
+      responses:
+        '200':
+          description: The updated integration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Integration'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/integrations/{integrationId}/rotate:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/IntegrationId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: rotateIntegrationCredentials
+      tags: [Integrations]
+      summary: Replace credentials and the inbound signing secret
+      description: Re-connects with new credentials. The new inbound signing secret is returned **once**; the old one stops working immediately.
+      x-permission: integrations:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IntegrationRotate'
+      responses:
+        '200':
+          description: Rotated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationRotated'
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/integrations/{integrationId}/links:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/IntegrationId'
+    get:
+      operationId: listIntegrationLinks
+      tags: [App links]
+      summary: List the apps linked to an integration
+      x-permission: integrations:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of links.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppLinkList'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/integrations/{integrationId}/links/{appId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/IntegrationId'
+      - $ref: '#/components/parameters/AppId'
+    put:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: upsertIntegrationLink
+      tags: [App links]
+      summary: Link an app to an integration (create or update)
+      description: |
+        Idempotent. Only `connected` integrations can be linked. Emits `app.updated`.
+        `{"externalRef": null}` **clears** the per-app override, so the app falls back to the
+        connection's `externalRef`. When `externalRef` is omitted the existing override is kept.
+      x-permission: integrations:write
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppLinkWrite'
+      responses:
+        '200':
+          description: The link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppLink'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409': {$ref: '../_common/common.yaml#/components/responses/Conflict'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    delete:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: deleteIntegrationLink
+      tags: [App links]
+      summary: Unlink an app
+      x-permission: integrations:delete
+      responses:
+        '204':
+          description: Unlinked (also when no link existed).
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/partner-keys:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listPartnerKeys
+      tags: [Partner API keys]
+      summary: List partner API keys
+      description: Shows only the non-secret `keyPrefix` and `keyLast4`. Revoked keys stay listed with `revokedAt`.
+      x-permission: partner-keys:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+        - name: includeRevoked
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: A page of keys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerKeyList'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: createPartnerKey
+      tags: [Partner API keys]
+      summary: Create a partner API key
+      description: The full key is returned **once** in `apiKey`. Only a hash is stored; it cannot be recovered.
+      x-permission: partner-keys:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerKeyCreate'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerKeyCreated'
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/partner-keys/{keyId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/KeyId'
+    get:
+      operationId: getPartnerKey
+      tags: [Partner API keys]
+      summary: Get a partner API key
+      x-permission: partner-keys:read
+      responses:
+        '200':
+          description: The key (no secret).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerKey'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    delete:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: revokePartnerKey
+      tags: [Partner API keys]
+      summary: Revoke a partner API key
+      description: Soft revoke (sets `revokedAt`); idempotent. The key stops authenticating immediately.
+      x-permission: partner-keys:delete
+      responses:
+        '204':
+          description: Revoked.
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/webhook-event-types:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listWebhookEventTypes
+      tags: [Webhook endpoints]
+      summary: List subscribable event types
+      description: |
+        The catalog of `type` values an endpoint may subscribe to (plus the wildcard `*`).
+
+        Known types: `app.created`, `app.updated`, `app.deleted`, `app.build.queued`,
+        `app.build.finished`, `app.build.failed`, `integration.connected`,
+        `integration.disconnected`, `enduser.signed_up`, the order types `order.created`,
+        `order.updated`, `order.completed`, `order.cancelled`, `order.refunded`,
+        `order.payment_recorded`, `order.payment_voided`, the customer types `customer.created`,
+        `customer.updated`, and the accounting period types `period.closed`, `period.reopened`.
+
+        **Outgoing payloads and personal data.** No outgoing event payload carries a customer's name,
+        email, phone or address, an order's shipping address, notes, a payment note or the search term
+        `q`: payloads carry ids, statuses, integer amounts and field names only.
+
+        **Order events** (`order.created`, `order.updated`, `order.completed`, `order.cancelled`,
+        `order.refunded`). Sent only for orgs where both the `orders` and the `integrations` modules
+        are on. `data` is `OrderEventData`: exactly the six fields `orderEventId`, `orderId`,
+        `customerId`, `status`, `currency` and `totals`, and nothing else. The orders audit record
+        `order.opened` (a draft opened by PATCH) is sent as `order.updated`; `order.note_added` and
+        internal status changes are not sent.
+
+        **Payment events** (`order.payment_recorded`, `order.payment_voided`). Sent only for orgs
+        where both the `orders` and the `integrations` modules are on. `data` is
+        `OrderPaymentEvent` of the orders contract.
+
+        **Customer events** (`customer.created`, `customer.updated`). Sent only for orgs where both
+        the `customers` and the `integrations` modules are on. `data` is `CustomerEvent` of the
+        customers contract (ids and field names only). Deleting a customer emits no event.
+
+        **Period events** (`period.closed`, `period.reopened`). Sent only for orgs where both the
+        `accounting` and the `integrations` modules are on. `data` is `PeriodLockEvent` of the
+        accounting contract: ids and period bounds only. The free-text reopen `reason` is kept in the
+        period log only and is never put in an event.
+
+        **`enduser.signed_up`.** `data` is `EndUserSignedUpData`: the opaque `userIdHash` only,
+        never an email or other contact data.
+      x-permission: webhooks:read
+      responses:
+        '200':
+          description: The catalog (not paginated).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEventTypeList'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/webhook-endpoints:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listWebhookEndpoints
+      tags: [Webhook endpoints]
+      summary: List webhook endpoints
+      x-permission: webhooks:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of endpoints, newest first. Signing secrets are never included.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpointList'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: createWebhookEndpoint
+      tags: [Webhook endpoints]
+      summary: Create a webhook endpoint
+      description: |
+        The URL must use `https:`, carry no credentials and must not resolve to localhost,
+        `.local`/`.internal` names, private (RFC 1918), link-local or CGNAT addresses (SSRF
+        protection). The signing secret is returned **once** in `signingSecret`.
+      x-permission: webhooks:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEndpointCreate'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpointCreated'
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/webhook-endpoints/{endpointId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/EndpointId'
+    get:
+      operationId: getWebhookEndpoint
+      tags: [Webhook endpoints]
+      summary: Get a webhook endpoint
+      x-permission: webhooks:read
+      responses:
+        '200':
+          description: The endpoint.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpoint'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    patch:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: updateWebhookEndpoint
+      tags: [Webhook endpoints]
+      summary: Update a webhook endpoint
+      description: JSON merge-patch style; omitted fields are unchanged. The signing secret cannot be changed here.
+      x-permission: webhooks:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEndpointUpdate'
+      responses:
+        '200':
+          description: The updated endpoint.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpoint'
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+    delete:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: deleteWebhookEndpoint
+      tags: [Webhook endpoints]
+      summary: Delete a webhook endpoint
+      description: Also deletes its deliveries.
+      x-permission: webhooks:delete
+      responses:
+        '204':
+          description: Deleted.
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/webhook-endpoints/{endpointId}/test:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/EndpointId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: testWebhookEndpoint
+      tags: [Webhook endpoints]
+      summary: Send a test event to a webhook endpoint
+      description: |
+        Queues one `webhook.test` delivery to this endpoint only (the test-event ping, modelled on
+        Svix's `webhook.test` message). It is sent even if the endpoint does not subscribe to
+        `webhook.test`, and it appears in the delivery log like any other delivery, with its
+        attempts. `webhook.test` is never sent by platform activity and cannot be subscribed to.
+        The target URL is checked again before sending (SSRF protection). The payload carries ids and
+        a fixed message only, never personal data:
+
+        ```json
+        {"id": "evt_...", "type": "webhook.test", "createdAt": "...", "orgId": "...", "apiVersion": "...",
+         "data": {"endpointId": "whe_01", "message": "This is a test event."}}
+        ```
+      x-permission: webhooks:write
+      responses:
+        '202':
+          description: The test delivery was queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '409':
+          description: "The endpoint is disabled (`code: endpoint_disabled`). Enable it first."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../_common/common.yaml#/components/schemas/Problem'
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/webhook-endpoints/{endpointId}/rotate-secret:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/EndpointId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: rotateWebhookEndpointSecret
+      tags: [Webhook endpoints]
+      summary: Rotate a webhook endpoint's signing secret
+      description: |
+        Creates a new signing secret and returns it **once** in `signingSecret`. The secret that was
+        current becomes the previous secret and keeps signing alongside the new one for
+        `gracePeriodSeconds` (see "Signing-secret rotation" above), so receivers can switch without
+        downtime. `gracePeriodSeconds: 0` retires the old secret at once. The body is optional.
+        Secrets are never returned by any other operation.
+      x-permission: webhooks:write
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookSecretRotate'
+      responses:
+        '200':
+          description: Rotated. The new secret is shown once.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookSecretRotated'
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '422': {$ref: '../_common/common.yaml#/components/responses/ValidationFailed'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/webhook-deliveries:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listWebhookDeliveries
+      tags: [Webhook deliveries]
+      summary: List webhook deliveries
+      x-permission: webhooks:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+        - name: endpointId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DeliveryStatus'
+        - name: eventType
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of deliveries, newest first. Payloads are not included in the list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliveryList'
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/webhook-deliveries/{deliveryId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/DeliveryId'
+    get:
+      operationId: getWebhookDelivery
+      tags: [Webhook deliveries]
+      summary: Get a webhook delivery with its payload
+      x-permission: webhooks:read
+      responses:
+        '200':
+          description: The delivery, including the event envelope that was sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliveryDetail'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/webhook-deliveries/{deliveryId}/redeliver:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/DeliveryId'
+    post:
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+      operationId: redeliverWebhookDelivery
+      tags: [Webhook deliveries]
+      summary: Retry a delivery now
+      description: |
+        Manual retry (replay) of a delivery: resets it to `pending`, schedules it immediately and
+        queues it. The same event envelope (same `envelopeId`) is sent again, signed with the
+        endpoint's current secret(s). Does not reset `attemptCount`; the manual attempt is added to
+        the delivery's attempt log.
+      x-permission: webhooks:write
+      responses:
+        '202':
+          description: Queued for another attempt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '429': {$ref: '../_common/common.yaml#/components/responses/TooManyRequests'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/inbound-events:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listInboundEvents
+      tags: [Inbound events]
+      summary: List inbound provider events
+      x-permission: events:read
+      parameters:
+        - $ref: '../_common/common.yaml#/components/parameters/Cursor'
+        - $ref: '../_common/common.yaml#/components/parameters/Limit'
+        - name: provider
+          in: query
+          schema:
+            type: string
+        - name: processed
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: A page of inbound events, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InboundEventList'
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/inbound-events/{provider}/{eventId}:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+      - name: provider
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: eventId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getInboundEvent
+      tags: [Inbound events]
+      summary: Get an inbound event
+      x-permission: events:read
+      responses:
+        '200':
+          description: The event with its sanitised payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InboundEvent'
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+webhooks:
+  order.created:
+    post:
+      operationId: onOrderCreated
+      tags: [Webhook deliveries]
+      summary: An order was created
+      description: Event type `order.created`. Delivered to the integrations webhook endpoints, as an event envelope whose `data` is `OrderEventData`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: order.created}
+                data: {$ref: '#/components/schemas/OrderEventData'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+  order.updated:
+    post:
+      operationId: onOrderUpdated
+      tags: [Webhook deliveries]
+      summary: An order was changed
+      description: Event type `order.updated`. Delivered to the integrations webhook endpoints, as an event envelope whose `data` is `OrderEventData`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: order.updated}
+                data: {$ref: '#/components/schemas/OrderEventData'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+  order.completed:
+    post:
+      operationId: onOrderCompleted
+      tags: [Webhook deliveries]
+      summary: An order was completed
+      description: Event type `order.completed`. Delivered to the integrations webhook endpoints, as an event envelope whose `data` is `OrderEventData`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: order.completed}
+                data: {$ref: '#/components/schemas/OrderEventData'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+  order.cancelled:
+    post:
+      operationId: onOrderCancelled
+      tags: [Webhook deliveries]
+      summary: An order was cancelled
+      description: Event type `order.cancelled`. Delivered to the integrations webhook endpoints, as an event envelope whose `data` is `OrderEventData`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: order.cancelled}
+                data: {$ref: '#/components/schemas/OrderEventData'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+  order.refunded:
+    post:
+      operationId: onOrderRefunded
+      tags: [Webhook deliveries]
+      summary: A refund was recorded on an order
+      description: Event type `order.refunded`. Delivered to the integrations webhook endpoints, as an event envelope whose `data` is `OrderEventData`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: order.refunded}
+                data: {$ref: '#/components/schemas/OrderEventData'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+  enduser.signed_up:
+    post:
+      operationId: onEnduserSignedUp
+      tags: [Webhook deliveries]
+      summary: An end user signed up in a branded app
+      description: Event type `enduser.signed_up`. Delivered to the integrations webhook endpoints, as an event envelope whose `data` is `EndUserSignedUpData`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type: {const: enduser.signed_up}
+                data: {$ref: '#/components/schemas/EndUserSignedUpData'}
+      responses:
+        '2XX':
+          description: The receiver acknowledged the event.
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/bearerAuth'
+    cookieAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/cookieAuth'
+    csrfHeader:
+      $ref: '../_common/common.yaml#/components/securitySchemes/csrfHeader'
+  parameters:
+    IntegrationId:
+      name: integrationId
+      in: path
+      required: true
+      schema: {type: string}
+    AppId:
+      name: appId
+      in: path
+      required: true
+      description: Id of one of the org's apps (a branded app, site or portfolio) in the owning product.
+      schema: {type: string}
+    KeyId:
+      name: keyId
+      in: path
+      required: true
+      schema: {type: string}
+    EndpointId:
+      name: endpointId
+      in: path
+      required: true
+      schema: {type: string}
+    DeliveryId:
+      name: deliveryId
+      in: path
+      required: true
+      schema: {type: string}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Client generated key, unique per logical request, up to 255 characters. Retained for 24 hours
+        (same semantics as the orders module). Same key and same body replays the original result;
+        same key with a different body is `422` problem+json (`code: idempotency_key_reused`). A key
+        is scoped to the org and the operation.
+      schema: {type: string, minLength: 1, maxLength: 255}
+  schemas:
+    IntegrationStatus:
+      type: string
+      enum: [connected, disconnected, error]
+    Integration:
+      type: object
+      examples:
+        - id: int_01
+          provider: acme-crm
+          externalRef: default
+          status: connected
+          keyLast4: a1b2
+          lastTestAt: '2026-12-01T10:00:00Z'
+          createdAt: '2026-11-20T09:30:00Z'
+          updatedAt: '2026-12-01T10:00:00Z'
+      required: [id, provider, externalRef, status, keyLast4, lastTestAt, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        provider:
+          type: string
+          description: Provider key, a lowercase slug such as `acme-crm` or `example-partner`. The set is open; deployments register providers.
+          pattern: '^[a-z][a-z0-9_-]{1,39}$'
+        externalRef:
+          type: string
+          maxLength: 128
+          description: The provider-side id or label of the connection. `default` when none was given.
+        status:
+          $ref: '#/components/schemas/IntegrationStatus'
+        keyLast4:
+          type: string
+          maxLength: 4
+          description: Last 4 characters of the API key, for recognition only.
+        lastTestAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        updatedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+    IntegrationCreate:
+      type: object
+      required: [provider, apiKey]
+      properties:
+        provider:
+          type: string
+          pattern: '^[a-z][a-z0-9_-]{1,39}$'
+        externalRef:
+          type: string
+          maxLength: 128
+        apiKey:
+          type: string
+          minLength: 1
+          maxLength: 256
+          writeOnly: true
+        apiSecret:
+          type: string
+          maxLength: 256
+          writeOnly: true
+          description: Optional second secret. Single-secret providers send only `apiKey`.
+    IntegrationCreated:
+      type: object
+      required: [integration, inboundWebhookSecret]
+      properties:
+        integration: {$ref: '#/components/schemas/Integration'}
+        inboundWebhookSecret:
+          type: string
+          readOnly: true
+          description: Secret the provider uses to sign inbound webhooks. Shown once.
+    IntegrationRotate:
+      type: object
+      required: [apiKey]
+      properties:
+        apiKey:
+          type: string
+          minLength: 1
+          maxLength: 256
+          writeOnly: true
+        apiSecret:
+          type: string
+          maxLength: 256
+          writeOnly: true
+    IntegrationRotated:
+      type: object
+      required: [keyLast4, inboundWebhookSecret]
+      properties:
+        keyLast4: {type: string, maxLength: 4}
+        inboundWebhookSecret:
+          type: string
+          readOnly: true
+          description: The new inbound signing secret. Shown once.
+    IntegrationTestResult:
+      type: object
+      required: [ok, message]
+      properties:
+        ok: {type: boolean}
+        message: {type: string}
+    IntegrationList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Integration'}
+        nextCursor:
+          type: [string, 'null']
+    AppLinkWrite:
+      type: object
+      properties:
+        externalRef:
+          type:
+            - string
+            - 'null'
+          maxLength: 128
+          description: |
+            Provider-side sub-resource id for this app (e.g. a portfolio or tenant slug). Overrides the
+            connection's `externalRef` for this app. `null` clears the override; omitted leaves it unchanged.
+    AppLink:
+      type: object
+      examples:
+        - integrationId: int_01
+          appId: app_01
+          externalRef: portfolio-42
+          createdAt: '2026-11-21T09:30:00Z'
+      required: [integrationId, appId, externalRef, createdAt]
+      properties:
+        integrationId: {type: string}
+        appId: {type: string}
+        externalRef:
+          type: [string, 'null']
+          maxLength: 128
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+    AppLinkList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AppLink'}
+        nextCursor:
+          type: [string, 'null']
+    PartnerKey:
+      type: object
+      examples:
+        - id: key_01
+          name: Acme CRM production
+          keyPrefix: upm_live_ab12cd3
+          keyLast4: 9f3e
+          createdAt: '2026-11-22T08:00:00Z'
+          revokedAt: null
+      required: [id, name, keyPrefix, keyLast4, createdAt, revokedAt]
+      properties:
+        id: {type: string}
+        name: {type: string, maxLength: 80}
+        keyPrefix:
+          type: string
+          description: Non-secret leading characters of the key (e.g. `upm_live_ab12cd3`), for recognition.
+        keyLast4: {type: string, maxLength: 4}
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        revokedAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+    PartnerKeyCreate:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 80}
+    PartnerKeyCreated:
+      type: object
+      required: [key, apiKey]
+      properties:
+        key: {$ref: '#/components/schemas/PartnerKey'}
+        apiKey:
+          type: string
+          readOnly: true
+          description: The full secret key (`Authorization - Bearer` credential for the Partner API). Shown once.
+    PartnerKeyList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/PartnerKey'}
+        nextCursor:
+          type: [string, 'null']
+    WebhookEventTypeList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [type, description]
+            properties:
+              type:
+                type: string
+                examples: [integration.connected]
+              description: {type: string}
+    WebhookEndpoint:
+      type: object
+      examples:
+        - id: whe_01
+          url: https://partner.example.org/hooks/uppointme
+          description: Partner sync
+          events: ['integration.connected', 'app.updated']
+          enabled: true
+          createdAt: '2026-11-23T08:00:00Z'
+          updatedAt: '2026-11-23T08:00:00Z'
+      required: [id, url, description, events, enabled, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        url: {type: string, format: uri, maxLength: 2000}
+        description:
+          type: [string, 'null']
+          maxLength: 200
+        events:
+          type: array
+          minItems: 1
+          description: Subscribed event types, or `*` for all.
+          items: {type: string}
+        enabled: {type: boolean}
+        secretRotatedAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: When the signing secret was last rotated; `null` if it never was.
+        previousSecretExpiresAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: |
+            End of the rotation grace window, while the previous secret still signs alongside the
+            current one. `null` when there is no previous secret or the window has ended.
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        updatedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+    WebhookSecretRotate:
+      type: object
+      additionalProperties: false
+      properties:
+        gracePeriodSeconds:
+          type: integer
+          minimum: 0
+          maximum: 604800
+          default: 86400
+          description: How long the previous secret keeps signing. Default 24 hours, at most 7 days; `0` retires it at once.
+      examples:
+        - gracePeriodSeconds: 86400
+    WebhookSecretRotated:
+      type: object
+      required: [endpoint, signingSecret, previousSecretExpiresAt]
+      properties:
+        endpoint: {$ref: '#/components/schemas/WebhookEndpoint'}
+        signingSecret:
+          type: string
+          readOnly: true
+          description: The new HMAC-SHA256 signing secret. Shown once.
+        previousSecretExpiresAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: Until when the previous secret still signs; `null` when it was retired at once.
+    WebhookEndpointCreate:
+      type: object
+      required: [url, events]
+      properties:
+        url: {type: string, format: uri, maxLength: 2000}
+        description: {type: string, maxLength: 200}
+        events:
+          type: array
+          minItems: 1
+          items: {type: string}
+        enabled: {type: boolean, default: true}
+    WebhookEndpointCreated:
+      type: object
+      required: [endpoint, signingSecret]
+      properties:
+        endpoint: {$ref: '#/components/schemas/WebhookEndpoint'}
+        signingSecret:
+          type: string
+          readOnly: true
+          description: |
+            HMAC-SHA256 key for the signature header (`t=<unix>,v1=<hex>` over `<t>.<raw body>`;
+            reject skew over 300 s). Shown once. See the "Webhook signatures" section for header
+            names, including dual-sending with the legacy `UppointMe-Signature`.
+    WebhookEndpointUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        url: {type: string, format: uri, maxLength: 2000}
+        description:
+          type: [string, 'null']
+          maxLength: 200
+        events:
+          type: array
+          minItems: 1
+          items: {type: string}
+        enabled: {type: boolean}
+    WebhookEndpointList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/WebhookEndpoint'}
+        nextCursor:
+          type: [string, 'null']
+    DeliveryStatus:
+      type: string
+      description: '`pending` means queued or waiting for a retry; `failed` means attempts are exhausted or the delivery is permanently undeliverable.'
+      enum: [pending, delivered, failed]
+    WebhookDelivery:
+      type: object
+      examples:
+        - id: dlv_01
+          endpointId: whe_01
+          endpointUrl: https://partner.example.org/hooks/uppointme
+          envelopeId: evt_9f2c
+          eventType: app.updated
+          status: failed
+          attemptCount: 8
+          nextAttemptAt: null
+          lastHttpStatus: 502
+          lastError: HTTP 502
+          lastLatencyMs: 812
+          createdAt: '2026-12-02T08:00:00Z'
+          updatedAt: '2026-12-02T12:00:00Z'
+      required: [id, endpointId, endpointUrl, envelopeId, eventType, status, attemptCount, nextAttemptAt, lastHttpStatus, lastError, lastLatencyMs, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        endpointId: {type: string}
+        endpointUrl: {type: string, format: uri}
+        envelopeId:
+          type: string
+          description: The id of the event envelope (`evt_...`); stable across retries and redeliveries.
+        eventType: {type: string}
+        status: {$ref: '#/components/schemas/DeliveryStatus'}
+        attemptCount: {type: integer, minimum: 0}
+        nextAttemptAt:
+          oneOf:
+            - $ref: '../_common/common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+          description: When the next attempt is due; `null` once delivered or failed.
+        lastHttpStatus:
+          type: [integer, 'null']
+        lastError:
+          type: [string, 'null']
+          description: Short reason such as `HTTP 502`. Never contains response bodies or secrets.
+        lastLatencyMs:
+          type: [integer, 'null']
+          minimum: 0
+          description: Round-trip time of the last attempt in milliseconds; `null` when no attempt was made or none was recorded.
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        updatedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+    WebhookDeliveryAttempt:
+      type: object
+      description: |
+        One recorded attempt to POST a delivery to its endpoint (the delivery-attempts log, modelled
+        on Svix message attempts). Strictly non-PII: status codes, timing and a short reason only,
+        never response bodies, headers or secrets.
+      required: [id, attemptNumber, trigger, outcome, httpStatus, latencyMs, error, attemptedAt]
+      properties:
+        id: {type: string}
+        attemptNumber:
+          type: integer
+          minimum: 1
+          description: Position of this attempt in the delivery's history, starting at 1.
+        trigger:
+          type: string
+          enum: [initial, automatic_retry, manual_retry]
+          description: What caused the attempt; `manual_retry` is a call to `redeliverWebhookDelivery`.
+        outcome:
+          type: string
+          enum: [delivered, failed]
+        httpStatus:
+          type: [integer, 'null']
+          description: The endpoint's response status; `null` when no response was received.
+        latencyMs:
+          type: [integer, 'null']
+          minimum: 0
+        error:
+          type: [string, 'null']
+          description: Short reason such as `HTTP 502`, `Timed out` or `Network error`. `null` when delivered.
+        attemptedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+      examples:
+        - id: att_01
+          attemptNumber: 1
+          trigger: initial
+          outcome: failed
+          httpStatus: 502
+          latencyMs: 812
+          error: HTTP 502
+          attemptedAt: '2026-12-02T08:00:01Z'
+    WebhookDeliveryDetail:
+      allOf:
+        - $ref: '#/components/schemas/WebhookDelivery'
+        - type: object
+          required: [payload, attempts]
+          properties:
+            payload:
+              $ref: '#/components/schemas/EventEnvelope'
+            attempts:
+              type: array
+              description: Every recorded attempt, oldest first. Empty for deliveries made before attempt logging started.
+              items: {$ref: '#/components/schemas/WebhookDeliveryAttempt'}
+    EventEnvelope:
+      type: object
+      description: The event body POSTed to endpoints.
+      required: [id, type, createdAt, orgId, data, apiVersion]
+      properties:
+        id: {type: string, examples: [evt_9f2c]}
+        type: {type: string, examples: [integration.connected]}
+        createdAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        orgId:
+          type: string
+          description: The org the event belongs to. Required.
+        org_id:
+          type: string
+          deprecated: true
+          description: |
+            **Deprecated** legacy snake_case copy of `orgId`. During migration a sender MAY also
+            include it (same value). Removal date: **2027-06-30**. Receivers MUST use `orgId`.
+        account_id:
+          type: string
+          deprecated: true
+          description: |
+            **Deprecated** legacy snake_case field used by the UppointMe envelope, same meaning as
+            `orgId`. During migration a sender MAY also include it. Removal date: **2027-06-30**.
+            Receivers MUST use `orgId`.
+        appId: {type: string}
+        data:
+          type: object
+          additionalProperties: true
+        apiVersion: {type: string}
+    WebhookDeliveryList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/WebhookDelivery'}
+        nextCursor:
+          type: [string, 'null']
+    InboundEvent:
+      type: object
+      examples:
+        - provider: findvirtualme
+          eventId: evt_in_01
+          orgId: org_01
+          type: findvirtualme.site.updated
+          receivedAt: '2026-12-03T08:00:00Z'
+          processed: true
+          payload:
+            id: evt_in_01
+            type: findvirtualme.site.updated
+            orgId: org_01
+            createdAt: '2026-12-03T07:59:58Z'
+            apiVersion: 2025-11-17-v1.1
+            data: {}
+      required: [provider, eventId, orgId, receivedAt, processed, payload]
+      properties:
+        provider: {type: string}
+        orgId:
+          type: string
+          description: |
+            The org the event belongs to (same value as `{orgId}` in the path). Required. Backends
+            store it so events can be listed per org without reading the payload.
+        eventId:
+          type: string
+          description: Provider supplied event id; `(provider, eventId)` is unique, duplicates are acknowledged but not stored twice.
+        type: {type: string}
+        receivedAt: {$ref: '../_common/common.yaml#/components/schemas/Timestamp'}
+        processed:
+          type: boolean
+          description: '`true` when a handler applied the event; unknown event types are stored with `false`.'
+        payload:
+          allOf:
+            - $ref: '#/components/schemas/EventEnvelope'
+          description: |
+            The sanitised envelope the provider sent, including the required `orgId`. Personal data
+            fields are stripped before storage. Unknown fields are allowed.
+    InboundEventList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/InboundEvent'}
+        nextCursor:
+          type: [string, 'null']
+    OrderEventData:
+      type: object
+      description: |
+        `data` of the order events `order.created`, `order.updated`, `order.completed`,
+        `order.cancelled` and `order.refunded`. Exactly these six fields, ids and integer amounts
+        only: never the customer's name, email or phone, the shipping address, notes or `q`.
+        `customerId` is `null` for an order without a customer record. `status` is the order's
+        status after the change.
+      required: [orderEventId, orderId, customerId, status, currency, totals]
+      additionalProperties: false
+      properties:
+        orderEventId:
+          type: string
+          description: Id of the order's audit event this delivery comes from (stable across retries).
+        orderId: {type: string}
+        customerId: {type: [string, 'null']}
+        status: {$ref: '../orders/openapi.yaml#/components/schemas/OrderStatus'}
+        currency: {$ref: '../orders/openapi.yaml#/components/schemas/Currency'}
+        totals: {$ref: '../orders/openapi.yaml#/components/schemas/OrderTotals'}
+      x-event-types: [order.created, order.updated, order.completed, order.cancelled, order.refunded]
+      examples:
+        - orderEventId: oev_01
+          orderId: ord_01
+          customerId: cus_01
+          status: completed
+          currency: INR
+          totals: {subtotal: 50000, discountTotal: 0, taxTotal: 9000, shippingTotal: 0, total: 59000, paidTotal: 59000, refundedTotal: 0, refundableAmount: 59000}
+    EndUserSignedUpData:
+      type: object
+      description: |
+        `data` of `enduser.signed_up`: an opaque hash of the end user's id in the branded app.
+        Identifiers only, never an email, phone or name.
+      required: [userIdHash]
+      additionalProperties: false
+      properties:
+        userIdHash:
+          type: string
+          description: Opaque hash of the end user's id. Not reversible to contact data.
+      x-event-types: [enduser.signed_up]
+      examples:
+        - userIdHash: 5e884898da28
+    OrderPaymentEvent:
+      $ref: '../orders/openapi.yaml#/components/schemas/OrderPaymentEvent'
+    CustomerEvent:
+      $ref: '../customers/openapi.yaml#/components/schemas/CustomerEvent'
+    PeriodLockEvent:
+      $ref: '../accounting/openapi.yaml#/components/schemas/PeriodLockEvent'

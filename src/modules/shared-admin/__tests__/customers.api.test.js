@@ -150,6 +150,10 @@ describe("shared-admin customers API", () => {
       .send(customerPayload);
     expect(create.status).toBe(201);
     expect(create.body.version).toBe(1);
+    expect(create.body.orderCount).toBe(0);
+    expect(create.body.lastOrderAt).toBeNull();
+    expect(create.body.archivedAt).toBeNull();
+    expect(create.body.tags).toEqual([]);
 
     const search = await request(app)
       .post(`/api/admin/orgs/${account._id}/customers/search`)

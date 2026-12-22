@@ -95,21 +95,68 @@ function displayName(doc) {
   return combined || cleanString(doc.firstName);
 }
 
-function formatCustomer(doc, extra = {}) {
+function nullableContactField(value) {
+  const trimmed = cleanString(value);
+  return trimmed === "" ? null : trimmed;
+}
+
+function archivedAtFor(doc) {
+  return doc.status === "archived" ? doc.updatedAt : null;
+}
+
+async function loadCustomerOrderStatsMap(orgId, customerIds) {
+  const ids = customerIds
+    .filter((id) => mongoose.isValidObjectId(id))
+    .map((id) => new mongoose.Types.ObjectId(String(id)));
+  if (!ids.length) return new Map();
+  const rows = await SharedAdminOrder.aggregate([
+    {
+      $match: {
+        org: new mongoose.Types.ObjectId(String(orgId)),
+        customerId: { $in: ids },
+      },
+    },
+    {
+      $group: {
+        _id: "$customerId",
+        orderCount: { $sum: 1 },
+        lastOrderAt: { $max: "$createdAt" },
+      },
+    },
+  ]);
+  return new Map(
+    rows.map((row) => [
+      String(row._id),
+      { orderCount: row.orderCount, lastOrderAt: row.lastOrderAt ?? null },
+    ])
+  );
+}
+
+function formatCustomer(doc, extra = {}, orderStats = null) {
+  const stats =
+    orderStats ||
+    (extra.orderCount != null || extra.lastOrderAt != null
+      ? { orderCount: extra.orderCount ?? 0, lastOrderAt: extra.lastOrderAt ?? null }
+      : { orderCount: 0, lastOrderAt: null });
+  const { orderCount, lastOrderAt, ...restExtra } = extra;
   return {
     id: String(doc._id),
-    name: displayName(doc),
+    name: displayName(doc) || null,
     firstName: doc.firstName || "",
     lastName: doc.lastName || "",
-    email: doc.email || "",
-    phone: doc.phone || "",
+    email: nullableContactField(doc.email),
+    phone: nullableContactField(doc.phone || doc.phoneE164),
     company: doc.company || "",
     notes: doc.notes || "",
+    tags: Array.isArray(doc.tags) ? doc.tags : [],
+    orderCount: stats.orderCount ?? 0,
+    lastOrderAt: stats.lastOrderAt ?? null,
+    archivedAt: archivedAtFor(doc),
     status: doc.status || "active",
     version: doc.version ?? 1,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
-    ...extra,
+    ...restExtra,
   };
 }
 
@@ -248,7 +295,14 @@ async function listCustomersPage(orgId, actor, query = {}) {
   const last = items[items.length - 1];
   const nextCursor =
     hasMore && last ? encodeCursor(last.createdAt, last._id) : null;
-  return { items: items.map((row) => formatCustomer(row)), nextCursor };
+  const statsMap = await loadCustomerOrderStatsMap(
+    orgId,
+    items.map((row) => row._id)
+  );
+  return {
+    items: items.map((row) => formatCustomer(row, {}, statsMap.get(String(row._id)))),
+    nextCursor,
+  };
 }
 
 function buildExactSearchFilter(orgId, q) {
@@ -294,7 +348,14 @@ async function searchCustomersPage(orgId, actor, body = {}, query = {}) {
   const last = items[items.length - 1];
   const nextCursor =
     hasMore && last ? encodeCursor(last.createdAt, last._id) : null;
-  return { items: items.map((row) => formatCustomer(row)), nextCursor };
+  const statsMap = await loadCustomerOrderStatsMap(
+    orgId,
+    items.map((row) => row._id)
+  );
+  return {
+    items: items.map((row) => formatCustomer(row, {}, statsMap.get(String(row._id)))),
+    nextCursor,
+  };
 }
 
 async function loadOrderTotalsByCurrency(orgId, customerId) {
@@ -335,7 +396,8 @@ async function getCustomer(orgId, actor, customerId) {
     throw err;
   }
   const orderTotalsByCurrency = await loadOrderTotalsByCurrency(orgId, customerId);
-  return formatCustomer(doc, { orderTotalsByCurrency });
+  const statsMap = await loadCustomerOrderStatsMap(orgId, [customerId]);
+  return formatCustomer(doc, { orderTotalsByCurrency }, statsMap.get(String(customerId)));
 }
 
 async function findDuplicateExisting(orgId, normalizedEmail, phoneE164) {
