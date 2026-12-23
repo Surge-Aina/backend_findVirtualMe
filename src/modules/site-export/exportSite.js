@@ -40,10 +40,11 @@ function mergeSocialLinksIntoSections(sections, socialLinks) {
   });
 }
 
-function buildExportZip({ title, slug, sections, socialLinks }) {
+function buildExportZip({ title, slug, sections, socialLinks, themeId, themeTokens }) {
   const enriched = mergeSocialLinksIntoSections(publicExportSections(sections), socialLinks);
-  const html = renderHtml({ title, sections: enriched });
-  const css = renderCss();
+  const themeOptions = { themeId, themeTokens };
+  const html = renderHtml({ title, sections: enriched, themeId });
+  const css = renderCss(themeOptions);
   const readme = renderReadme({ title });
 
   return zipStore([

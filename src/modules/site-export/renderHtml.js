@@ -4,8 +4,10 @@ const {
   buildSeoHeadExtra,
   seoDocumentTitle,
 } = require("./sectionRenderers/renderSeo");
+const { isCodeExportThemeEnabled } = require("../../shared/config/codeExportTheme");
+const { exportThemeIdForHtml } = require("./resolveExportTheme");
 
-function renderHtml({ title, sections }) {
+function renderHtml({ title, sections, themeId }) {
   const ordered = [...(sections || [])]
     .filter((s) => s && s.visible !== false)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -19,8 +21,11 @@ function renderHtml({ title, sections }) {
 
   const body = ordered.map((section) => renderSection(section)).join("\n");
 
+  const safeThemeId = isCodeExportThemeEnabled() ? exportThemeIdForHtml(themeId) : null;
+  const htmlThemeAttr = safeThemeId ? ` data-theme="${safeThemeId}"` : "";
+
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en"${htmlThemeAttr}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -42,6 +42,11 @@ async function loadExportPayload(portfolioId, source) {
       slug: published.slug,
       sections: published.sections,
       socialLinks: published.socialLinks,
+      themeId: published.themeId || "",
+      themeTokens:
+        published.themeTokens && typeof published.themeTokens === "object"
+          ? published.themeTokens
+          : {},
     };
   }
 
@@ -52,6 +57,13 @@ async function loadExportPayload(portfolioId, source) {
       slug: draftView.draft.slug ?? published.slug,
       sections: draftView.draft.sections,
       socialLinks: draftView.draft.socialLinks ?? published.socialLinks,
+      themeId: draftView.draft.themeId ?? published.themeId ?? "",
+      themeTokens:
+        draftView.draft.themeTokens && typeof draftView.draft.themeTokens === "object"
+          ? draftView.draft.themeTokens
+          : published.themeTokens && typeof published.themeTokens === "object"
+            ? published.themeTokens
+            : {},
     };
   }
 
@@ -60,6 +72,11 @@ async function loadExportPayload(portfolioId, source) {
     slug: published.slug,
     sections: published.sections,
     socialLinks: published.socialLinks,
+    themeId: published.themeId || "",
+    themeTokens:
+      published.themeTokens && typeof published.themeTokens === "object"
+        ? published.themeTokens
+        : {},
   };
 }
 
