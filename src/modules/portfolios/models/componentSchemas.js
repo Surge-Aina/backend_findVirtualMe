@@ -5,6 +5,8 @@ const { isComponentVideoEnabled } = require("../../../shared/config/featureCompo
 const { isComponentTeamEnabled } = require("../../../shared/config/featureComponentTeam");
 const { isComponentStatsEnabled } = require("../../../shared/config/featureComponentStats");
 const { isComponentProjectsEnabled } = require("../../../shared/config/featureComponentProjects");
+const { isComponentCertificationsEnabled } = require("../../../shared/config/featureComponentCertifications");
+const { isComponentClientLogosEnabled } = require("../../../shared/config/featureComponentClientLogos");
 
 const MAX_CONFIG_BYTES = 50 * 1024;
 
@@ -338,7 +340,7 @@ function validateTextValue(value, field, path, { required = false, httpUrl = fal
       details: { field: path, max },
     });
   }
-  if (httpUrl || path.endsWith(".url")) {
+  if (httpUrl) {
     validateHttpUrlWithHost(value, path);
   }
 }
@@ -410,12 +412,15 @@ function stripPropsAgainstFields(fields, value) {
   return out;
 }
 
-function validateFieldValue(field, value, path, { required = false } = {}) {
+function validateFieldValue(field, value, path, { required = false, relaxItemUrlHttp = false } = {}) {
   switch (field.type) {
     case "text":
-    case "textarea":
-      validateTextValue(value, field, path, { required, httpUrl: path.endsWith(".url") });
+    case "textarea": {
+      const nestedItemUrl = /\[\d+\]\.url$/.test(path);
+      const httpUrl = path.endsWith(".url") && !(relaxItemUrlHttp && nestedItemUrl);
+      validateTextValue(value, field, path, { required, httpUrl });
       break;
+    }
     case "number":
       validateNumberValue(value, field, path);
       break;
@@ -478,6 +483,7 @@ function validateFieldValue(field, value, path, { required = false } = {}) {
           if (sub) {
             validateFieldValue(sub, item[key], `${itemPath}.${key}`, {
               required: sub.type === "text" && key === "url",
+              relaxItemUrlHttp,
             });
           } else {
             throw new ComponentConfigError(`Unknown nested prop "${key}"`, {
@@ -486,7 +492,7 @@ function validateFieldValue(field, value, path, { required = false } = {}) {
             });
           }
         }
-        if (arrayFields.url && item.url !== undefined) {
+        if (arrayFields.url && item.url !== undefined && !relaxItemUrlHttp) {
           validateTextValue(
             item.url,
             { ...arrayFields.url, maxLength: 2048 },
@@ -549,8 +555,12 @@ function validateComponentProps(typeOrLegacyId, props) {
     }
   }
 
+  const relaxItemUrlHttp =
+    (type === "Certifications" && isComponentCertificationsEnabled()) ||
+    (type === "ClientLogos" && isComponentClientLogosEnabled());
+
   for (const [key, field] of Object.entries(entry.fields)) {
-    validateFieldValue(field, merged[key], key);
+    validateFieldValue(field, merged[key], key, { relaxItemUrlHttp });
   }
 
   if (type === "QrCode") {
@@ -575,6 +585,61 @@ function validateComponentProps(typeOrLegacyId, props) {
         for (const key of urlFields) {
           const raw = props?.items?.[index]?.[key] ?? out[key];
           if (typeof raw === "string" && /^\s*(javascript|data|vbscript):/i.test(raw.trim())) {
+            throw new ComponentConfigError(`${key} must use http(s) or a same-site path`, {
+              code: "invalid_component_config",
+              details: { field: `items[${index}].${key}` },
+            });
+          }
+          if (out[key] !== undefined && out[key] !== null && out[key] !== "") {
+            out[key] = normalizeQrCodeTarget(out[key], `items[${index}].${key}`);
+          } else if (out[key] === "") {
+            out[key] = "";
+          }
+        }
+        return out;
+      });
+    }
+  }
+  if (type === "Certifications" && isComponentCertificationsEnabled()) {
+    if (Array.isArray(merged.items)) {
+      merged.items = merged.items.map((item, index) => {
+        const out = { ...item };
+        const raw = props?.items?.[index]?.url ?? out.url;
+        if (typeof raw === "string" && /^\s*(javascript|data|vbscript):/i.test(raw.trim())) {
+          throw new ComponentConfigError("url must use http(s) or a same-site path", {
+            code: "invalid_component_config",
+            details: { field: `items[${index}].url` },
+          });
+        }
+        if (typeof raw === "string" && raw.trim().startsWith("//")) {
+          throw new ComponentConfigError("url must use http(s) or a same-site path", {
+            code: "invalid_component_config",
+            details: { field: `items[${index}].url` },
+          });
+        }
+        if (out.url !== undefined && out.url !== null && out.url !== "") {
+          out.url = normalizeQrCodeTarget(out.url, `items[${index}].url`);
+        } else if (out.url === "") {
+          out.url = "";
+        }
+        return out;
+      });
+    }
+  }
+  if (type === "ClientLogos" && isComponentClientLogosEnabled()) {
+    if (Array.isArray(merged.items)) {
+      merged.items = merged.items.map((item, index) => {
+        const out = { ...item };
+        const urlFields = ["logoUrl", "url"];
+        for (const key of urlFields) {
+          const raw = props?.items?.[index]?.[key] ?? out[key];
+          if (typeof raw === "string" && /^\s*(javascript|data|vbscript):/i.test(raw.trim())) {
+            throw new ComponentConfigError(`${key} must use http(s) or a same-site path`, {
+              code: "invalid_component_config",
+              details: { field: `items[${index}].${key}` },
+            });
+          }
+          if (typeof raw === "string" && raw.trim().startsWith("//")) {
             throw new ComponentConfigError(`${key} must use http(s) or a same-site path`, {
               code: "invalid_component_config",
               details: { field: `items[${index}].${key}` },
