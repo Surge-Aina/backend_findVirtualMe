@@ -119,8 +119,8 @@ describe("shared-admin OpenAPI conformance (uppointme/shared-admin pin)", () => 
     }
   });
 
-  it("pins vendored specs at 63eaa0e", () => {
-    expect(PIN.commit).toMatch(/^63eaa0e/);
+  it("pins vendored specs at 2685333a", () => {
+    expect(PIN.commit).toBe("2685333a8944ceea67d7a7403ad1a416800b7492");
     const root = path.join(
       __dirname,
       "../../src/modules/shared-admin/contracts/uppointme-shared-admin"

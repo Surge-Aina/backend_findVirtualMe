@@ -1,8 +1,8 @@
 {
   "repository": "https://github.com/uppointme/shared-admin",
-  "commit": "63eaa0efcc5459f96ee339ef2fca50957f271abf",
-  "commitShort": "63eaa0e",
+  "commit": "2685333a8944ceea67d7a7403ad1a416800b7492",
+  "commitShort": "2685333a",
   "pinnedOn": "2026-12-23",
   "paths": ["specs/**"],
-  "notes": "Vendored OpenAPI 3.1 module contracts (Accounting v2 period-summary + export.csv, audit-log spec deferred). Refresh by copying specs/ from this commit."
+  "notes": "Vendored OpenAPI 3.1 module contracts unchanged vs 63eaa0e; upstream 2685333a is admin-ui a11y only. Refresh by copying specs/ from this commit when specs change."
 }
