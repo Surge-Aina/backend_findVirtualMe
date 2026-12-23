@@ -1,5 +1,8 @@
-function renderCss() {
-  return `/* FindVirtualMe static export — deterministic baseline styles */
+const { isCodeExportThemeEnabled } = require("../../shared/config/codeExportTheme");
+const { resolveExportTheme } = require("./resolveExportTheme");
+
+/** Byte-stable baseline from origin/main — unchanged when theme export flag is off. */
+const LEGACY_EXPORT_CSS = `/* FindVirtualMe static export — deterministic baseline styles */
 *,
 *::before,
 *::after {
@@ -124,8 +127,47 @@ blockquote {
   line-height: 1.3;
 }
 `;
+
+function themedCss(vars) {
+  let css = LEGACY_EXPORT_CSS;
+  css = css.replace("color: #111827;", "color: var(--text);");
+  css = css.replace("background: #f9fafb;", "background: var(--bg);");
+  css = css.replace("background: #fff;", "background: var(--surface);");
+  css = css.replace(/color: #4b5563;/g, "color: var(--muted);");
+  css = css.replace("border-left: 3px solid #dbeafe;", "border-left: 3px solid var(--accent);");
+  css = css.replace("border-top: 1px solid #e5e7eb;", "border-top: 1px solid var(--border);");
+  css = css.replace("background: #e5e7eb;", "background: var(--pill-bg);");
+  css = css.replace("color: #1f2937;", "color: var(--pill-text);");
+
+  const root = `:root {
+  --bg: ${vars.bg};
+  --text: ${vars.text};
+  --muted: ${vars.muted};
+  --accent: ${vars.accent};
+  --border: ${vars.border};
+  --surface: ${vars.surface};
+  --pill-bg: ${vars.pillBg};
+  --pill-text: ${vars.pillText};
+}
+`;
+
+  return `${root}${css}`;
+}
+
+function renderCss(options = {}) {
+  if (!isCodeExportThemeEnabled()) {
+    return LEGACY_EXPORT_CSS;
+  }
+
+  const resolved = resolveExportTheme(options.themeId, options.themeTokens);
+  if (resolved.useLegacyCss) {
+    return LEGACY_EXPORT_CSS;
+  }
+
+  return themedCss(resolved.vars);
 }
 
 module.exports = {
   renderCss,
+  LEGACY_EXPORT_CSS,
 };
