@@ -15,6 +15,7 @@ const { isMcpDomainToolsEnabled } = require("../../shared/config/mcpDomainTools"
 const { isMcpOnboardingToolsEnabled } = require("../../shared/config/mcpOnboardingTools");
 const { isMcpAccountLimitsEnabled } = require("../../shared/config/mcpAccountLimits");
 const { isMcpCatalogToolsEnabled } = require("../../shared/config/mcpCatalogTools");
+const { isMcpReadinessToolEnabled } = require("../../shared/config/mcpReadinessTool");
 const accountLimitsService = require("./accountLimits.service");
 const catalogToolsService = require("./catalogTools.service");
 const { decodeCursor } = require("./cursor");
@@ -322,6 +323,10 @@ function registerTools(server, auth) {
   if (isMcpCatalogToolsEnabled()) {
     registerCatalogTools(server, auth);
   }
+
+  if (isMcpReadinessToolEnabled()) {
+    registerReadinessTools(server, auth, { ownerId, onlySiteId });
+  }
 }
 
 const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false };
@@ -369,6 +374,39 @@ function registerOnboardingReadTools(server, auth, ctx) {
       }
       try {
         const data = await siteTools.listSiteSections({ ownerId, siteId, onlySiteId });
+        return textResult(data);
+      } catch (err) {
+        if (err instanceof siteTools.SiteToolsError && err.code === "not_found") {
+          return { isError: true, content: [{ type: "text", text: "not_found" }] };
+        }
+        return toolErrorPayload(err);
+      }
+    }
+  );
+}
+
+function registerReadinessTools(server, auth, ctx) {
+  const { ownerId, onlySiteId } = ctx;
+
+  server.registerTool(
+    "validate_site_readiness",
+    {
+      description:
+        "Run read-only publish-readiness checks for an owned site (static hints only; no section bodies or contact data).",
+      inputSchema: { siteId: z.string() },
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
+    },
+    async ({ siteId }) => {
+      if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+      if (onlySiteId && onlySiteId !== String(siteId)) {
+        return { isError: true, content: [{ type: "text", text: "not_found" }] };
+      }
+      try {
+        const data = await siteTools.validateSiteReadiness({
+          userId: ownerId,
+          siteId,
+          onlySiteId,
+        });
         return textResult(data);
       } catch (err) {
         if (err instanceof siteTools.SiteToolsError && err.code === "not_found") {
