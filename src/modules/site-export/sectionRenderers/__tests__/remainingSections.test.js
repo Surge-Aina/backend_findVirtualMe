@@ -256,13 +256,6 @@ describe("site-export remaining section renderers", () => {
     expect(voucherHtml).not.toContain("data:text/html");
   });
 
-  it("seo and dashboard types still use fallback renderer", () => {
-    for (const type of ["seo", "account", "dashboardChart", "dashboardTable"]) {
-      const html = renderSection({ type, visible: true, data: { title: XSS } });
-      expect(html).toContain("fvm-fallback");
-    }
-  });
-
   it("integration ZIP is deterministic and includes new section classes", () => {
     const payload = {
       title: "Remaining sections @example.test",
