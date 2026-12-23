@@ -2,10 +2,10 @@ const { text, wrapSection } = require("./helpers");
 
 function renderProcess(data) {
   let inner = `<h2>${text(data.sectionTitle || "Our process")}</h2>`;
-  const steps = Array.isArray(data.items)
-    ? data.items
-    : Array.isArray(data.steps)
-      ? data.steps
+  const steps = Array.isArray(data.steps)
+    ? data.steps
+    : Array.isArray(data.items)
+      ? data.items
       : [];
   inner += `<ol class="fvm-process">`;
   steps.forEach((step, index) => {

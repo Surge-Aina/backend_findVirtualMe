@@ -479,6 +479,14 @@ async function updateMemberRole(accountId, actor, membershipId, role) {
 
     target.role = role;
     await target.save({ session });
+    const adminCount = await AccountMembership.countDocuments({
+      account: accountId,
+      role: "account_admin",
+      status: "active",
+    }).session(session);
+    if (adminCount < 1) {
+      throw lastAdminError("Cannot demote the last account admin");
+    }
     return {
       id: target._id,
       userId: target.user ? String(target.user) : null,
@@ -542,6 +550,14 @@ async function removeMember(accountId, actor, membershipId) {
       }
     ).session(session);
     await AccountMembership.deleteOne({ _id: membershipId }).session(session);
+    const adminCount = await AccountMembership.countDocuments({
+      account: accountId,
+      role: "account_admin",
+      status: "active",
+    }).session(session);
+    if (adminCount < 1) {
+      throw lastAdminError("Cannot remove the last account admin");
+    }
     return { removed: true };
   });
 

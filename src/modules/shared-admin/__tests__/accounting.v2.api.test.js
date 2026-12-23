@@ -177,6 +177,25 @@ describe("shared-admin accounting v2 API", () => {
       expect(unknown.body.code).toBe("invalid_query");
     });
 
+    it("rejects impossible calendar dates with invalid_query", async () => {
+      const { account, token } = await seedOrgWithRole("account_admin");
+      for (const bad of ["2026-02-31", "2026-02-29", "2026-13-01", "2026-00-10"]) {
+        const summary = await request(app)
+          .get(
+            `/api/admin/orgs/${account._id}/accounting/period-summary?from=${bad}&to=2026-06-07`
+          )
+          .set("Authorization", `Bearer ${token}`);
+        expect(summary.status).toBe(400);
+        expect(summary.body.code).toBe("invalid_query");
+      }
+      const leap = await request(app)
+        .get(
+          `/api/admin/orgs/${account._id}/accounting/period-summary?from=2024-02-29&to=2024-03-01`
+        )
+        .set("Authorization", `Bearer ${token}`);
+      expect(leap.status).toBe(200);
+    });
+
     it("returns per-currency minor-unit totals and optional previous_period compare", async () => {
       const { account, token } = await seedOrgWithRole("account_admin");
       await seedChargedOrder(account._id, {

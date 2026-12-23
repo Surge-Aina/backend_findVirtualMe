@@ -31,6 +31,18 @@ const app = express();
 app.use(express.json());
 app.use("/api/admin", sharedAdminRoutes);
 
+async function waitForOutboxEvents(filter, { expectedLength = 1, timeoutMs = 10000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const events = await SharedAdminIntegrationOutboxEvent.find(filter).lean();
+    if (events.length >= expectedLength) {
+      return events;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return SharedAdminIntegrationOutboxEvent.find(filter).lean();
+}
+
 function nonce() {
   return `${Date.now().toString(36)}${Math.random().toString(16).slice(2, 8)}`;
 }
@@ -382,11 +394,10 @@ describe("shared-admin orders spec gaps API", () => {
           customerId: null,
         })
       );
-    await new Promise((r) => setImmediate(r));
-    const createEvents = await SharedAdminIntegrationOutboxEvent.find({
+    const createEvents = await waitForOutboxEvents({
       org: account._id,
       eventType: "order.created",
-    }).lean();
+    });
     expect(createEvents).toHaveLength(1);
     expect(createEvents[0].envelope.data.customerId).toBeNull();
     expect(JSON.stringify(createEvents[0].envelope.data)).not.toMatch(/@example\.test/);
@@ -396,11 +407,10 @@ describe("shared-admin orders spec gaps API", () => {
     await request(app)
       .post(`/api/admin/orgs/${account._id}/orders/${created.body.id}/cancel`)
       .set("Authorization", `Bearer ${token}`);
-    await new Promise((r) => setImmediate(r));
-    const cancelEvents = await SharedAdminIntegrationOutboxEvent.find({
+    const cancelEvents = await waitForOutboxEvents({
       org: account._id,
       eventType: "order.cancelled",
-    }).lean();
+    });
     expect(cancelEvents).toHaveLength(1);
     expect(cancelEvents[0].envelope.data.totals.total).toBe(created.body.totals.total);
   });
