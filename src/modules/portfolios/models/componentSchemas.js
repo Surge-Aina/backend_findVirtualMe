@@ -57,8 +57,27 @@ function assertAllowedKey(key, path) {
 
 const PATH_SEGMENT = /^[a-zA-Z0-9_.~%-]*$/;
 const PATH_QUERY = /^[a-zA-Z0-9&=%_.~+-]*$/;
-const ENCODED_DOT_SEGMENTS = /%2e/i;
 const ENCODED_SLASH_OR_BACKSLASH = /%(?:2f|5c)/i;
+const ENCODED_PATH_TRAVERSAL_MARKERS = [
+  /%2e%2e/i,
+  /%252e%252e/i,
+  /\.\.%2f/i,
+  /\.\.%5c/i,
+  /%2e%2e%2f/i,
+  /%2e%2e%5c/i,
+];
+
+function assertEncodedPathTraversalMarkers(raw, path) {
+  const lower = String(raw).toLowerCase();
+  for (const marker of ENCODED_PATH_TRAVERSAL_MARKERS) {
+    if (marker.test(lower)) {
+      throw new ComponentConfigError(`${path} must not contain encoded path traversal`, {
+        code: "invalid_component_config",
+        details: { field: path },
+      });
+    }
+  }
+}
 
 function decodeUrlPathSegment(segment) {
   try {
@@ -68,9 +87,31 @@ function decodeUrlPathSegment(segment) {
   }
 }
 
+function decodeUrlPathSegmentDeep(segment) {
+  let decoded = String(segment);
+  for (let i = 0; i < 4; i += 1) {
+    const next = decodeUrlPathSegment(decoded);
+    if (next === decoded) break;
+    decoded = next;
+  }
+  return decoded;
+}
+
+function assertNoEncodedTraversalInSameSitePath(pathPart, path) {
+  assertEncodedPathTraversalMarkers(pathPart, path);
+  const lower = String(pathPart).toLowerCase();
+  if (ENCODED_SLASH_OR_BACKSLASH.test(lower)) {
+    throw new ComponentConfigError(`${path} must not contain encoded path traversal`, {
+      code: "invalid_component_config",
+      details: { field: path },
+    });
+  }
+}
+
 function assertNoEncodedTraversalInUrl(raw, parsed, path) {
+  assertEncodedPathTraversalMarkers(raw, path);
   const lower = String(raw).toLowerCase();
-  if (ENCODED_DOT_SEGMENTS.test(lower) || ENCODED_SLASH_OR_BACKSLASH.test(lower)) {
+  if (ENCODED_SLASH_OR_BACKSLASH.test(lower)) {
     throw new ComponentConfigError(`${path} must not contain encoded path traversal`, {
       code: "invalid_component_config",
       details: { field: path },
@@ -158,10 +199,18 @@ function validateSameSitePath(value, path) {
   const pathPart = qIdx >= 0 ? value.slice(0, qIdx) : value;
   const query = qIdx >= 0 ? value.slice(qIdx + 1) : null;
 
+  assertNoEncodedTraversalInSameSitePath(pathPart, path);
   const segments = pathPart.split("/").slice(1);
   for (const seg of segments) {
     if (seg === ".." || seg === ".") {
       throw new ComponentConfigError(`${path} must not contain '.' or '..' segments`, {
+        code: "invalid_component_config",
+        details: { field: path },
+      });
+    }
+    const decoded = decodeUrlPathSegmentDeep(seg);
+    if (decoded === ".." || decoded === ".") {
+      throw new ComponentConfigError(`${path} must not contain path traversal`, {
         code: "invalid_component_config",
         details: { field: path },
       });

@@ -33,6 +33,15 @@ function parseAccountingV2Date(value, label) {
   if (!DATE_RE.test(str)) {
     throw invalidQuery(`${label} must be a calendar date (YYYY-MM-DD)`);
   }
+  const [year, month, day] = str.split("-").map((part) => Number(part));
+  const normalized = new Date(Date.UTC(year, month - 1, day));
+  if (
+    normalized.getUTCFullYear() !== year ||
+    normalized.getUTCMonth() !== month - 1 ||
+    normalized.getUTCDate() !== day
+  ) {
+    throw invalidQuery(`${label} must be a valid calendar date (YYYY-MM-DD)`);
+  }
   return str;
 }
 

@@ -465,12 +465,13 @@ async function updateMemberRole(accountId, actor, membershipId, role) {
       throw err;
     }
 
-    if (
+    const shouldGuardLastAdmin =
       !isSuperAdminUser(actor) &&
       target.role === "account_admin" &&
       role !== "account_admin" &&
-      target.status === "active"
-    ) {
+      target.status === "active";
+
+    if (shouldGuardLastAdmin) {
       const others = await countOtherActiveAdmins(accountId, membershipId, session);
       if (others < 1) {
         throw lastAdminError("Cannot demote the last account admin");
@@ -479,6 +480,16 @@ async function updateMemberRole(accountId, actor, membershipId, role) {
 
     target.role = role;
     await target.save({ session });
+    if (shouldGuardLastAdmin) {
+      const adminCount = await AccountMembership.countDocuments({
+        account: accountId,
+        role: "account_admin",
+        status: "active",
+      }).session(session);
+      if (adminCount < 1) {
+        throw lastAdminError("Cannot demote the last account admin");
+      }
+    }
     return {
       id: target._id,
       userId: target.user ? String(target.user) : null,
@@ -524,7 +535,12 @@ async function removeMember(accountId, actor, membershipId) {
       throw err;
     }
 
-    if (!isSuperAdminUser(actor) && target.role === "account_admin" && target.status === "active") {
+    const shouldGuardLastAdmin =
+      !isSuperAdminUser(actor) &&
+      target.role === "account_admin" &&
+      target.status === "active";
+
+    if (shouldGuardLastAdmin) {
       const others = await countOtherActiveAdmins(accountId, membershipId, session);
       if (others < 1) {
         throw lastAdminError("Cannot remove the last account admin");
@@ -542,6 +558,16 @@ async function removeMember(accountId, actor, membershipId) {
       }
     ).session(session);
     await AccountMembership.deleteOne({ _id: membershipId }).session(session);
+    if (shouldGuardLastAdmin) {
+      const adminCount = await AccountMembership.countDocuments({
+        account: accountId,
+        role: "account_admin",
+        status: "active",
+      }).session(session);
+      if (adminCount < 1) {
+        throw lastAdminError("Cannot remove the last account admin");
+      }
+    }
     return { removed: true };
   });
 

@@ -318,6 +318,27 @@ describe("Process and Languages feature components", () => {
       expect(roundTrip.steps[1].number).toBe(2);
     });
 
+    it("drops legacy items when persisting steps from a legacy items section", () => {
+      const legacy = {
+        sectionTitle: "Legacy",
+        items: [{ number: 1, title: "Old item", description: "Stale @example.test copy" }],
+        editorNote: "keep",
+      };
+      const puck = sectionDataToPuckProps("Process", legacy, "handyman");
+      const roundTrip = puckPropsToSectionData(
+        "Process",
+        {
+          ...puck,
+          steps: [{ number: 1, title: "Updated step", description: "New copy" }],
+        },
+        "handyman",
+        legacy
+      );
+      expect(roundTrip.steps[0].title).toBe("Updated step");
+      expect(roundTrip.items).toBeUndefined();
+      expect(roundTrip.editorNote).toBe("keep");
+    });
+
     it("adds process via public API on handyman sites", async () => {
       const site = await createOwnerPortfolio("handyman");
       const writeKey = await issueWriteKey();

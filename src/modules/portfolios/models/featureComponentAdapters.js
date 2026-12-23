@@ -553,12 +553,14 @@ function processSectionToPuck(sectionData = {}) {
 }
 
 function processPuckToSection(puckProps = {}, existing = {}) {
-  return {
+  const next = {
     ...preserveEditorMeta(existing),
     ...existing,
     sectionTitle: puckProps.sectionTitle ?? existing.sectionTitle,
     steps: copyJson(puckProps.steps || []),
   };
+  delete next.items;
+  return next;
 }
 
 function languagesSectionToPuck(sectionData = {}) {

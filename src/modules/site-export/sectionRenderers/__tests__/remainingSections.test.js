@@ -8,6 +8,7 @@ const { renderClientLogos } = require("../renderClientLogos");
 const { renderCertifications } = require("../renderCertifications");
 const { renderCaseStudy } = require("../renderCaseStudy");
 const { renderProcess } = require("../renderProcess");
+const { puckPropsToSectionData } = require("../../../portfolios/models/featureComponentAdapters");
 const { renderLanguages } = require("../renderLanguages");
 const { renderQrCode } = require("../renderQrCode");
 const { renderVoucherOffer } = require("../renderVoucherOffer");
@@ -197,6 +198,28 @@ describe("site-export remaining section renderers", () => {
     expect(cs).toContain("fvm-case-study");
     expect(cs).not.toContain("data:text/html");
     expect(cs).not.toContain("<script>");
+  });
+
+  it("renderProcess prefers steps over legacy items when both exist", () => {
+    process.env.FEATURE_COMPONENT_PROCESS_ENABLED = "true";
+    const legacy = {
+      sectionTitle: "Workflow",
+      items: [{ number: 1, title: "Legacy item", description: "Old @example.test text" }],
+    };
+    const updated = puckPropsToSectionData(
+      "Process",
+      {
+        sectionTitle: "Workflow",
+        steps: [{ number: 1, title: "Updated step", description: "Exported @example.test text" }],
+      },
+      "handyman",
+      legacy
+    );
+    const html = renderProcess(updated);
+    expect(html).toContain("Updated step");
+    expect(html).toContain("Exported @example.test text");
+    expect(html).not.toContain("Legacy item");
+    delete process.env.FEATURE_COMPONENT_PROCESS_ENABLED;
   });
 
   it("renderProcess, renderLanguages, renderQrCode, and renderVoucherOffer are safe", () => {
