@@ -14,7 +14,9 @@ const { isFeatureVersionDiffEnabled } = require("../../shared/config/featureVers
 const { isMcpDomainToolsEnabled } = require("../../shared/config/mcpDomainTools");
 const { isMcpOnboardingToolsEnabled } = require("../../shared/config/mcpOnboardingTools");
 const { isMcpAccountLimitsEnabled } = require("../../shared/config/mcpAccountLimits");
+const { isMcpCatalogToolsEnabled } = require("../../shared/config/mcpCatalogTools");
 const accountLimitsService = require("./accountLimits.service");
+const catalogToolsService = require("./catalogTools.service");
 const { decodeCursor } = require("./cursor");
 const domainToolsService = require("./domainTools.service");
 
@@ -316,6 +318,10 @@ function registerTools(server, auth) {
   if (isMcpAccountLimitsEnabled()) {
     registerAccountLimitsTools(server, auth, { ownerId, onlySiteId });
   }
+
+  if (isMcpCatalogToolsEnabled()) {
+    registerCatalogTools(server, auth);
+  }
 }
 
 const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false };
@@ -370,6 +376,36 @@ function registerOnboardingReadTools(server, auth, ctx) {
         }
         return toolErrorPayload(err);
       }
+    }
+  );
+}
+
+function registerCatalogTools(server, auth) {
+  server.registerTool(
+    "list_themes",
+    {
+      description:
+        "List preset agent theme ids and the default theme (catalog only; no site or account data).",
+      inputSchema: {},
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
+    },
+    async () => {
+      if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+      return textResult(catalogToolsService.listThemes());
+    }
+  );
+
+  server.registerTool(
+    "list_templates",
+    {
+      description:
+        "List unified site template ids with labels and default block types (catalog only; no site data).",
+      inputSchema: {},
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
+    },
+    async () => {
+      if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+      return textResult(catalogToolsService.listTemplates());
     }
   );
 }
