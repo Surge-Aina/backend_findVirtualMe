@@ -2,6 +2,7 @@ const FORBIDDEN_PREFIXES = /^(javascript:|data:|vbscript:)/i;
 const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:/i;
 const PATH_SEGMENT = /^[a-zA-Z0-9_.~%-]*$/;
 const PATH_QUERY = /^[a-zA-Z0-9&=%_.~+-]*$/;
+const ENCODED_PATH_TRAVERSAL = /%2e%2e|%252e%252e|\.\.%2f|\.\.%5c|%2e%2e%2f|%2e%2e%5c/i;
 
 function isSafeSameSitePath(path) {
   if (typeof path !== "string" || path.length > 512) return false;
@@ -10,6 +11,7 @@ function isSafeSameSitePath(path) {
 
   const qIdx = path.indexOf("?");
   const pathPart = qIdx >= 0 ? path.slice(0, qIdx) : path;
+  if (ENCODED_PATH_TRAVERSAL.test(pathPart.toLowerCase())) return false;
   const query = qIdx >= 0 ? path.slice(qIdx + 1) : null;
   const segments = pathPart.split("/").slice(1);
   for (const seg of segments) {

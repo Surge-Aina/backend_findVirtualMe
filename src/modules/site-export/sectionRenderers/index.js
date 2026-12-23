@@ -14,6 +14,10 @@ const { renderProcess } = require("./renderProcess");
 const { renderLanguages } = require("./renderLanguages");
 const { renderQrCode } = require("./renderQrCode");
 const { renderVoucherOffer } = require("./renderVoucherOffer");
+const { renderSeo } = require("./renderSeo");
+const { renderAccount } = require("./renderAccount");
+const { renderDashboardChart } = require("./renderDashboardChart");
+const { renderDashboardTable } = require("./renderDashboardTable");
 
 function renderHero(data) {
   const title = data.practiceName || data.headline || data.title || "Welcome";
@@ -179,6 +183,10 @@ const RENDERERS = Object.freeze({
   languages: renderLanguages,
   qrCode: renderQrCode,
   voucherOffer: renderVoucherOffer,
+  seo: renderSeo,
+  account: renderAccount,
+  dashboardChart: renderDashboardChart,
+  dashboardTable: renderDashboardTable,
 });
 
 function renderSection(section) {
