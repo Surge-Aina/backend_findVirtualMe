@@ -12,6 +12,11 @@ describe("cors.middleware preflight", () => {
     res.setHeader("Content-Disposition", 'attachment; filename="site-export-demo.zip"');
     res.type("application/zip").send(Buffer.from("PK", "utf8"));
   });
+  app.get("/api/admin/orgs/:orgId/accounting/export.csv", (_req, res) => {
+    res.setHeader("Content-Disposition", 'attachment; filename="ledger-2026-12-23.csv"');
+    res.setHeader("X-Export-Truncated", "true");
+    res.type("text/csv").send("id,currency\n");
+  });
 
   it("allows authorization, content-type, and x-account-id from www.findvirtual.me", async () => {
     const res = await request(app)
@@ -31,16 +36,37 @@ describe("cors.middleware preflight", () => {
     expect(allowed).toContain("x-account-id");
   });
 
-  it("includes Content-Disposition in Access-Control-Expose-Headers for allowed origins", async () => {
-    const res = await request(app)
+  it("includes Content-Disposition and X-Export-Truncated in Access-Control-Expose-Headers", async () => {
+    const exportRes = await request(app)
       .get("/api/portfolios/p1/export")
       .set("Origin", "https://www.findvirtual.me");
 
-    expect(res.status).toBe(200);
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers["access-control-allow-origin"]).toBe("https://www.findvirtual.me");
+    const exposedZip = String(exportRes.headers["access-control-expose-headers"] || "").toLowerCase();
+    expect(exposedZip).toContain("content-disposition");
+    expect(exposedZip).toContain("x-export-truncated");
+    expect(exportRes.headers["content-disposition"]).toContain("site-export-demo.zip");
+
+    const csvRes = await request(app)
+      .get("/api/admin/orgs/org1/accounting/export.csv")
+      .set("Origin", "https://www.findvirtual.me");
+
+    expect(csvRes.status).toBe(200);
+    const exposedCsv = String(csvRes.headers["access-control-expose-headers"] || "").toLowerCase();
+    expect(exposedCsv).toContain("content-disposition");
+    expect(exposedCsv).toContain("x-export-truncated");
+    expect(csvRes.headers["x-export-truncated"]).toBe("true");
+  });
+
+  it("allows preflight from www.findvirtual.me for accounting export GET", async () => {
+    const res = await request(app)
+      .options("/api/admin/orgs/org1/accounting/export.csv")
+      .set("Origin", "https://www.findvirtual.me")
+      .set("Access-Control-Request-Method", "GET")
+      .set("Access-Control-Request-Headers", "authorization");
+
+    expect([200, 204]).toContain(res.status);
     expect(res.headers["access-control-allow-origin"]).toBe("https://www.findvirtual.me");
-    expect(String(res.headers["access-control-expose-headers"] || "").toLowerCase()).toContain(
-      "content-disposition"
-    );
-    expect(res.headers["content-disposition"]).toContain("site-export-demo.zip");
   });
 });

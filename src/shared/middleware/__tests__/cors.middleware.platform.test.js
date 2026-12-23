@@ -32,8 +32,10 @@ describe("cors.middleware platform subdomains", () => {
     expect(cors.lastOptions?.credentials ?? corsOptions.credentials).toBe(true);
   });
 
-  it("exposes Content-Disposition for cross-origin download filename reads", () => {
+  it("exposes accounting export headers for cross-origin download reads", () => {
     const exposed = cors.lastOptions?.exposedHeaders ?? corsOptions.exposedHeaders;
-    expect(exposed).toEqual(expect.arrayContaining(["Content-Disposition"]));
+    expect(exposed).toEqual(
+      expect.arrayContaining(["Content-Disposition", "X-Export-Truncated"])
+    );
   });
 });
