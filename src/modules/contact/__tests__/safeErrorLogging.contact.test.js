@@ -31,15 +31,19 @@ const app = express();
 app.use(express.json());
 app.use("/api/contact", contactRoutes);
 
-const PII_EMAIL = "lead@example.test";
-const PII_PHONE = "+1-555-123-4567";
+const PII_OBJECT_SNIPPET = "pii-object-VALUE";
 
-function validationError() {
-  const err = new Error(`Validation failed for ${PII_EMAIL} and ${PII_PHONE}`);
+function contactCastObjectEmailError() {
+  const err = new Error(
+    `contactMeForm validation failed: email: Cast to string failed for value "{ secret: '${PII_OBJECT_SNIPPET}' }" (type Object) at path "email"`
+  );
   err.name = "ValidationError";
   err.errors = {
-    email: { path: "email", message: "Invalid", value: PII_EMAIL },
-    phone: { path: "phone", message: "Invalid", value: PII_PHONE },
+    email: {
+      path: "email",
+      message: `Cast to string failed for value "{ secret: '${PII_OBJECT_SNIPPET}' }"`,
+      value: { secret: PII_OBJECT_SNIPPET },
+    },
   };
   return err;
 }
@@ -64,31 +68,30 @@ describe("contact safe error logging", () => {
 
   it("flag OFF logs raw error object in submit catch", async () => {
     delete process.env.FEATURE_SAFE_ERROR_LOGGING_ENABLED;
-    const err = validationError();
+    const err = contactCastObjectEmailError();
     contactMeFormDB.create.mockRejectedValue(err);
 
     const res = await request(app).post("/api/contact").send({
       name: "Pat Example",
-      email: PII_EMAIL,
+      email: { secret: PII_OBJECT_SNIPPET },
       message: "Hello",
     });
 
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ success: false, message: "Server error" });
-    expect(errorSpy).toHaveBeenCalled();
     const submitCall = errorSpy.mock.calls.find((args) =>
       String(args[0]).includes("Error submitting contact form")
     );
     expect(submitCall[1]).toBe(err);
   });
 
-  it("flag ON redacts ValidationError values from log arguments", async () => {
+  it("flag ON omits object email value from console.error output", async () => {
     process.env.FEATURE_SAFE_ERROR_LOGGING_ENABLED = "true";
-    contactMeFormDB.create.mockRejectedValue(validationError());
+    contactMeFormDB.create.mockRejectedValue(contactCastObjectEmailError());
 
     const res = await request(app).post("/api/contact").send({
       name: "Pat Example",
-      email: PII_EMAIL,
+      email: { secret: PII_OBJECT_SNIPPET },
       message: "Hello",
     });
 
@@ -100,11 +103,12 @@ describe("contact safe error logging", () => {
     );
     expect(submitCall[1]).toMatchObject({
       name: "ValidationError",
-      fields: ["email", "phone"],
+      message: "Validation failed",
+      fields: ["email"],
     });
     const logged = JSON.stringify(errorSpy.mock.calls);
-    expect(logged).not.toContain(PII_EMAIL);
-    expect(logged).not.toContain("555-123");
-    expect(logged).not.toContain('"value"');
+    expect(logged).not.toContain(PII_OBJECT_SNIPPET);
+    expect(logged).not.toContain("secret");
+    expect(logged).not.toContain("Cast to string failed");
   });
 });
