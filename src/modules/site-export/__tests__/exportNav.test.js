@@ -41,12 +41,14 @@ const envSnapshot = {
   export: process.env.FEATURE_CODE_EXPORT_ENABLED,
   theme: process.env.FEATURE_CODE_EXPORT_THEME_ENABLED,
   nav: process.env.FEATURE_CODE_EXPORT_NAV_ENABLED,
+  robots: process.env.FEATURE_CODE_EXPORT_ROBOTS_ENABLED,
 };
 
 function resetFlags() {
   delete process.env.FEATURE_CODE_EXPORT_ENABLED;
   delete process.env.FEATURE_CODE_EXPORT_THEME_ENABLED;
   delete process.env.FEATURE_CODE_EXPORT_NAV_ENABLED;
+  delete process.env.FEATURE_CODE_EXPORT_ROBOTS_ENABLED;
 }
 
 function baselineHtml() {
@@ -69,6 +71,8 @@ describe("site-export nav anchors", () => {
     else process.env.FEATURE_CODE_EXPORT_THEME_ENABLED = envSnapshot.theme;
     if (envSnapshot.nav === undefined) delete process.env.FEATURE_CODE_EXPORT_NAV_ENABLED;
     else process.env.FEATURE_CODE_EXPORT_NAV_ENABLED = envSnapshot.nav;
+    if (envSnapshot.robots === undefined) delete process.env.FEATURE_CODE_EXPORT_ROBOTS_ENABLED;
+    else process.env.FEATURE_CODE_EXPORT_ROBOTS_ENABLED = envSnapshot.robots;
   });
 
   describe("FEATURE_CODE_EXPORT_NAV_ENABLED=false", () => {
