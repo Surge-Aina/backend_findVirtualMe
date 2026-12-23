@@ -259,7 +259,11 @@ function sanitizeContactSection(data) {
   return out;
 }
 
-/** Dashboard/global path: remove forbidden keys only; do not clip or truncate. */
+/**
+ * Dashboard/global path: remove forbidden keys only; do not clip or truncate.
+ * When FEATURE_SECTION_URL_VALIDATION_ENABLED is on, portfolio.service validates
+ * URL fields on the stripped payload via sectionUrlValidation.service.
+ */
 function stripForbiddenKeysOnly(value) {
   if (Array.isArray(value)) {
     return value.map((entry) => stripForbiddenKeysOnly(entry));

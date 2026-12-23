@@ -26,6 +26,8 @@ const {
   isKnownBlockType,
 } = require("./models/blockTypes");
 const { stripForbiddenKeysOnly } = require("./sectionDataAllowlist");
+const { isSectionUrlValidationEnabled } = require("../../shared/config/sectionUrlValidation");
+const { assertDashboardSectionUrls } = require("./sectionUrlValidation.service");
 
 const MAX_PORTFOLIO_SECTIONS = 24;
 const MAX_SECTION_DATA_BYTES = 50 * 1024;
@@ -132,7 +134,11 @@ function validateSectionData(blockType, data) {
     );
   }
 
-  return stripForbiddenKeysOnly(data);
+  const sanitized = stripForbiddenKeysOnly(data);
+  if (isSectionUrlValidationEnabled()) {
+    assertDashboardSectionUrls(sanitized, blockType);
+  }
+  return sanitized;
 }
 
 function normalizeThemeId(themeId, template) {
