@@ -41,24 +41,33 @@ const IMAGE_DATA_URL_KEYS = new Set([
 ]);
 
 const FORBIDDEN_SCHEME = /^(javascript:|vbscript:)/i;
+const DISALLOWED_URL_SCHEME = /^(javascript:|vbscript:|file:|blob:)/i;
 const ENCODED_CRLF = /%(?:0d|0a)/i;
 const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 const FRAGMENT_CHARS = /^[a-zA-Z0-9_.~%-]*$/;
+const SAFE_RASTER_DATA_IMAGE =
+  /^data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|ico);base64,[a-z0-9+/]+=*$/i;
 
 function isPlainObject(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function fieldKeyLeaf(fieldKey) {
+  const last = String(fieldKey).split(".").pop() || String(fieldKey);
+  return last.replace(/\[\d+\]/g, "");
 }
 
 function isUrlFieldKey(key) {
   if (typeof key !== "string") return false;
   const lower = key.toLowerCase();
   if (EXPLICIT_URL_KEYS.has(lower)) return true;
+  if (IMAGE_DATA_URL_KEYS.has(lower) || lower === "image") return true;
   return /url$/i.test(key) || /href$/i.test(key);
 }
 
-function isImageDataUrlField(key) {
-  if (typeof key !== "string") return false;
-  return IMAGE_DATA_URL_KEYS.has(key.toLowerCase());
+function isImageDataUrlField(fieldKey) {
+  const leaf = fieldKeyLeaf(fieldKey).toLowerCase();
+  return IMAGE_DATA_URL_KEYS.has(leaf) || leaf === "image";
 }
 
 function rejectInvalid(field, blockType) {
@@ -78,12 +87,12 @@ function validateUrlString(value, fieldKey, blockType) {
   }
 
   const lower = trimmed.toLowerCase();
-  if (FORBIDDEN_SCHEME.test(lower) || trimmed.startsWith("//")) {
+  if (DISALLOWED_URL_SCHEME.test(lower) || FORBIDDEN_SCHEME.test(lower) || trimmed.startsWith("//")) {
     rejectInvalid(fieldKey, blockType);
   }
 
   if (lower.startsWith("data:")) {
-    if (isImageDataUrlField(fieldKey) && /^data:image\//i.test(trimmed)) {
+    if (isImageDataUrlField(fieldKey) && SAFE_RASTER_DATA_IMAGE.test(trimmed)) {
       return;
     }
     rejectInvalid(fieldKey, blockType);

@@ -48,11 +48,16 @@ describe("dashboard section URL validation", () => {
   });
 
   describe("isUrlFieldKey", () => {
-    it("matches suffix and explicit URL keys", () => {
+    it("matches suffix, explicit, and image URL keys", () => {
       expect(isUrlFieldKey("primaryButtonUrl")).toBe(true);
       expect(isUrlFieldKey("customHref")).toBe(true);
       expect(isUrlFieldKey("githubUrl")).toBe(true);
       expect(isUrlFieldKey("link")).toBe(true);
+      expect(isUrlFieldKey("profileImage")).toBe(true);
+      expect(isUrlFieldKey("backgroundImage")).toBe(true);
+      expect(isUrlFieldKey("logoImage")).toBe(true);
+      expect(isUrlFieldKey("src")).toBe(true);
+      expect(isUrlFieldKey("image")).toBe(true);
       expect(isUrlFieldKey("title")).toBe(false);
       expect(isUrlFieldKey("description")).toBe(false);
     });
@@ -69,6 +74,14 @@ describe("dashboard section URL validation", () => {
         primaryButtonUrl: "javascript:alert(1)",
       });
       expect(out.primaryButtonUrl).toBe("javascript:alert(1)");
+    });
+
+    it("allows unsafe profileImage javascript URLs like main", () => {
+      const out = portfolioService.validateSectionData("hero", {
+        practiceName: "Clinic",
+        profileImage: "javascript:alert(1)",
+      });
+      expect(out.profileImage).toBe("javascript:alert(1)");
     });
 
     it("persists unsafe gallery image url on updateSection", async () => {
@@ -106,7 +119,7 @@ describe("dashboard section URL validation", () => {
         practiceName: "Clinic",
         primaryButtonUrl: "https://example.test/go",
         secondaryButtonUrl: "#services",
-        backgroundImage: "data:image/png;base64,abc",
+        backgroundImage: "data:image/png;base64,YWJjZA==",
         logoImage: "",
         ctaUrl: "   ",
       };
@@ -149,15 +162,60 @@ describe("dashboard section URL validation", () => {
       expect(out.description).toContain("javascript:alert");
     });
 
-    it("rejects data:image on non-image keys and accepts on logoUrl", () => {
+    it("rejects data:image on non-image keys and accepts raster base64 on image keys", () => {
+      const safePng = "data:image/png;base64,YWJjZA==";
       expectInvalidSectionData(() =>
         portfolioService.validateSectionData("hero", {
-          primaryButtonUrl: "data:image/png;base64,abc",
+          primaryButtonUrl: safePng,
         })
       );
       expect(() =>
         portfolioService.validateSectionData("hero", {
-          logoImage: "data:image/png;base64,abc",
+          logoImage: safePng,
+          backgroundImage: safePng,
+          profileImage: safePng,
+        })
+      ).not.toThrow();
+    });
+
+    it.each([
+      ["profileImage", { practiceName: "C", profileImage: "javascript:alert(1)" }],
+      ["backgroundImage", { practiceName: "C", backgroundImage: "data:text/html,<script>" }],
+      ["logoImage", { practiceName: "C", logoImage: "javascript:evil()" }],
+    ])("rejects unsafe hero field %s", (_field, payload) => {
+      expectInvalidSectionData(() => portfolioService.validateSectionData("hero", payload));
+    });
+
+    it("rejects unsafe src and nested image keys", () => {
+      expectInvalidSectionData(() =>
+        portfolioService.validateSectionData("gallery", {
+          facilityImages: [{ url: "https://ok.example.test/1.jpg", src: "javascript:x" }],
+        })
+      );
+      expectInvalidSectionData(() =>
+        assertDashboardSectionUrls(
+          { items: [{ image: "data:text/html,evil" }] },
+          "services"
+        )
+      );
+    });
+
+    it.each([
+      ["svg plain", "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>"],
+      ["svg base64", "data:image/svg+xml;base64,PHN2Zy8+"],
+      ["file url", "file:///etc/passwd"],
+      ["blob url", "blob:https://example.test/1"],
+    ])("rejects %s on logoImage", (_label, logoImage) => {
+      expectInvalidSectionData(() =>
+        portfolioService.validateSectionData("hero", { practiceName: "C", logoImage })
+      );
+    });
+
+    it("accepts https and safe paths on image keys", () => {
+      expect(() =>
+        portfolioService.validateSectionData("hero", {
+          logoImage: "https://cdn.example.test/logo.png",
+          backgroundImage: "/images/bg.jpg",
         })
       ).not.toThrow();
     });
