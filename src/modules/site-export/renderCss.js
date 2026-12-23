@@ -1,4 +1,5 @@
 const { isCodeExportThemeEnabled } = require("../../shared/config/codeExportTheme");
+const { isCodeExportNavEnabled } = require("../../shared/config/codeExportNav");
 const { resolveExportTheme } = require("./resolveExportTheme");
 
 /** Byte-stable baseline from origin/main — unchanged when theme export flag is off. */
@@ -128,6 +129,78 @@ blockquote {
 }
 `;
 
+const NAV_EXPORT_CSS = `
+.fvm-skip {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.fvm-skip:focus,
+.fvm-skip:focus-visible {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 10000;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+  background: var(--surface, #fff);
+  color: var(--text, #111827);
+  border: 2px solid var(--accent, #2563eb);
+  border-radius: 0.375rem;
+  text-decoration: none;
+  font-weight: 600;
+}
+.fvm-nav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 1.25rem;
+  margin: 0 0 1rem;
+  background: var(--surface, #fff);
+  border-bottom: 1px solid var(--border, #e5e7eb);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.fvm-nav a {
+  color: var(--accent, #2563eb);
+  text-decoration: none;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.fvm-nav a:hover,
+.fvm-nav a:focus-visible {
+  text-decoration: underline;
+}
+@media (max-width: 640px) {
+  .fvm-nav {
+    padding: 0.5rem 1rem;
+    gap: 0.35rem 0.5rem;
+  }
+  .fvm-nav a {
+    font-size: 0.85rem;
+  }
+}
+@media print {
+  .fvm-nav,
+  .fvm-skip {
+    display: none;
+  }
+}
+`;
+
 function themedCss(vars) {
   let css = LEGACY_EXPORT_CSS;
   css = css.replace("color: #111827;", "color: var(--text);");
@@ -154,20 +227,26 @@ function themedCss(vars) {
   return `${root}${css}`;
 }
 
+function appendNavCss(baseCss) {
+  if (!isCodeExportNavEnabled()) return baseCss;
+  return `${baseCss}${NAV_EXPORT_CSS}`;
+}
+
 function renderCss(options = {}) {
   if (!isCodeExportThemeEnabled()) {
-    return LEGACY_EXPORT_CSS;
+    return appendNavCss(LEGACY_EXPORT_CSS);
   }
 
   const resolved = resolveExportTheme(options.themeId, options.themeTokens);
   if (resolved.useLegacyCss) {
-    return LEGACY_EXPORT_CSS;
+    return appendNavCss(LEGACY_EXPORT_CSS);
   }
 
-  return themedCss(resolved.vars);
+  return appendNavCss(themedCss(resolved.vars));
 }
 
 module.exports = {
   renderCss,
   LEGACY_EXPORT_CSS,
+  NAV_EXPORT_CSS,
 };
