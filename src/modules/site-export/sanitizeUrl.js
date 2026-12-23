@@ -2,26 +2,85 @@ const FORBIDDEN_PREFIXES = /^(javascript:|data:|vbscript:)/i;
 const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:/i;
 const PATH_SEGMENT = /^[a-zA-Z0-9_.~%-]*$/;
 const PATH_QUERY = /^[a-zA-Z0-9&=%_.~+-]*$/;
-const ENCODED_PATH_TRAVERSAL = /%2e%2e|%252e%252e|\.\.%2f|\.\.%5c|%2e%2e%2f|%2e%2e%5c/i;
+const PATH_FRAGMENT = /^[a-zA-Z0-9_.~%-]*$/;
+const ENCODED_SLASH_OR_BACKSLASH = /%(?:2f|5c)/i;
+const ENCODED_PATH_TRAVERSAL_MARKERS = [
+  /%2e%2e/i,
+  /%252e%252e/i,
+  /\.\.%2f/i,
+  /\.\.%5c/i,
+  /%2e%2e%2f/i,
+  /%2e%2e%5c/i,
+];
+
+function hasEncodedTraversalMarkers(pathPart) {
+  const lower = String(pathPart).toLowerCase();
+  for (const marker of ENCODED_PATH_TRAVERSAL_MARKERS) {
+    if (marker.test(lower)) return true;
+  }
+  return false;
+}
+
+function decodeUrlPathSegment(segment) {
+  try {
+    return decodeURIComponent(String(segment).replace(/\+/g, " "));
+  } catch (_err) {
+    return null;
+  }
+}
+
+function decodeUrlPathSegmentDeep(segment) {
+  let decoded = String(segment);
+  for (let i = 0; i < 4; i += 1) {
+    const next = decodeUrlPathSegment(decoded);
+    if (next === null) return null;
+    if (next === decoded) break;
+    decoded = next;
+  }
+  return decoded;
+}
+
+function splitPathQueryHash(path) {
+  const hashIdx = path.indexOf("#");
+  const withoutHash = hashIdx >= 0 ? path.slice(0, hashIdx) : path;
+  const fragment = hashIdx >= 0 ? path.slice(hashIdx + 1) : null;
+  const qIdx = withoutHash.indexOf("?");
+  const pathPart = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+  const query = qIdx >= 0 ? withoutHash.slice(qIdx + 1) : null;
+  return { pathPart, query, fragment };
+}
 
 function isSafeSameSitePath(path) {
   if (typeof path !== "string" || path.length > 512) return false;
   if (!path.startsWith("/") || path.startsWith("//")) return false;
   if (path.length < 2 || path[1] === "/") return false;
 
-  const qIdx = path.indexOf("?");
-  const pathPart = qIdx >= 0 ? path.slice(0, qIdx) : path;
-  if (ENCODED_PATH_TRAVERSAL.test(pathPart.toLowerCase())) return false;
-  const query = qIdx >= 0 ? path.slice(qIdx + 1) : null;
+  const { pathPart, query, fragment } = splitPathQueryHash(path);
+  const pathLower = pathPart.toLowerCase();
+
+  if (hasEncodedTraversalMarkers(pathPart)) return false;
+  if (ENCODED_SLASH_OR_BACKSLASH.test(pathLower)) return false;
+
   const segments = pathPart.split("/").slice(1);
   for (const seg of segments) {
     if (seg === ".." || seg === ".") return false;
+    if (ENCODED_SLASH_OR_BACKSLASH.test(seg.toLowerCase())) return false;
     if (!PATH_SEGMENT.test(seg)) return false;
+    const decoded = decodeUrlPathSegmentDeep(seg);
+    if (decoded === null) return false;
+    if (decoded === ".." || decoded === ".") return false;
+    if (decoded.includes("/") || decoded.includes("\\")) return false;
   }
+
   if (query !== null) {
     if (query.length > 512) return false;
     if (!PATH_QUERY.test(query)) return false;
   }
+  if (fragment !== null && fragment !== "") {
+    if (fragment.length > 512) return false;
+    if (!PATH_FRAGMENT.test(fragment)) return false;
+  }
+
   return true;
 }
 
@@ -67,4 +126,5 @@ module.exports = {
   sanitizeExportUrl,
   isSafeSameSitePath,
   hasForbiddenScheme,
+  decodeUrlPathSegmentDeep,
 };
