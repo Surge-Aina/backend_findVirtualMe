@@ -13,6 +13,8 @@ const { isMcpSiteToolsEnabled } = require("../../shared/config/mcpSiteTools");
 const { isFeatureVersionDiffEnabled } = require("../../shared/config/featureVersionDiff");
 const { isMcpDomainToolsEnabled } = require("../../shared/config/mcpDomainTools");
 const { isMcpOnboardingToolsEnabled } = require("../../shared/config/mcpOnboardingTools");
+const { isMcpAccountLimitsEnabled } = require("../../shared/config/mcpAccountLimits");
+const accountLimitsService = require("./accountLimits.service");
 const { decodeCursor } = require("./cursor");
 const domainToolsService = require("./domainTools.service");
 
@@ -310,6 +312,10 @@ function registerTools(server, auth) {
   if (isMcpOnboardingToolsEnabled()) {
     registerOnboardingReadTools(server, auth, { ownerId, onlySiteId });
   }
+
+  if (isMcpAccountLimitsEnabled()) {
+    registerAccountLimitsTools(server, auth, { ownerId, onlySiteId });
+  }
 }
 
 const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false };
@@ -362,6 +368,29 @@ function registerOnboardingReadTools(server, auth, ctx) {
         if (err instanceof siteTools.SiteToolsError && err.code === "not_found") {
           return { isError: true, content: [{ type: "text", text: "not_found" }] };
         }
+        return toolErrorPayload(err);
+      }
+    }
+  );
+}
+
+function registerAccountLimitsTools(server, auth, ctx) {
+  const { ownerId } = ctx;
+
+  server.registerTool(
+    "get_account_limits",
+    {
+      description:
+        "Read portfolio count and plan limits for the authenticated account (no site IDs, contact fields, or billing identifiers).",
+      inputSchema: {},
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
+    },
+    async () => {
+      if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+      try {
+        const data = await accountLimitsService.getAccountLimits(ownerId);
+        return textResult(data);
+      } catch (err) {
         return toolErrorPayload(err);
       }
     }
