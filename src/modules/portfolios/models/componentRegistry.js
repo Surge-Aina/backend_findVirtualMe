@@ -9,6 +9,8 @@ const { isComponentProjectsEnabled } = require("../../../shared/config/featureCo
 const { isComponentCertificationsEnabled } = require("../../../shared/config/featureComponentCertifications");
 const { isComponentClientLogosEnabled } = require("../../../shared/config/featureComponentClientLogos");
 const { isFeatureComponentCaseStudyEnabled } = require("../../../shared/config/featureComponentCaseStudy");
+const { isComponentProcessEnabled } = require("../../../shared/config/featureComponentProcess");
+const { isComponentLanguagesEnabled } = require("../../../shared/config/featureComponentLanguages");
 
 /**
  * Feature component registry shaped for Puck (https://github.com/puckeditor/puck, MIT).
@@ -52,6 +54,8 @@ const LEGACY_TYPE_ALIASES = Object.freeze({
   clientLogos: "ClientLogos",
   client_logos: "ClientLogos",
   caseStudy: "CaseStudy",
+  process: "Process",
+  languages: "Languages",
 });
 
 const ROOT_CONFIG = Object.freeze({
@@ -437,6 +441,62 @@ const PUCK_COMPONENTS = Object.freeze({
       blockType: "clientLogos",
     },
   },
+  Process: {
+    label: "Process steps",
+    fields: {
+      sectionTitle: { type: "text", label: "Section title", maxLength: 120 },
+      steps: {
+        type: "array",
+        label: "Steps",
+        min: 0,
+        max: 24,
+        arrayFields: {
+          number: { type: "number", label: "Step number", min: 1, max: 99 },
+          title: { type: "text", label: "Title", maxLength: 200 },
+          description: { type: "textarea", label: "Description", maxLength: 2000 },
+        },
+        defaultItemProps: {
+          number: 1,
+          title: "",
+          description: "",
+        },
+      },
+    },
+    defaultProps: {
+      sectionTitle: "Our Simple Process",
+      steps: [],
+    },
+    metadata: {
+      blockType: "process",
+    },
+  },
+  Languages: {
+    label: "Languages",
+    fields: {
+      sectionTitle: { type: "text", label: "Section title", maxLength: 120 },
+      items: {
+        type: "array",
+        label: "Languages",
+        min: 0,
+        max: 48,
+        arrayFields: {
+          name: { type: "text", label: "Language", maxLength: 120 },
+          proficiency: { type: "text", label: "Proficiency", maxLength: 80 },
+        },
+        defaultItemProps: {
+          name: "",
+          proficiency: "",
+        },
+      },
+    },
+    defaultProps: {
+      sectionTitle: "Languages",
+      items: [],
+    },
+    metadata: {
+      blockType: "languages",
+    },
+  },
   CaseStudy: {
     label: "Case study",
     fields: {
@@ -814,6 +874,14 @@ const FEATURE_GATED_COMPONENTS = Object.freeze({
     isEnabled: isFeatureComponentCaseStudyEnabled,
     disabledCode: "FEATURE_COMPONENT_CASE_STUDY_DISABLED",
   },
+  Process: {
+    isEnabled: isComponentProcessEnabled,
+    disabledCode: "FEATURE_COMPONENT_PROCESS_DISABLED",
+  },
+  Languages: {
+    isEnabled: isComponentLanguagesEnabled,
+    disabledCode: "FEATURE_COMPONENT_LANGUAGES_DISABLED",
+  },
 });
 
 const COMPONENT_ENABLED_CHECKS = Object.freeze(
@@ -832,6 +900,8 @@ const PROJECTS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Projects.disabledCode;
 const CERTIFICATIONS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Certifications.disabledCode;
 const CLIENT_LOGOS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.ClientLogos.disabledCode;
 const CASE_STUDY_DISABLED_CODE = FEATURE_GATED_COMPONENTS.CaseStudy.disabledCode;
+const PROCESS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Process.disabledCode;
+const LANGUAGES_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Languages.disabledCode;
 
 function resolvePuckComponentType(typeOrLegacyId) {
   if (typeof typeOrLegacyId !== "string") return null;
@@ -897,6 +967,8 @@ function componentIdForBlockType(blockType) {
     if (type === "Certifications" && !isComponentCatalogEnabled(type)) return null;
     if (type === "ClientLogos" && !isComponentCatalogEnabled(type)) return null;
     if (type === "CaseStudy" && !isComponentCatalogEnabled(type)) return null;
+    if (type === "Process" && !isComponentCatalogEnabled(type)) return null;
+    if (type === "Languages" && !isComponentCatalogEnabled(type)) return null;
     return type;
   }
   return null;
@@ -974,4 +1046,6 @@ module.exports = {
   CERTIFICATIONS_DISABLED_CODE,
   CLIENT_LOGOS_DISABLED_CODE,
   CASE_STUDY_DISABLED_CODE,
+  PROCESS_DISABLED_CODE,
+  LANGUAGES_DISABLED_CODE,
 };

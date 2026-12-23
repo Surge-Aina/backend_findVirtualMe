@@ -540,6 +540,43 @@ function caseStudySectionToPuck(sectionData = {}) {
   };
 }
 
+function processSectionToPuck(sectionData = {}) {
+  const steps = Array.isArray(sectionData.steps)
+    ? copyJson(sectionData.steps)
+    : Array.isArray(sectionData.items)
+      ? copyJson(sectionData.items)
+      : [];
+  return {
+    sectionTitle: sectionData.sectionTitle || "Our Simple Process",
+    steps,
+  };
+}
+
+function processPuckToSection(puckProps = {}, existing = {}) {
+  return {
+    ...preserveEditorMeta(existing),
+    ...existing,
+    sectionTitle: puckProps.sectionTitle ?? existing.sectionTitle,
+    steps: copyJson(puckProps.steps || []),
+  };
+}
+
+function languagesSectionToPuck(sectionData = {}) {
+  return {
+    sectionTitle: sectionData.sectionTitle || "Languages",
+    items: Array.isArray(sectionData.items) ? copyJson(sectionData.items) : [],
+  };
+}
+
+function languagesPuckToSection(puckProps = {}, existing = {}) {
+  return {
+    ...preserveEditorMeta(existing),
+    ...existing,
+    sectionTitle: puckProps.sectionTitle ?? existing.sectionTitle,
+    items: copyJson(puckProps.items || []),
+  };
+}
+
 function caseStudyPuckToSection(puckProps = {}, existing = {}) {
   return {
     ...preserveEditorMeta(existing),
@@ -757,6 +794,14 @@ const ADAPTERS = {
   CaseStudy: {
     toPuck: caseStudySectionToPuck,
     toSection: caseStudyPuckToSection,
+  },
+  Process: {
+    toPuck: processSectionToPuck,
+    toSection: processPuckToSection,
+  },
+  Languages: {
+    toPuck: languagesSectionToPuck,
+    toSection: languagesPuckToSection,
   },
 };
 

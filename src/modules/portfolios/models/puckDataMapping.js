@@ -58,6 +58,10 @@ const DATA_MAPPING = Object.freeze({
     "Partner logos (sectionTitle, sectionIntro, items with name/logoUrl/url). Registered when FEATURE_COMPONENT_CLIENT_LOGOS_ENABLED is true.",
   caseStudy:
     "Narrative case study (title, client, industry, challenge, solution, outcome, tools, metrics, link). Registered when FEATURE_COMPONENT_CASE_STUDY_ENABLED is true.",
+  process:
+    "Step-by-step workflow (sectionTitle, steps[] with number/title/description). Registered when FEATURE_COMPONENT_PROCESS_ENABLED is true.",
+  languages:
+    "Spoken languages (sectionTitle, items[] with name/proficiency). Registered when FEATURE_COMPONENT_LANGUAGES_ENABLED is true.",
 });
 
 function sectionIdStr(section) {
