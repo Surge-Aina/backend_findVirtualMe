@@ -617,6 +617,74 @@ describe("Account teams", () => {
     expect(res.body.error).toMatch(/last account admin/i);
   });
 
+  describe("last-admin guard super-admin exemptions", () => {
+    function superAdminActor() {
+      const { buildSuperAdminUser } = require("../superAdmin.service");
+      return buildSuperAdminUser();
+    }
+
+    it("lets super admin demote or remove the sole account admin", async () => {
+      const account = await Account.create({
+        name: `Solo admin ${nonce()}`,
+        createdBy: OWNER_ID,
+        createdFromOwner: OWNER_ID,
+      });
+      const soleAdmin = await AccountMembership.create({
+        account: account._id,
+        user: OWNER_ID,
+        email: "owner@example.test",
+        role: "account_admin",
+        status: "active",
+      });
+      mockCurrentUser = superAdminActor();
+
+      const demote = await request(app)
+        .patch(`/api/accounts/${account._id}/members/${soleAdmin._id}`)
+        .send({ role: "viewer" });
+      expect(demote.status).toBe(200);
+      expect(demote.body.member.role).toBe("viewer");
+
+      await soleAdmin.updateOne({ role: "account_admin", status: "active" });
+      const remove = await request(app).delete(
+        `/api/accounts/${account._id}/members/${soleAdmin._id}`
+      );
+      expect(remove.status).toBe(200);
+      const remaining = await AccountMembership.countDocuments({
+        account: account._id,
+        role: "account_admin",
+        status: "active",
+      });
+      expect(remaining).toBe(0);
+    });
+
+    it("lets super admin change or remove a viewer when the org has zero admins", async () => {
+      const account = await Account.create({
+        name: `No admins ${nonce()}`,
+        createdBy: OWNER_ID,
+        createdFromOwner: OWNER_ID,
+      });
+      const viewerMembership = await AccountMembership.create({
+        account: account._id,
+        user: VIEWER_ID,
+        email: "viewer@example.test",
+        role: "viewer",
+        status: "active",
+      });
+      mockCurrentUser = superAdminActor();
+
+      const promote = await request(app)
+        .patch(`/api/accounts/${account._id}/members/${viewerMembership._id}`)
+        .send({ role: "editor" });
+      expect(promote.status).toBe(200);
+      expect(promote.body.member.role).toBe("editor");
+
+      const remove = await request(app).delete(
+        `/api/accounts/${account._id}/members/${viewerMembership._id}`
+      );
+      expect(remove.status).toBe(200);
+    });
+  });
+
   it("denies super admin on admin portfolios when teams flag is off", async () => {
     process.env.ACCOUNT_TEAMS_ENABLED = "false";
     const { buildSuperAdminUser } = require("../superAdmin.service");

@@ -7,6 +7,8 @@ describe("validateSameSitePath encoded traversal", () => {
     "/foo/%2e%2e/bar",
     "/%2e%2e%2fetc",
     "/%252e%252e/private",
+    "/..%2fetc",
+    "/%2e%2e%5cetc",
   ];
 
   it.each(rejectPaths)("rejects %s", (value) => {
@@ -17,5 +19,6 @@ describe("validateSameSitePath encoded traversal", () => {
     expect(() => validateSameSitePath("/files/resume.pdf", "target")).not.toThrow();
     expect(() => validateSameSitePath("/portfolio/case-studies/one", "target")).not.toThrow();
     expect(() => validateSameSitePath("/blog/welcome?ref=qr", "target")).not.toThrow();
+    expect(() => validateSameSitePath("/my%2Efile.pdf", "target")).not.toThrow();
   });
 });
