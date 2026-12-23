@@ -1,4 +1,5 @@
-const { text, attr, optionalHref, wrapSection } = require("./helpers");
+const { text, attr, optionalHref, wrapSection, setActiveSectionWrapId } = require("./helpers");
+const { isCodeExportNavEnabled } = require("../../../shared/config/codeExportNav");
 const { renderSkills } = require("./renderSkills");
 const { renderExperience } = require("./renderExperience");
 const { renderEducation } = require("./renderEducation");
@@ -189,16 +190,78 @@ const RENDERERS = Object.freeze({
   dashboardTable: renderDashboardTable,
 });
 
-function renderSection(section) {
-  if (!section || section.visible === false) return "";
-  const type = section.type;
+function humanizeSectionType(type) {
+  const raw = String(type || "section");
+  return raw
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[._-]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function sectionNavLabel(section) {
   const data = section.data && typeof section.data === "object" ? section.data : {};
-  const fn = RENDERERS[type];
-  if (fn) return fn(data);
-  return renderFallback(type, data);
+  const candidates = [
+    data.title,
+    data.sectionTitle,
+    data.practiceName,
+    data.headline,
+    data.name,
+    data.buttonText,
+  ];
+  for (const value of candidates) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return humanizeSectionType(section.type);
+}
+
+function renderSection(section, options = {}) {
+  if (!section || section.visible === false) return "";
+  const { sectionId } = options;
+  setActiveSectionWrapId(sectionId || null);
+  try {
+    const type = section.type;
+    const data = section.data && typeof section.data === "object" ? section.data : {};
+    const fn = RENDERERS[type];
+    if (fn) return fn(data);
+    return renderFallback(type, data);
+  } finally {
+    setActiveSectionWrapId(null);
+  }
+}
+
+function renderExportBody(sections, { navEnabled = isCodeExportNavEnabled() } = {}) {
+  let index = 0;
+  const parts = [];
+  const navItems = [];
+
+  for (const section of sections) {
+    let sectionId = null;
+    if (navEnabled) {
+      index += 1;
+      sectionId = `section-${index}`;
+    }
+    const html = renderSection(section, { sectionId: navEnabled ? sectionId : null });
+    if (!html) {
+      if (navEnabled) index -= 1;
+      continue;
+    }
+    if (navEnabled) {
+      navItems.push({ id: sectionId, label: sectionNavLabel(section) });
+    }
+    parts.push(html);
+  }
+
+  return { body: parts.join("\n"), navItems };
 }
 
 module.exports = {
   renderSection,
+  renderExportBody,
+  sectionNavLabel,
+  humanizeSectionType,
   RENDERERS,
 };

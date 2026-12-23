@@ -1,10 +1,11 @@
-const { escapeHtml } = require("./escape");
-const { renderSection } = require("./sectionRenderers");
+const { escapeHtml, escapeAttr } = require("./escape");
+const { renderExportBody } = require("./sectionRenderers");
 const {
   buildSeoHeadExtra,
   seoDocumentTitle,
 } = require("./sectionRenderers/renderSeo");
 const { isCodeExportThemeEnabled } = require("../../shared/config/codeExportTheme");
+const { isCodeExportNavEnabled } = require("../../shared/config/codeExportNav");
 const { exportThemeIdForHtml } = require("./resolveExportTheme");
 
 function renderHtml({ title, sections, themeId }) {
@@ -19,10 +20,24 @@ function renderHtml({ title, sections, themeId }) {
   const pageTitle = escapeHtml(resolvedTitle);
   const seoHeadExtra = seoData ? buildSeoHeadExtra(seoData) : "";
 
-  const body = ordered.map((section) => renderSection(section)).join("\n");
+  const navEnabled = isCodeExportNavEnabled();
+  const { body, navItems } = renderExportBody(ordered, { navEnabled });
 
   const safeThemeId = isCodeExportThemeEnabled() ? exportThemeIdForHtml(themeId) : null;
   const htmlThemeAttr = safeThemeId ? ` data-theme="${safeThemeId}"` : "";
+
+  let bodyPrefix = "";
+  let mainOpen = "  <main>";
+  if (navEnabled) {
+    bodyPrefix = `  <a class="fvm-skip" href="#main">Skip to content</a>\n`;
+    if (navItems.length) {
+      const links = navItems
+        .map((item) => `    <a href="#${escapeAttr(item.id)}">${escapeHtml(item.label)}</a>`)
+        .join("\n");
+      bodyPrefix += `  <nav class="fvm-nav" aria-label="Page sections">\n${links}\n  </nav>\n`;
+    }
+    mainOpen = '  <main id="main">';
+  }
 
   return `<!DOCTYPE html>
 <html lang="en"${htmlThemeAttr}>
@@ -33,7 +48,7 @@ function renderHtml({ title, sections, themeId }) {
 ${seoHeadExtra}  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <main>
+${bodyPrefix}${mainOpen}
 ${body}
   </main>
 </body>

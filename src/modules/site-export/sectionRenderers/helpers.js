@@ -14,8 +14,19 @@ function optionalHref(href) {
   return safe || null;
 }
 
-function wrapSection(className, inner) {
-  return `<section class="fvm-section ${className}">\n${inner}\n</section>`;
+let activeSectionWrapId = null;
+
+function setActiveSectionWrapId(id) {
+  activeSectionWrapId = id || null;
+}
+
+function wrapSection(className, inner, id) {
+  const resolvedId = id !== undefined && id !== null ? id : activeSectionWrapId;
+  const idAttr =
+    resolvedId !== undefined && resolvedId !== null && String(resolvedId).length
+      ? ` id="${attr(resolvedId)}"`
+      : "";
+  return `<section class="fvm-section ${className}"${idAttr}>\n${inner}\n</section>`;
 }
 
 module.exports = {
@@ -23,4 +34,5 @@ module.exports = {
   attr,
   optionalHref,
   wrapSection,
+  setActiveSectionWrapId,
 };

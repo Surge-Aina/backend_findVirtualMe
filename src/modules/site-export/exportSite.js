@@ -43,6 +43,7 @@ function mergeSocialLinksIntoSections(sections, socialLinks) {
 function buildExportZip({ title, slug, sections, socialLinks, themeId, themeTokens }) {
   const enriched = mergeSocialLinksIntoSections(publicExportSections(sections), socialLinks);
   const themeOptions = { themeId, themeTokens };
+  // Skip link / section nav chrome is gated by FEATURE_CODE_EXPORT_NAV_ENABLED in renderHtml/renderCss.
   const html = renderHtml({ title, sections: enriched, themeId });
   const css = renderCss(themeOptions);
   const readme = renderReadme({ title });
