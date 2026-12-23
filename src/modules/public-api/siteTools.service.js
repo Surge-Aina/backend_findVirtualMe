@@ -535,6 +535,182 @@ async function listSiteSections({ ownerId, siteId, onlySiteId }) {
   };
 }
 
+const READINESS_HINTS = Object.freeze({
+  slug_valid_ok: "Site slug meets public URL requirements.",
+  slug_valid_fail: "Set a valid public slug before publishing.",
+  has_visible_sections_ok: "At least one section is visible on the site.",
+  has_visible_sections_fail: "Add or show at least one visible section.",
+  has_hero_or_summary_ok: "A hero or summary section is visible.",
+  has_hero_or_summary_fail: "Consider adding a visible hero or summary section.",
+  draft_approval_live: "Published content is current; no draft awaiting approval.",
+  draft_approval_pending: "Draft changes are awaiting owner approval before publish.",
+  draft_approval_rejected: "Rejected draft changes must be resolved before publish.",
+  draft_approval_approved: "Draft is approved and ready to publish.",
+  visibility_public: "Site visibility is public.",
+  visibility_private: "Site is private; set visibility to public when ready to launch.",
+  domains_pending_ok: "Attached custom domains are active.",
+  domains_pending_warn: "One or more custom domains are not verified or active yet.",
+  domains_none: "No custom domains are attached.",
+  has_version_ok: "At least one saved version snapshot exists.",
+  has_version_warn: "Save a version snapshot to enable rollback.",
+});
+
+function slugIsValidForReadiness(slug) {
+  try {
+    assertPublicSlug(slug);
+    return true;
+  } catch (_err) {
+    return false;
+  }
+}
+
+function sectionIsVisible(section) {
+  return section && section.visible !== false;
+}
+
+function hasVisibleType(sections, types) {
+  const set = new Set(types);
+  return (sections || []).some((s) => set.has(s.type) && sectionIsVisible(s));
+}
+
+async function validateSiteReadiness({ userId, siteId, onlySiteId }) {
+  const ownerId = userId;
+  if (onlySiteId && String(siteId) !== String(onlySiteId)) {
+    throw new SiteToolsError(404, "not_found", "Site not found");
+  }
+  await assertOwnedSite(ownerId, siteId);
+  const portfolio = await Portfolio.findOne({ _id: siteId, owner: ownerId })
+    .select("slug visibility sections")
+    .lean();
+  if (!portfolio) throw new SiteToolsError(404, "not_found", "Site not found");
+
+  let sections = portfolio.sections || [];
+  let draftMode = false;
+  let approvalState = "approved";
+
+  if (isSiteDraftsEnabled()) {
+    const draft = await PortfolioDraft.findOne({ portfolioId: siteId }).lean();
+    if (draft) {
+      draftMode = true;
+      approvalState = draft.approvalState || "pending_owner";
+      if (draft.sections) sections = draft.sections;
+    }
+  }
+
+  const slug = typeof portfolio.slug === "string" ? portfolio.slug.trim() : "";
+  const slugOk = slugIsValidForReadiness(slug);
+  const visibleSections = (sections || []).filter(sectionIsVisible);
+  const hasVisible = visibleSections.length > 0;
+  const hasHeroOrSummary = hasVisibleType(sections, ["hero", "summary"]);
+
+  const checks = [];
+
+  checks.push({
+    id: "slug_valid",
+    ok: slugOk,
+    severity: "error",
+    hint: slugOk ? READINESS_HINTS.slug_valid_ok : READINESS_HINTS.slug_valid_fail,
+  });
+
+  checks.push({
+    id: "has_visible_sections",
+    ok: hasVisible,
+    severity: "error",
+    hint: hasVisible
+      ? READINESS_HINTS.has_visible_sections_ok
+      : READINESS_HINTS.has_visible_sections_fail,
+  });
+
+  checks.push({
+    id: "has_hero_or_summary",
+    ok: hasHeroOrSummary,
+    severity: "warning",
+    hint: hasHeroOrSummary
+      ? READINESS_HINTS.has_hero_or_summary_ok
+      : READINESS_HINTS.has_hero_or_summary_fail,
+  });
+
+  if (!draftMode) {
+    checks.push({
+      id: "draft_approval",
+      ok: true,
+      severity: "info",
+      hint: READINESS_HINTS.draft_approval_live,
+    });
+  } else if (approvalState === "approved") {
+    checks.push({
+      id: "draft_approval",
+      ok: true,
+      severity: "info",
+      hint: READINESS_HINTS.draft_approval_approved,
+    });
+  } else if (approvalState === "rejected") {
+    checks.push({
+      id: "draft_approval",
+      ok: false,
+      severity: "warning",
+      hint: READINESS_HINTS.draft_approval_rejected,
+    });
+  } else {
+    checks.push({
+      id: "draft_approval",
+      ok: false,
+      severity: "warning",
+      hint: READINESS_HINTS.draft_approval_pending,
+    });
+  }
+
+  const isPublic = portfolio.visibility === "public";
+  checks.push({
+    id: "visibility",
+    ok: isPublic,
+    severity: isPublic ? "info" : "warning",
+    hint: isPublic ? READINESS_HINTS.visibility_public : READINESS_HINTS.visibility_private,
+  });
+
+  const domains = (await sitesService.loadDomains(ownerId, [siteId])).get(String(siteId)) || [];
+  const pendingDomains = domains.filter((d) => d.status !== "active");
+  if (domains.length === 0) {
+    checks.push({
+      id: "domains_pending",
+      ok: true,
+      severity: "info",
+      hint: READINESS_HINTS.domains_none,
+    });
+  } else if (pendingDomains.length > 0) {
+    checks.push({
+      id: "domains_pending",
+      ok: false,
+      severity: "warning",
+      hint: READINESS_HINTS.domains_pending_warn,
+    });
+  } else {
+    checks.push({
+      id: "domains_pending",
+      ok: true,
+      severity: "info",
+      hint: READINESS_HINTS.domains_pending_ok,
+    });
+  }
+
+  const versions = await portfolioDraftService.listVersions(siteId);
+  const hasVersion = versions.length > 0;
+  checks.push({
+    id: "has_version",
+    ok: hasVersion,
+    severity: hasVersion ? "info" : "warning",
+    hint: hasVersion ? READINESS_HINTS.has_version_ok : READINESS_HINTS.has_version_warn,
+  });
+
+  const ready = checks.filter((c) => c.severity === "error").every((c) => c.ok);
+
+  return {
+    siteId: String(siteId),
+    ready,
+    checks,
+  };
+}
+
 async function getSiteStatus({ ownerId, siteId }) {
   await assertOwnedSite(ownerId, siteId);
   const portfolio = await Portfolio.findOne({ _id: siteId, owner: ownerId })
@@ -656,6 +832,7 @@ module.exports = {
   publishSite,
   listSiteVersions,
   getSiteStatus,
+  validateSiteReadiness,
   listSiteSections,
   listSiteVersionsPublic,
   getSiteVersion,
