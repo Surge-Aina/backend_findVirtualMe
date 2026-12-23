@@ -312,6 +312,8 @@ function registerTools(server, auth) {
   }
 }
 
+const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false };
+
 function registerOnboardingReadTools(server, auth, ctx) {
   const { ownerId, onlySiteId } = ctx;
 
@@ -339,9 +341,32 @@ function registerOnboardingReadTools(server, auth, ctx) {
       }
     }
   );
-}
 
-const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false };
+  server.registerTool(
+    "list_site_sections",
+    {
+      description:
+        "List section metadata for an owned site (id, type, order, visibility, component id, title). No section body or contact fields.",
+      inputSchema: { siteId: z.string() },
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
+    },
+    async ({ siteId }) => {
+      if (!hasScope(auth, "sites:read")) return scopeError("sites:read");
+      if (onlySiteId && onlySiteId !== String(siteId)) {
+        return { isError: true, content: [{ type: "text", text: "not_found" }] };
+      }
+      try {
+        const data = await siteTools.listSiteSections({ ownerId, siteId, onlySiteId });
+        return textResult(data);
+      } catch (err) {
+        if (err instanceof siteTools.SiteToolsError && err.code === "not_found") {
+          return { isError: true, content: [{ type: "text", text: "not_found" }] };
+        }
+        return toolErrorPayload(err);
+      }
+    }
+  );
+}
 
 function registerDomainTools(server, auth, ctx) {
   const { ownerId, onlySiteId } = ctx;

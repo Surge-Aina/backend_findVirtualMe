@@ -3,7 +3,7 @@ const Portfolio = require("../portfolios/models/Portfolio");
 const PortfolioDraft = require("../portfolios/models/PortfolioDraft");
 const portfolioService = require("../portfolios/portfolio.service");
 const portfolioDraftService = require("../portfolios/portfolioDraft.service");
-const { isUnifiedTemplate } = require("../portfolios/models/componentRegistry");
+const { isUnifiedTemplate, componentIdForBlockType } = require("../portfolios/models/componentRegistry");
 const { BLOCK_TYPES } = require("../portfolios/models/blockTypes");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const { toPublicSite } = require("./siteView");
@@ -487,6 +487,54 @@ async function listSiteVersions({ ownerId, siteId, limit }) {
   };
 }
 
+function sectionListTitle(section) {
+  const data = section?.data && typeof section.data === "object" ? section.data : {};
+  if (typeof data.editorDisplayLabel === "string" && data.editorDisplayLabel.trim()) {
+    return data.editorDisplayLabel.trim().slice(0, 120);
+  }
+  if (typeof data.sectionTitle === "string" && data.sectionTitle.trim()) {
+    return data.sectionTitle.trim().slice(0, 120);
+  }
+  if (typeof data.title === "string" && data.title.trim()) {
+    return data.title.trim().slice(0, 120);
+  }
+  const spec = BLOCK_TYPES[section?.type];
+  return spec?.label ?? null;
+}
+
+async function listSiteSections({ ownerId, siteId, onlySiteId }) {
+  if (onlySiteId && String(siteId) !== String(onlySiteId)) {
+    throw new SiteToolsError(404, "not_found", "Site not found");
+  }
+  await assertOwnedSite(ownerId, siteId);
+  const portfolio = await Portfolio.findOne({ _id: siteId, owner: ownerId })
+    .select("sections template")
+    .lean();
+  if (!portfolio) throw new SiteToolsError(404, "not_found", "Site not found");
+
+  let sections = portfolio.sections || [];
+  if (isSiteDraftsEnabled()) {
+    const draft = await PortfolioDraft.findOne({ portfolioId: siteId }).lean();
+    if (draft?.sections) {
+      sections = draft.sections;
+    }
+  }
+
+  const ordered = [...sections].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+  return {
+    siteId: String(siteId),
+    sections: ordered.map((section) => ({
+      id: String(section._id),
+      type: section.type,
+      order: section.order ?? 0,
+      visible: section.visible !== false,
+      componentId: componentIdForBlockType(section.type),
+      title: sectionListTitle(section),
+    })),
+  };
+}
+
 async function getSiteStatus({ ownerId, siteId }) {
   await assertOwnedSite(ownerId, siteId);
   const portfolio = await Portfolio.findOne({ _id: siteId, owner: ownerId })
@@ -608,6 +656,7 @@ module.exports = {
   publishSite,
   listSiteVersions,
   getSiteStatus,
+  listSiteSections,
   listSiteVersionsPublic,
   getSiteVersion,
   diffSiteVersions,

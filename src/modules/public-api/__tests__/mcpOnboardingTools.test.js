@@ -174,6 +174,7 @@ describe("MCP onboarding tools", () => {
       const tools = parseToolsList(listed);
       const names = tools.map((t) => t.name).sort();
       expect(names).not.toContain("get_site_status");
+      expect(names).not.toContain("list_site_sections");
 
       const listSites = tools.find((t) => t.name === "list_sites");
       expect(listSites.schema).not.toContain("cursor");
@@ -184,6 +185,26 @@ describe("MCP onboarding tools", () => {
 
       const baseline = await toolsList(key.secret);
       expect(parseToolsList(listed)).toEqual(parseToolsList(baseline));
+    });
+
+    it("does not register list_site_sections and rejects direct calls", async () => {
+      const user = await createUser();
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug: `sec-off-${nonce()}`,
+        title: "Sections Off",
+        template: "agent",
+        visibility: "private",
+        sections: [{ type: "hero", order: 0, data: { headline: "secret" } }],
+      });
+      const key = await createKey({ userId: user._id, scopes: ["sites:read"], name: "SectionsOff" });
+      const listed = await toolsList(key.secret);
+      expect(parseToolsList(listed).map((t) => t.name)).not.toContain("list_site_sections");
+
+      const res = await callTool(key.secret, "list_site_sections", { siteId: site._id.toString() });
+      expect(res.status).toBe(200);
+      const text = toolCallText(res);
+      expect(text.toLowerCase()).toMatch(/unknown|not found|invalid/i);
     });
 
     it("does not register get_site_status and rejects direct calls", async () => {
@@ -414,6 +435,126 @@ describe("MCP onboarding tools", () => {
       });
       const denied = await callTool(key.secret, "get_site_status", { siteId: foreign._id.toString() });
       expect(toolCallText(denied)).toContain("not_found");
+    });
+
+    it("lists site sections in order from draft without body or PII", async () => {
+      const user = await createUser();
+      const { Types } = require("mongoose");
+      const contactSectionId = new Types.ObjectId();
+      const faqSectionId = new Types.ObjectId();
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug: `secs-${nonce()}`,
+        title: "Sections Site",
+        template: "agent",
+        visibility: "public",
+        sections: [
+          {
+            type: "contact",
+            order: 5,
+            data: { email: "published@example.test", phone: "555-0100", sectionTitle: "Published contact" },
+          },
+        ],
+      });
+      await PortfolioDraft.create({
+        portfolioId: site._id,
+        sections: [
+          {
+            _id: contactSectionId,
+            type: "contact",
+            order: 1,
+            visible: true,
+            data: {
+              sectionTitle: "Reach us",
+              email: "owner@example.test",
+              phone: "555-9999",
+              address: "123 Secret St",
+            },
+          },
+          {
+            _id: faqSectionId,
+            type: "faq",
+            order: 0,
+            visible: false,
+            data: {
+              sectionTitle: "Questions",
+              items: [{ question: "Q", answer: "body with leak@example.test" }],
+            },
+          },
+        ],
+        approvalState: "pending_owner",
+        source: "api",
+      });
+
+      const key = await createKey({ userId: user._id, scopes: ["sites:read"], name: "SectionsOn" });
+      const listed = await toolsList(key.secret);
+      expect(parseToolsList(listed).map((t) => t.name)).toContain("list_site_sections");
+
+      const res = await callTool(key.secret, "list_site_sections", { siteId: site._id.toString() });
+      const payload = parseToolPayload(res);
+      expect(payload.siteId).toBe(site._id.toString());
+      expect(payload.sections).toHaveLength(2);
+      expect(payload.sections.map((s) => s.order)).toEqual([0, 1]);
+      expect(payload.sections[0]).toMatchObject({
+        id: String(faqSectionId),
+        type: "faq",
+        order: 0,
+        visible: false,
+        componentId: null,
+        title: "Questions",
+      });
+      expect(payload.sections[1]).toMatchObject({
+        id: String(contactSectionId),
+        type: "contact",
+        order: 1,
+        visible: true,
+        title: "Reach us",
+      });
+      for (const row of payload.sections) {
+        expect(Object.keys(row).sort()).toEqual(
+          ["componentId", "id", "order", "title", "type", "visible"].sort()
+        );
+      }
+
+      const payloadText = JSON.stringify(payload);
+      expect(payloadText).not.toContain("owner@example.test");
+      expect(payloadText).not.toContain("leak@example.test");
+      expect(payloadText).not.toContain("published@example.test");
+      expect(payloadText).not.toContain("555-");
+      expect(payloadText).not.toContain("Secret St");
+      expect(payloadText).not.toContain('"items"');
+      expect(payloadText).not.toContain('"data"');
+      expect(payloadText).not.toContain("should-not-export");
+
+      const stranger = await createUser("stranger2");
+      const foreign = await Portfolio.create({
+        owner: stranger._id,
+        slug: `sec-for-${nonce()}`,
+        title: "Foreign Sections",
+        template: "agent",
+        visibility: "public",
+      });
+      const denied = await callTool(key.secret, "list_site_sections", { siteId: foreign._id.toString() });
+      expect(toolCallText(denied)).toContain("not_found");
+
+      authenticateAccessToken.mockResolvedValue({
+        user,
+        scopes: ["sites:read"],
+        installation: { _id: site._id, appId: "app_test", siteId: site._id },
+      });
+      const cross = await request(app)
+        .post("/api/mcp")
+        .set({
+          Authorization: "Bearer fvm_at_pinned_sections",
+          Accept: "application/json, text/event-stream",
+        })
+        .send({
+          jsonrpc: "2.0",
+          id: 5,
+          method: "tools/call",
+          params: { name: "list_site_sections", arguments: { siteId: foreign._id.toString() } },
+        });
+      expect(toolCallText(cross)).toContain("not_found");
     });
   });
 });
