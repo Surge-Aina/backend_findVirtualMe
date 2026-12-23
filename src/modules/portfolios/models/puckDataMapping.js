@@ -56,6 +56,8 @@ const DATA_MAPPING = Object.freeze({
     "Credentials (sectionTitle, items with name/issuer/credentialId/earnedDate/expiresDate/url). Registered when FEATURE_COMPONENT_CERTIFICATIONS_ENABLED is true.",
   clientLogos:
     "Partner logos (sectionTitle, sectionIntro, items with name/logoUrl/url). Registered when FEATURE_COMPONENT_CLIENT_LOGOS_ENABLED is true.",
+  caseStudy:
+    "Narrative case study (title, client, industry, challenge, solution, outcome, tools, metrics, link). Registered when FEATURE_COMPONENT_CASE_STUDY_ENABLED is true.",
 });
 
 function sectionIdStr(section) {
