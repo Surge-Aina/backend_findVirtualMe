@@ -182,11 +182,15 @@ async function rotateEndpointSecret({ userId, endpointId, installationId }) {
   return { endpoint: presentEndpoint(doc), secret };
 }
 
-async function listDeliveries({ userId, endpointId, installationId }) {
+async function listDeliveries({ userId, endpointId, installationId, limit: limitInput }) {
   const doc = await ownedEndpoint({ userId, endpointId, installationId });
+  const limit =
+    limitInput === undefined || limitInput === null
+      ? 50
+      : Math.min(50, Math.max(1, Number(limitInput)));
   const rows = await WebhookDelivery.find({ endpointId: doc._id })
     .sort({ createdAt: -1 })
-    .limit(50)
+    .limit(limit)
     .lean();
   return rows.map(presentDelivery);
 }

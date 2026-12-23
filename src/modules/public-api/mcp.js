@@ -16,8 +16,11 @@ const { isMcpOnboardingToolsEnabled } = require("../../shared/config/mcpOnboardi
 const { isMcpAccountLimitsEnabled } = require("../../shared/config/mcpAccountLimits");
 const { isMcpCatalogToolsEnabled } = require("../../shared/config/mcpCatalogTools");
 const { isMcpReadinessToolEnabled } = require("../../shared/config/mcpReadinessTool");
+const { isMcpWebhookInspectEnabled } = require("../../shared/config/mcpWebhookInspect");
 const accountLimitsService = require("./accountLimits.service");
 const catalogToolsService = require("./catalogTools.service");
+const webhookInspectService = require("./webhookInspect.service");
+const { WebhookError } = require("./webhook.service");
 const { decodeCursor } = require("./cursor");
 const domainToolsService = require("./domainTools.service");
 
@@ -304,6 +307,10 @@ function registerTools(server, auth) {
     }
   );
 
+  if (isMcpWebhookInspectEnabled()) {
+    registerWebhookInspectTools(server, auth, { ownerId });
+  }
+
   if (isMcpSiteToolsEnabled()) {
     registerSiteTools(server, auth, { ownerId, onlySiteId });
   }
@@ -377,6 +384,55 @@ function registerOnboardingReadTools(server, auth, ctx) {
         return textResult(data);
       } catch (err) {
         if (err instanceof siteTools.SiteToolsError && err.code === "not_found") {
+          return { isError: true, content: [{ type: "text", text: "not_found" }] };
+        }
+        return toolErrorPayload(err);
+      }
+    }
+  );
+}
+
+function registerWebhookInspectTools(server, auth, ctx) {
+  const { ownerId } = ctx;
+  const installationId = auth.installationId || null;
+
+  server.registerTool(
+    "list_webhook_event_types",
+    {
+      description:
+        "List supported outbound webhook event names and short static descriptions (read-only; no payloads or secrets).",
+      inputSchema: {},
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
+    },
+    async () => {
+      if (!hasScope(auth, "webhooks:write")) return scopeError("webhooks:write");
+      return textResult(webhookInspectService.listWebhookEventTypesForMcp());
+    }
+  );
+
+  server.registerTool(
+    "list_webhook_deliveries",
+    {
+      description:
+        "List recent delivery metadata for an owned webhook endpoint (no payload, URL secrets, or signing secrets).",
+      inputSchema: {
+        endpointId: z.string(),
+        limit: z.number().int().min(1).max(50).optional(),
+      },
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
+    },
+    async ({ endpointId, limit }) => {
+      if (!hasScope(auth, "webhooks:write")) return scopeError("webhooks:write");
+      try {
+        const deliveries = await webhookInspectService.listWebhookDeliveriesForMcp({
+          userId: ownerId,
+          endpointId,
+          installationId,
+          limit,
+        });
+        return textResult({ deliveries });
+      } catch (err) {
+        if (err instanceof WebhookError && err.status === 404) {
           return { isError: true, content: [{ type: "text", text: "not_found" }] };
         }
         return toolErrorPayload(err);
