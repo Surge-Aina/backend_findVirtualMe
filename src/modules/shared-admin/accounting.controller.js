@@ -164,3 +164,37 @@ exports.exportLedgerCsv = async (req, res) => {
     fromServiceError(res, err, { notFoundTitle: "Organization not found", req });
   }
 };
+
+exports.getAccountingPeriodSummary = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const body = await accountingService.getAccountingPeriodSummary(
+      req.params.orgId,
+      req.user,
+      req.query
+    );
+    res.set("Cache-Control", "no-store");
+    res.json(body);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Organization not found", req });
+  }
+};
+
+exports.exportAccountingLedgerCsvV2 = async (req, res) => {
+  try {
+    if (!isAccountTeamsEnabled()) return teamsUnavailable(res);
+    const result = await accountingService.exportAccountingLedgerCsvV2(
+      req.params.orgId,
+      req.user,
+      req.query
+    );
+    res.set("Content-Type", "text/csv; charset=utf-8");
+    res.set("Cache-Control", "no-store");
+    res.set("Content-Disposition", `attachment; filename="${result.filename}"`);
+    res.set("X-Export-Truncated", result.truncated ? "true" : "false");
+    res.set("X-Export-Row-Count", String(result.rowCount));
+    res.send(result.csv);
+  } catch (err) {
+    fromServiceError(res, err, { notFoundTitle: "Organization not found", req });
+  }
+};

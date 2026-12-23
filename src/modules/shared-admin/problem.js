@@ -37,8 +37,17 @@ function fromServiceError(res, err, { notFoundTitle = "Not found", req } = {}) {
   }
   if (status === 400) {
     const code =
-      err.code === "idempotency_key_required" ? "idempotency_key_required" : "bad_request";
-    const title = code === "idempotency_key_required" ? "Idempotency key required" : "Bad request";
+      err.code === "idempotency_key_required"
+        ? "idempotency_key_required"
+        : err.code === "invalid_query"
+          ? "invalid_query"
+          : "bad_request";
+    const title =
+      code === "idempotency_key_required"
+        ? "Idempotency key required"
+        : code === "invalid_query"
+          ? "Invalid query"
+          : "Bad request";
     return sendProblem(res, { status: 400, title, detail: err.message, code });
   }
   if (status === 409) {

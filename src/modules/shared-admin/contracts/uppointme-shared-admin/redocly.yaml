@@ -7,6 +7,8 @@ apis:
     root: ./orders/openapi.yaml
   customers:
     root: ./customers/openapi.yaml
+  audit-log:
+    root: ./audit-log/openapi.yaml
   overview:
     root: ./overview/openapi.yaml
   accounting:
@@ -16,6 +18,8 @@ apis:
   common:
     root: ./_common/common.yaml
     rules:
+      # _common is a fragment (components only, no paths or servers): rules about the document
+      # as a whole are relaxed. Everything else, including structural errors, still fails.
       no-empty-servers: off
       no-unused-components: off
       info-license: off

@@ -644,6 +644,131 @@ paths:
         '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
         '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
         '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  # ---- Accounting v2 (UM-56): period/tax summary and safe ledger CSV export -----------------------------
+  /orgs/{orgId}/accounting/period-summary:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: getAccountingPeriodSummary
+      tags: [Ledger]
+      summary: Period and tax totals per currency, optionally compared with the previous period
+      description: |
+        Accounting v2. Totals for one window of calendar days in the org's timezone, one entry per
+        currency (currencies are never added together), all amounts integer minor units:
+        `grossSales` (charges, order totals incl. tax), `cancellations` (unpaid remainder reversed by
+        cancellations), `refunds`, `netRevenue` (= grossSales - cancellations - refunds), `taxCollected`
+        (tax on charges, minus the tax of orders cancelled in the window, minus the tax share of refunds),
+        `received` (payments minus payment voids) and `transactionCount`. `fees` and `payouts` are `0` with
+        `feesTracked: false` / `payoutsTracked: false`, because no fee or payout data exists.
+        `compare=previous_period` adds `previousPeriod`: the window of the same length immediately before,
+        with per metric `current`, `previous`, `amountDelta` and `percentDelta` (null when the previous value is 0).
+
+        Unlike `GET /orgs/{orgId}/accounting/summary` (one row per period and currency), this answers one
+        total per currency for the whole window. `from` and `to` are **required**, `from <= to`, at most 366
+        days, otherwise `400` (`code: invalid_query`). Personal-data query parameters (`q`, `email`, `phone`,
+        `customer`, `customerId`, `name`, `search`) are refused with `400`, and unknown parameters are `400`.
+        The answer holds no personal data. Optional: a backend that does not implement it may answer `404`
+        or `503`; the admin UI then hides the Period & Tax Summary section.
+
+        UppointMe serves the same operation at `/api/v1/orgs/{orgId}/accounting/summary`.
+      x-permission: accounting:read
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/Date'}
+        - name: to
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/Date'}
+        - $ref: '#/components/parameters/CurrencyFilter'
+        - name: compare
+          in: query
+          required: false
+          schema: {type: string, enum: [previous_period]}
+      responses:
+        '200':
+          description: The totals of the window.
+          headers:
+            Cache-Control:
+              description: "`no-store`"
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountingPeriodSummary'}
+              example:
+                from: '2026-12-01'
+                to: '2026-12-07'
+                timezone: UTC
+                currency: null
+                taxTracked: true
+                feesTracked: false
+                payoutsTracked: false
+                currencies:
+                  - {currency: INR, grossSales: 59000, cancellations: 0, refunds: 0, netRevenue: 59000, taxCollected: 9000, received: 59000, transactionCount: 2, fees: 0, payouts: 0}
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
+  /orgs/{orgId}/accounting/export.csv:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: exportAccountingLedgerCsvV2
+      tags: [Ledger]
+      summary: Export the ledger of a window as safe RFC 4180 CSV (Accounting v2)
+      description: |
+        Accounting v2. The ledger entries of the window (calendar days in the org's timezone), oldest first,
+        as RFC 4180 CSV (`\r\n` line endings), `text/csv; charset=utf-8`,
+        `Content-Disposition: attachment; filename="ledger-YYYY-MM-DD.csv"` (the day of the export) and
+        `Cache-Control: no-store`. Every cell whose value begins with `=`, `+`, `-`, `@`, tab or CR gets a
+        leading `'` (formula-injection guard). At most 10,000 rows; `X-Export-Truncated: true|false` and
+        `X-Export-Row-Count` say whether it was cut. Same columns as `ledger.csv`, **no personal-data column**.
+        `from` and `to` are **required**, `from <= to`, at most 366 days, otherwise `400` (`code: invalid_query`).
+        Personal-data query parameters (`q`, `email`, `phone`, `customer`, `customerId`, `name`, `search`) are
+        refused with `400` so none can travel in a URL; unknown parameters are `400`. Clients download it with
+        an authenticated request into a Blob, never through a plain link.
+        Optional: a backend that does not implement it may answer `404` or `503`.
+
+        UppointMe serves the same operation at `/api/v1/orgs/{orgId}/accounting/export.csv`.
+      x-permission: accounting:export
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/Date'}
+        - name: to
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/Date'}
+        - $ref: '#/components/parameters/CurrencyFilter'
+        - $ref: '#/components/parameters/EntryType'
+      responses:
+        '200':
+          description: The CSV file.
+          headers:
+            Content-Disposition:
+              description: "`attachment; filename=\"ledger-<day>.csv\"`"
+              schema: {type: string}
+            Cache-Control:
+              description: "`no-store`"
+              schema: {type: string}
+            X-Export-Truncated:
+              description: "`true` when the export was cut at 10,000 rows."
+              schema: {type: string, enum: ['true', 'false']}
+            X-Export-Row-Count:
+              description: Number of data rows in the file.
+              schema: {type: string}
+          content:
+            text/csv:
+              schema: {type: string}
+              example: "id,occurredAt,type,orderId,orderNumber,paymentId,refundId,currency,amount,debitAccount,creditAccount,taxTotal\r\nled_charge_ord_01,2026-12-01T10:00:00Z,charge,ord_01,1001,,,INR,59000,receivable,revenue,9000\r\n"
+        '400': {$ref: '../_common/common.yaml#/components/responses/BadRequest'}
+        '401': {$ref: '../_common/common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../_common/common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: '../_common/common.yaml#/components/responses/NotFound'}
+        '503': {$ref: '../_common/common.yaml#/components/responses/ServiceUnavailable'}
 webhooks:
   period.closed:
     post:
@@ -1156,3 +1281,71 @@ components:
           items: {$ref: '#/components/schemas/PeriodLogEntry'}
         nextCursor:
           type: [string, 'null']
+    AccountingPeriodTotals:
+      type: object
+      description: Totals of one currency for one window (Accounting v2). Integer minor units.
+      required: [currency, grossSales, cancellations, refunds, netRevenue, taxCollected, received, transactionCount]
+      properties:
+        currency: {$ref: '../orders/openapi.yaml#/components/schemas/Currency'}
+        grossSales: {$ref: '#/components/schemas/SignedAmount'}
+        cancellations: {$ref: '#/components/schemas/SignedAmount'}
+        refunds: {$ref: '#/components/schemas/SignedAmount'}
+        netRevenue: {$ref: '#/components/schemas/SignedAmount'}
+        taxCollected: {$ref: '#/components/schemas/SignedAmount'}
+        received: {$ref: '#/components/schemas/SignedAmount'}
+        transactionCount: {type: integer, minimum: 0}
+        fees: {type: integer, description: Always 0 (no fee data).}
+        payouts: {type: integer, description: Always 0 (no payout data).}
+    AccountingPeriodDelta:
+      type: object
+      required: [current, previous, amountDelta, percentDelta]
+      properties:
+        current: {$ref: '#/components/schemas/SignedAmount'}
+        previous: {$ref: '#/components/schemas/SignedAmount'}
+        amountDelta: {$ref: '#/components/schemas/SignedAmount'}
+        percentDelta:
+          type: [number, 'null']
+          description: Percent change against the previous value, two decimals; null when the previous value is 0.
+    AccountingPeriodSummary:
+      type: object
+      required: [from, to, timezone, currency, taxTracked, feesTracked, payoutsTracked, currencies]
+      properties:
+        from: {$ref: '#/components/schemas/Date'}
+        to: {$ref: '#/components/schemas/Date'}
+        timezone: {$ref: '#/components/schemas/Timezone'}
+        currency:
+          oneOf:
+            - {$ref: '../orders/openapi.yaml#/components/schemas/Currency'}
+            - {type: 'null'}
+          description: The currency filter, or null when every currency is listed.
+        taxTracked: {type: boolean}
+        feesTracked: {type: boolean}
+        payoutsTracked: {type: boolean}
+        currencies:
+          type: array
+          items: {$ref: '#/components/schemas/AccountingPeriodTotals'}
+        previousPeriod:
+          type: object
+          required: [from, to, currencies]
+          properties:
+            from: {$ref: '#/components/schemas/Date'}
+            to: {$ref: '#/components/schemas/Date'}
+            currencies:
+              type: array
+              items:
+                allOf:
+                  - {$ref: '#/components/schemas/AccountingPeriodTotals'}
+                  - type: object
+                    required: [delta]
+                    properties:
+                      delta:
+                        type: object
+                        required: [grossSales, cancellations, refunds, netRevenue, taxCollected, received, transactionCount]
+                        properties:
+                          grossSales: {$ref: '#/components/schemas/AccountingPeriodDelta'}
+                          cancellations: {$ref: '#/components/schemas/AccountingPeriodDelta'}
+                          refunds: {$ref: '#/components/schemas/AccountingPeriodDelta'}
+                          netRevenue: {$ref: '#/components/schemas/AccountingPeriodDelta'}
+                          taxCollected: {$ref: '#/components/schemas/AccountingPeriodDelta'}
+                          received: {$ref: '#/components/schemas/AccountingPeriodDelta'}
+                          transactionCount: {$ref: '#/components/schemas/AccountingPeriodDelta'}

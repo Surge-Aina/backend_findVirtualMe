@@ -29,6 +29,17 @@ const {
   buildSummaryRows,
 } = require("./accounting.ledger");
 const {
+  parsePeriodSummaryQuery,
+  parseExportCsvV2Query,
+  previousPeriodRange,
+} = require("./accountingV2Query");
+const {
+  aggregatePeriodTotals,
+  buildPreviousPeriodComparison,
+  taxTrackedForTotals,
+} = require("./accounting.periodSummary");
+const { calendarDateInTimezone } = require("./accounting.timezone");
+const {
   formatAccountingDocument,
   renderPrintableHtml,
 } = require("./accounting.documentResponse");
@@ -636,6 +647,71 @@ async function getAccountingSummary(orgId, actor, query = {}) {
   return { items };
 }
 
+const EXPORT_CSV_V2_MAX_ROWS = 10000;
+
+async function getAccountingPeriodSummary(orgId, actor, query = {}) {
+  await assertOrgPermissions(orgId, actor, [PERMISSION.ACCOUNTING_READ]);
+  const parsed = parsePeriodSummaryQuery(query);
+  const settings = await getOrCreateSettingsDoc(orgId);
+  const timezone = settings.timezone || "UTC";
+  const currency = normalizeLedgerCurrency(query.currency);
+  const entries = await loadMergedLedgerEntries(orgId, settings);
+  const currencies = aggregatePeriodTotals(
+    entries,
+    timezone,
+    parsed.from,
+    parsed.to,
+    currency
+  );
+  const body = {
+    from: parsed.from,
+    to: parsed.to,
+    timezone,
+    currency,
+    taxTracked: taxTrackedForTotals(currencies),
+    feesTracked: false,
+    payoutsTracked: false,
+    currencies,
+  };
+  if (parsed.compare === "previous_period") {
+    const prev = previousPeriodRange(parsed.from, parsed.to);
+    const previousTotals = aggregatePeriodTotals(
+      entries,
+      timezone,
+      prev.from,
+      prev.to,
+      currency
+    );
+    body.previousPeriod = {
+      from: prev.from,
+      to: prev.to,
+      currencies: buildPreviousPeriodComparison(currencies, previousTotals),
+    };
+  }
+  return body;
+}
+
+async function exportAccountingLedgerCsvV2(orgId, actor, query = {}) {
+  await assertOrgPermissions(orgId, actor, [PERMISSION.ACCOUNTING_EXPORT]);
+  const { from, to } = parseExportCsvV2Query(query);
+  const settings = await getOrCreateSettingsDoc(orgId);
+  const timezone = settings.timezone || "UTC";
+  let entries = await loadMergedLedgerEntries(orgId, settings);
+  entries = filterEntriesByOrgDates(entries, timezone, from, to);
+  entries = filterEntriesByType(entries, query.type || null);
+  const currency = normalizeLedgerCurrency(query.currency);
+  entries = filterEntriesByCurrency(entries, currency);
+  const truncated = entries.length > EXPORT_CSV_V2_MAX_ROWS;
+  const exportRows = truncated ? entries.slice(0, EXPORT_CSV_V2_MAX_ROWS) : entries;
+  const exportDay = calendarDateInTimezone(new Date(), timezone);
+  return {
+    csv: entriesToCsv(exportRows),
+    truncated,
+    rowCount: exportRows.length,
+    filename: `ledger-${exportDay}.csv`,
+  };
+}
+
 module.exports = {
   getSettings,
   updateSettings,
@@ -649,5 +725,7 @@ module.exports = {
   listLedger,
   exportLedgerCsv,
   getAccountingSummary,
+  getAccountingPeriodSummary,
+  exportAccountingLedgerCsvV2,
   sumCreditNotesForInvoice,
 };

@@ -1,5 +1,5 @@
 /**
- * Documented contract drift between FindVirtualMe shared-admin and uppointme/shared-admin @ c042b6b.
+ * Documented contract drift between FindVirtualMe shared-admin and uppointme/shared-admin @ 63eaa0e.
  * The OpenAPI conformance suite MUST NOT grow new entries without an explicit product decision.
  * Any response shape mismatch outside these rules fails CI.
  */

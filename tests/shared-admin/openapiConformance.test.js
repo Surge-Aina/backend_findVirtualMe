@@ -99,6 +99,7 @@ describe("shared-admin OpenAPI conformance (uppointme/shared-admin pin)", () => 
       "SHARED_ADMIN_ORDERS_MODULE_ENABLED",
       "SHARED_ADMIN_ACCOUNTING_MODULE_ENABLED",
       "SHARED_ADMIN_INTEGRATIONS_MODULE_ENABLED",
+      "SHARED_ADMIN_ACCOUNTING_V2_ENABLED",
     ]) {
       saved[key] = process.env[key];
     }
@@ -107,6 +108,7 @@ describe("shared-admin OpenAPI conformance (uppointme/shared-admin pin)", () => 
     process.env.SHARED_ADMIN_CUSTOMERS_MODULE_ENABLED = "true";
     process.env.SHARED_ADMIN_ORDERS_MODULE_ENABLED = "true";
     process.env.SHARED_ADMIN_ACCOUNTING_MODULE_ENABLED = "true";
+    process.env.SHARED_ADMIN_ACCOUNTING_V2_ENABLED = "true";
     process.env.SHARED_ADMIN_INTEGRATIONS_MODULE_ENABLED = "false";
   });
 
@@ -117,8 +119,8 @@ describe("shared-admin OpenAPI conformance (uppointme/shared-admin pin)", () => 
     }
   });
 
-  it("pins vendored specs at c042b6b", () => {
-    expect(PIN.commit).toMatch(/^c042b6b/);
+  it("pins vendored specs at 63eaa0e", () => {
+    expect(PIN.commit).toMatch(/^63eaa0e/);
     const root = path.join(
       __dirname,
       "../../src/modules/shared-admin/contracts/uppointme-shared-admin"
@@ -126,6 +128,7 @@ describe("shared-admin OpenAPI conformance (uppointme/shared-admin pin)", () => 
     for (const rel of [
       "_common/common.yaml",
       "accounting/openapi.yaml",
+      "audit-log/openapi.yaml",
       "customers/openapi.yaml",
       "orders/openapi.yaml",
       "users-roles/openapi.yaml",
