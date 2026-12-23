@@ -219,7 +219,15 @@ orgsRouter.post(
   ordersCtrl.voidOrderPayment
 );
 
+const {
+  sharedAdminAccountingV2Gate,
+} = require("./sharedAdminAccountingV2.gate");
 const accountingGate = [sharedAdminAccountingModuleGate, validateOrgIdParam];
+const accountingV2Gate = [
+  sharedAdminAccountingModuleGate,
+  sharedAdminAccountingV2Gate,
+  validateOrgIdParam,
+];
 const integrationsGate = [sharedAdminIntegrationsModuleGate, validateOrgIdParam];
 
 orgsRouter.get("/:orgId/integrations", ...integrationsGate, integrationsCtrl.listIntegrations);
@@ -344,6 +352,16 @@ orgsRouter.put("/:orgId/accounting/settings", ...accountingGate, accountingCtrl.
 orgsRouter.get("/:orgId/accounting/ledger", ...accountingGate, accountingCtrl.listLedger);
 orgsRouter.get("/:orgId/accounting/ledger.csv", ...accountingGate, accountingCtrl.exportLedgerCsv);
 orgsRouter.get("/:orgId/accounting/summary", ...accountingGate, accountingCtrl.getAccountingSummary);
+orgsRouter.get(
+  "/:orgId/accounting/period-summary",
+  ...accountingV2Gate,
+  accountingCtrl.getAccountingPeriodSummary
+);
+orgsRouter.get(
+  "/:orgId/accounting/export.csv",
+  ...accountingV2Gate,
+  accountingCtrl.exportAccountingLedgerCsvV2
+);
 orgsRouter.get("/:orgId/accounting/documents", ...accountingGate, accountingCtrl.listDocuments);
 orgsRouter.post("/:orgId/accounting/documents", ...accountingGate, accountingCtrl.issueAccountingDocument);
 orgsRouter.get(

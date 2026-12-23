@@ -1,0 +1,280 @@
+openapi: 3.1.0
+info:
+  title: Shared admin contract - audit log and activity feed
+  version: 0.1.0
+  summary: Read-only, organization-wide audit log built from the event tables that already exist, with a safe CSV export.
+  description: |
+    Draft contract for the **audit log** admin module (drafted by UppointMe for review by FindVirtualMe).
+    There is no shared service: each product serves these routes from its own backend, and the shared admin
+    UI talks to whichever `apiBaseUrl` it is given. UppointMe already serves both routes (read-only, on
+    existing tables, no migration).
+
+    ## Audit log
+    `GET /orgs/{orgId}/audit-log?action=&entity_type=&actor_id=&from=&to=&limit=&cursor=` returns one page of
+    events, newest first (ordered by `occurred_at`, then by `id`). Each item has:
+    `id` (`<source>:<row id>`), `occurred_at`, `action`, `entity_type`, `entity_id`, `actor_id`,
+    `actor_label`, `summary` and `metadata`.
+
+    `actor_label` is the actor's email **masked** (e.g. `o•••@example.test`), or a fixed word for non-user
+    actors (`System` for automatic webhook deliveries, `API token` for token-driven app changes,
+    `Phone account`, `Former user`), or `null` when no actor was recorded. `summary` and `metadata` hold
+    ids, types, statuses, amounts, roles and changed field names only. They never include a name, email,
+    phone, address, note, reason, URL, payload or secret.
+
+    Sources, by `entity_type`: `order`, `customer`, `member`, `ledger`, `webhook`, `app`.
+
+    The response is `{ "items": [...], "next_cursor": <opaque cursor or null>, "total_estimate": <count> }`.
+    Field names are **snake_case**, exactly as the live UppointMe API returns them.
+
+    ## Query parameters
+    Only non-personal filters are accepted in the query string: `action`, `entity_type`, `actor_id`,
+    `from`, `to`, `limit` and `cursor` (`limit` and `cursor` on the list only).
+    - `action`: exact action name, e.g. `order.created`.
+    - `entity_type`: one of `order`, `customer`, `member`, `ledger`, `webhook`, `app`.
+    - `actor_id`: a user id.
+    - `from` / `to`: an ISO-8601 date (`YYYY-MM-DD`, UTC day, inclusive) or a timestamp with a zone. The
+      range can be at most 366 days. With only `from`, the range runs up to now. With only `to`, it covers
+      the 366 days ending at `to`. Invalid dates, `from` after `to`, or a range over 366 days return `400`.
+    - `limit`: default 50, maximum 100.
+    - `cursor`: the opaque `next_cursor` of the previous page.
+    Personal-data parameters (`q`, `email`, `phone`, `name`, `customer`, `customer_id`, `customerId`,
+    `search`) are refused with `400` (`code: invalid_query`), and so is any unknown parameter.
+
+    ## CSV export
+    `GET /orgs/{orgId}/audit-log/export.csv?action=&entity_type=&actor_id=&from=&to=` returns RFC 4180 CSV
+    with CRLF row endings and the columns
+    `id, occurred_at, action, entity_type, entity_id, actor_id, actor_label, summary, metadata` (metadata is
+    JSON). A cell that starts with `=`, `+`, `-`, `@`, a tab or CR gets a leading `'` (formula guard).
+    At most 10,000 rows; `X-Export-Truncated` says whether rows were left out. The same auth, filters and
+    PII-parameter rejection apply as for the list. The response sets `Cache-Control: no-store`.
+
+    ## Tenancy and access
+    Everything lives under `/orgs/{orgId}`. Backends MUST scope every query by the org and answer `404` to a
+    non-member. `account_admin` only (platform staff read as `super_admin`); `editor` and `viewer` get
+    `403`. Unauthenticated callers get `401`. Only `GET` is allowed (`405` otherwise).
+
+    ## Authentication
+    Two schemes, either accepted: `bearerAuth` (token mode) or `cookieAuth` (cookie mode). Both operations
+    are reads (`GET`), so no CSRF header is needed.
+
+    ## Permissions
+    Both operations declare `x-permission: audit:read`, held by `account_admin` only (and platform staff).
+
+    ## Feature flag
+    Both operations ship behind the flag `audit-log`, **off by default**. While off for an org, they return
+    `503` problem+json with `code: module_disabled`.
+
+    ## Conventions
+    JSON field names are snake_case, as served by the live UppointMe API. Errors are RFC 9457
+    `application/problem+json`. Timestamps are RFC 3339 UTC.
+  license:
+    name: MIT
+    identifier: MIT
+  contact:
+    name: UppointMe
+    url: https://github.com/uppointme/shared-admin
+servers:
+  - url: '{apiBaseUrl}'
+    description: |
+      A product backend that implements this contract; the host and the prefix are per product.
+      FindVirtualMe: `<FVM_API_BASE>/api/admin`; UppointMe: `<origin>/api`.
+    variables:
+      apiBaseUrl:
+        default: https://uppointme.com/api
+        description: Product specific base URL including the product's admin prefix (FVM `/api/admin`, UppointMe `/api`).
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+tags:
+  - name: Audit log
+    description: Read-only organization-wide audit log and activity feed, with a safe CSV export.
+paths:
+  /orgs/{orgId}/audit-log:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: listAuditLog
+      tags: [Audit log]
+      summary: One page of the audit log, newest first (account_admin only)
+      description: |
+        Read-only. Filters: `action`, `entity_type`, `actor_id`, `from`, `to`. Cursor pagination with
+        `limit` (default 50, max 100) and `cursor`. Personal-data or unknown query parameters are `400`.
+      x-permission: audit:read
+      parameters:
+        - $ref: '#/components/parameters/Action'
+        - $ref: '#/components/parameters/EntityType'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - name: limit
+          in: query
+          required: false
+          description: "Page size. Default 50, maximum 100. Anything else is `400` (`code: invalid_query`)."
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque `next_cursor` from the previous page. A malformed cursor is `400`.
+          schema: { type: string, maxLength: 200, pattern: '^[A-Za-z0-9_-]+$' }
+      responses:
+        '200':
+          description: One page of audit log entries.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditLogPage' }
+              example:
+                items:
+                  - id: ord:oev_1
+                    occurred_at: '2026-12-22T10:00:00.000Z'
+                    action: order.created
+                    entity_type: order
+                    entity_id: ord_1001
+                    actor_id: usr_1
+                    actor_label: o•••@example.test
+                    summary: Order #1001 created
+                    metadata: { order_number: '1001', currency: USD, amount: 1250, payment_id: null, customer_id: null }
+                next_cursor: null
+                total_estimate: 1
+        '400': { $ref: '../_common/common.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../_common/common.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../_common/common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '../_common/common.yaml#/components/responses/NotFound' }
+        '405': { $ref: '../_common/common.yaml#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '../_common/common.yaml#/components/responses/ServiceUnavailable' }
+  /orgs/{orgId}/audit-log/export.csv:
+    parameters:
+      - $ref: '../_common/common.yaml#/components/parameters/OrgId'
+    get:
+      operationId: exportAuditLogCsv
+      tags: [Audit log]
+      summary: Export the filtered audit log as RFC 4180 CSV (account_admin only)
+      description: |
+        Read-only CSV download of the entries matching the filters, newest first, at most 10,000 rows.
+        Personal-data query parameters (`q`, `email`, `phone`, `name`, `customer`, ...) and unknown
+        parameters (`limit`, `cursor` included) are `400` (`code: invalid_query`). Formula guard: a cell
+        starting with `=`, `+`, `-`, `@`, a tab or CR is prefixed with `'`.
+      x-permission: audit:read
+      parameters:
+        - $ref: '#/components/parameters/Action'
+        - $ref: '#/components/parameters/EntityType'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: The CSV file.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string }
+            Content-Disposition:
+              description: Always `attachment; filename="audit-log.csv"`.
+              schema: { type: string }
+            X-Export-Row-Count:
+              description: Number of data rows in the file.
+              schema: { type: integer, minimum: 0 }
+            X-Export-Truncated:
+              description: "`true` when more than 10,000 rows matched and the file was cut."
+              schema: { type: string, enum: ['true', 'false'] }
+          content:
+            text/csv:
+              schema:
+                type: string
+                description: |
+                  RFC 4180, CRLF row endings. Header:
+                  `id,occurred_at,action,entity_type,entity_id,actor_id,actor_label,summary,metadata`.
+        '400': { $ref: '../_common/common.yaml#/components/responses/BadRequest' }
+        '401': { $ref: '../_common/common.yaml#/components/responses/Unauthorized' }
+        '403': { $ref: '../_common/common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: '../_common/common.yaml#/components/responses/NotFound' }
+        '405': { $ref: '../_common/common.yaml#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '../_common/common.yaml#/components/responses/ServiceUnavailable' }
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/bearerAuth'
+    cookieAuth:
+      $ref: '../_common/common.yaml#/components/securitySchemes/cookieAuth'
+  parameters:
+    Action:
+      name: action
+      in: query
+      required: false
+      description: Exact action name, e.g. `order.created`. Must match `^[a-z][a-z0-9_.]{0,63}$`, else `400`.
+      schema: { type: string, pattern: '^[a-z][a-z0-9_.]{0,63}$' }
+    EntityType:
+      name: entity_type
+      in: query
+      required: false
+      description: Only entries of this entity type. Anything else is `400`.
+      schema: { $ref: '#/components/schemas/AuditEntityType' }
+    ActorId:
+      name: actor_id
+      in: query
+      required: false
+      description: Only entries by this user id.
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+    From:
+      name: from
+      in: query
+      required: false
+      description: Start of the range, inclusive. `YYYY-MM-DD` (UTC day) or an RFC 3339 timestamp with a zone.
+      schema: { type: string }
+    To:
+      name: to
+      in: query
+      required: false
+      description: End of the range, inclusive (a date means the end of that UTC day). `YYYY-MM-DD` or an RFC 3339 timestamp with a zone.
+      schema: { type: string }
+  schemas:
+    AuditEntityType:
+      type: string
+      enum: [order, customer, member, ledger, webhook, app]
+    AuditLogItem:
+      type: object
+      description: One audit log entry. Ids, types, statuses, amounts and timestamps only; the actor is masked.
+      required: [id, occurred_at, action, entity_type, entity_id, actor_id, actor_label, summary, metadata]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: '`<source>:<row id>`, e.g. `ord:oev_1`.'
+        occurred_at: { $ref: '../_common/common.yaml#/components/schemas/Timestamp' }
+        action:
+          type: string
+          description: e.g. `order.created`, `member.role_changed`, `ledger.invoice_issued`.
+        entity_type: { $ref: '#/components/schemas/AuditEntityType' }
+        entity_id: { type: string }
+        actor_id:
+          type: [string, 'null']
+        actor_label:
+          type: [string, 'null']
+          description: Masked actor email (e.g. `o•••@example.test`), a fixed word (`System`, `API token`, `Phone account`, `Former user`), or `null`.
+        summary:
+          type: string
+          description: Plain, non-personal summary, e.g. `Order #1001 created`.
+        metadata:
+          type: object
+          description: Safe detail values only (ids, types, statuses, amounts, roles, changed field names).
+          additionalProperties:
+            type: [string, number, boolean, 'null']
+    AuditLogPage:
+      type: object
+      required: [items, next_cursor, total_estimate]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AuditLogItem' }
+        next_cursor:
+          type: [string, 'null']
+          description: Pass as `cursor` to get the next page; `null` on the last page.
+        total_estimate:
+          type: integer
+          minimum: 0
+          description: Entries matching the filters, ignoring the cursor.
