@@ -7,6 +7,7 @@ const { isComponentStatsEnabled } = require("../../../shared/config/featureCompo
 const { isComponentProjectsEnabled } = require("../../../shared/config/featureComponentProjects");
 const { isComponentCertificationsEnabled } = require("../../../shared/config/featureComponentCertifications");
 const { isComponentClientLogosEnabled } = require("../../../shared/config/featureComponentClientLogos");
+const { isFeatureComponentCaseStudyEnabled } = require("../../../shared/config/featureComponentCaseStudy");
 
 const MAX_CONFIG_BYTES = 50 * 1024;
 
@@ -624,6 +625,26 @@ function validateComponentProps(typeOrLegacyId, props) {
         }
         return out;
       });
+    }
+  }
+  if (type === "CaseStudy" && isFeatureComponentCaseStudyEnabled()) {
+    const rawLink = props?.link ?? merged.link;
+    if (typeof rawLink === "string" && /^\s*(javascript|data|vbscript):/i.test(rawLink.trim())) {
+      throw new ComponentConfigError("link must use http(s) or a same-site path", {
+        code: "invalid_component_config",
+        details: { field: "link" },
+      });
+    }
+    if (typeof rawLink === "string" && rawLink.trim().startsWith("//")) {
+      throw new ComponentConfigError("link must use http(s) or a same-site path", {
+        code: "invalid_component_config",
+        details: { field: "link" },
+      });
+    }
+    if (merged.link !== undefined && merged.link !== null && merged.link !== "") {
+      merged.link = normalizeQrCodeTarget(merged.link, "link");
+    } else if (merged.link === "") {
+      merged.link = "";
     }
   }
   if (type === "ClientLogos" && isComponentClientLogosEnabled()) {

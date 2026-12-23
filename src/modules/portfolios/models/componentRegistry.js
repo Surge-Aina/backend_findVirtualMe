@@ -8,6 +8,7 @@ const { isComponentStatsEnabled } = require("../../../shared/config/featureCompo
 const { isComponentProjectsEnabled } = require("../../../shared/config/featureComponentProjects");
 const { isComponentCertificationsEnabled } = require("../../../shared/config/featureComponentCertifications");
 const { isComponentClientLogosEnabled } = require("../../../shared/config/featureComponentClientLogos");
+const { isFeatureComponentCaseStudyEnabled } = require("../../../shared/config/featureComponentCaseStudy");
 
 /**
  * Feature component registry shaped for Puck (https://github.com/puckeditor/puck, MIT).
@@ -50,6 +51,7 @@ const LEGACY_TYPE_ALIASES = Object.freeze({
   certifications: "Certifications",
   clientLogos: "ClientLogos",
   client_logos: "ClientLogos",
+  caseStudy: "CaseStudy",
 });
 
 const ROOT_CONFIG = Object.freeze({
@@ -435,6 +437,56 @@ const PUCK_COMPONENTS = Object.freeze({
       blockType: "clientLogos",
     },
   },
+  CaseStudy: {
+    label: "Case study",
+    fields: {
+      title: { type: "text", label: "Title", maxLength: 200 },
+      client: { type: "text", label: "Client", maxLength: 200 },
+      industry: { type: "text", label: "Industry", maxLength: 120 },
+      challenge: { type: "textarea", label: "Challenge", maxLength: 4000 },
+      solution: { type: "textarea", label: "Solution", maxLength: 4000 },
+      outcome: { type: "textarea", label: "Outcome", maxLength: 4000 },
+      tools: {
+        type: "array",
+        label: "Tools",
+        min: 0,
+        max: 32,
+        arrayFields: {
+          entry: { type: "text", label: "Tool", maxLength: 200 },
+        },
+        defaultItemProps: {
+          entry: "",
+        },
+      },
+      metrics: {
+        type: "array",
+        label: "Metrics",
+        min: 0,
+        max: 32,
+        arrayFields: {
+          entry: { type: "text", label: "Metric", maxLength: 200 },
+        },
+        defaultItemProps: {
+          entry: "",
+        },
+      },
+      link: { type: "text", label: "Case study link", maxLength: 2048 },
+    },
+    defaultProps: {
+      title: "",
+      client: "",
+      industry: "",
+      challenge: "",
+      solution: "",
+      outcome: "",
+      tools: [],
+      metrics: [],
+      link: "",
+    },
+    metadata: {
+      blockType: "caseStudy",
+    },
+  },
   Stats: {
     label: "Statistics",
     fields: {
@@ -758,6 +810,10 @@ const FEATURE_GATED_COMPONENTS = Object.freeze({
     isEnabled: isComponentClientLogosEnabled,
     disabledCode: "FEATURE_COMPONENT_CLIENT_LOGOS_DISABLED",
   },
+  CaseStudy: {
+    isEnabled: isFeatureComponentCaseStudyEnabled,
+    disabledCode: "FEATURE_COMPONENT_CASE_STUDY_DISABLED",
+  },
 });
 
 const COMPONENT_ENABLED_CHECKS = Object.freeze(
@@ -775,6 +831,7 @@ const STATS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Stats.disabledCode;
 const PROJECTS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Projects.disabledCode;
 const CERTIFICATIONS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.Certifications.disabledCode;
 const CLIENT_LOGOS_DISABLED_CODE = FEATURE_GATED_COMPONENTS.ClientLogos.disabledCode;
+const CASE_STUDY_DISABLED_CODE = FEATURE_GATED_COMPONENTS.CaseStudy.disabledCode;
 
 function resolvePuckComponentType(typeOrLegacyId) {
   if (typeof typeOrLegacyId !== "string") return null;
@@ -839,6 +896,7 @@ function componentIdForBlockType(blockType) {
     if (type === "Projects" && !isComponentCatalogEnabled(type)) return null;
     if (type === "Certifications" && !isComponentCatalogEnabled(type)) return null;
     if (type === "ClientLogos" && !isComponentCatalogEnabled(type)) return null;
+    if (type === "CaseStudy" && !isComponentCatalogEnabled(type)) return null;
     return type;
   }
   return null;
@@ -915,4 +973,5 @@ module.exports = {
   PROJECTS_DISABLED_CODE,
   CERTIFICATIONS_DISABLED_CODE,
   CLIENT_LOGOS_DISABLED_CODE,
+  CASE_STUDY_DISABLED_CODE,
 };

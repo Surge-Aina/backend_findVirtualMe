@@ -514,6 +514,48 @@ function clientLogosPuckToSection(puckProps = {}, existing = {}) {
   };
 }
 
+function stringListToPuckEntries(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map((entry) => ({
+    entry: typeof entry === "string" ? entry : entry?.entry ?? "",
+  }));
+}
+
+function puckEntriesToStringList(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => (typeof item === "string" ? item : item?.entry ?? ""));
+}
+
+function caseStudySectionToPuck(sectionData = {}) {
+  return {
+    title: sectionData.title || "",
+    client: sectionData.client || "",
+    industry: sectionData.industry || "",
+    challenge: sectionData.challenge || "",
+    solution: sectionData.solution || "",
+    outcome: sectionData.outcome || "",
+    tools: stringListToPuckEntries(sectionData.tools),
+    metrics: stringListToPuckEntries(sectionData.metrics),
+    link: sectionData.link || "",
+  };
+}
+
+function caseStudyPuckToSection(puckProps = {}, existing = {}) {
+  return {
+    ...preserveEditorMeta(existing),
+    ...existing,
+    title: puckProps.title ?? existing.title ?? "",
+    client: puckProps.client ?? existing.client ?? "",
+    industry: puckProps.industry ?? existing.industry ?? "",
+    challenge: puckProps.challenge ?? existing.challenge ?? "",
+    solution: puckProps.solution ?? existing.solution ?? "",
+    outcome: puckProps.outcome ?? existing.outcome ?? "",
+    tools: puckEntriesToStringList(puckProps.tools ?? existing.tools),
+    metrics: puckEntriesToStringList(puckProps.metrics ?? existing.metrics),
+    link: puckProps.link ?? existing.link ?? "",
+  };
+}
+
 function teamSectionToPuck(sectionData = {}) {
   return {
     sectionTitle: sectionData.sectionTitle || "Our team",
@@ -711,6 +753,10 @@ const ADAPTERS = {
   ClientLogos: {
     toPuck: clientLogosSectionToPuck,
     toSection: clientLogosPuckToSection,
+  },
+  CaseStudy: {
+    toPuck: caseStudySectionToPuck,
+    toSection: caseStudyPuckToSection,
   },
 };
 
