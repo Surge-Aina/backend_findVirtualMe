@@ -1,5 +1,7 @@
 const { submitBookingRequest } = require("./bookingRequest.service");
 const { isHoneypotTripped, silentlyAcceptSpam } = require("../contact/leadFormSpam");
+const { isSafeErrorLoggingEnabled } = require("../../shared/config/safeErrorLogging");
+const { safeErrorForLog } = require("../../shared/logging/safeError");
 
 exports.submitBookingRequest = async (req, res) => {
   try {
@@ -18,7 +20,11 @@ exports.submitBookingRequest = async (req, res) => {
         details: error.details,
       });
     }
-    console.error("booking_request_submit_failed");
+    if (isSafeErrorLoggingEnabled()) {
+      console.error("booking_request_submit_failed", safeErrorForLog(error));
+    } else {
+      console.error("booking_request_submit_failed");
+    }
     return res.status(500).json({
       success: false,
       message: "Server error",
