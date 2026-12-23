@@ -6,16 +6,46 @@ const contactMeFormDB = require("./contactMeForm.model");
 const { notifyLeadCaptured, notifyFormSubmitted } = require("../public-api/lifecycleEvents");
 const { consentContactFromBody } = require("../public-api/leadConsent");
 const { resolveContactDeliveryTarget } = require("./contactOwnerResolution");
+const { isContactFormHardeningEnabled } = require("../../shared/config/contactFormHardening");
+const { isHoneypotTripped, silentlyAcceptSpam } = require("./leadFormSpam");
+const {
+  ContactFormValidationError,
+  validatePublicContactFields,
+} = require("./contactForm.validation");
 
 exports.submitContact = async (req, res) => {
   try {
-    const { name, email, message } = req.body;
+    if (isContactFormHardeningEnabled()) {
+      if (isHoneypotTripped(req.body)) {
+        return silentlyAcceptSpam(res);
+      }
+    }
 
-    if (!name || !email || !message) {
-      return res.status(400).json({
-        success: false,
-        message: "Name, email, and message are required",
-      });
+    let name;
+    let email;
+    let message;
+
+    if (isContactFormHardeningEnabled()) {
+      try {
+        ({ name, email, message } = validatePublicContactFields(req.body));
+      } catch (err) {
+        if (err instanceof ContactFormValidationError) {
+          return res.status(400).json({
+            success: false,
+            message: err.message,
+          });
+        }
+        throw err;
+      }
+    } else {
+      ({ name, email, message } = req.body);
+
+      if (!name || !email || !message) {
+        return res.status(400).json({
+          success: false,
+          message: "Name, email, and message are required",
+        });
+      }
     }
 
     const delivery = await resolveContactDeliveryTarget(req.body);

@@ -62,5 +62,6 @@ function validatePublicBookingFields(body) {
 
 module.exports = {
   LIMITS,
+  EMAIL_FORMAT,
   validatePublicBookingFields,
 };
