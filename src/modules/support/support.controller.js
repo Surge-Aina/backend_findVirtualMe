@@ -1,6 +1,9 @@
 const SupportForm = require("../../shared/models/supportForm/SupportForm");
 const { sendSupportFormEmails } = require("../../shared/services/emailService");
 const { buildSupportTicketPayload } = require("./supportPayload");
+const { isSafeErrorLoggingEnabled } = require("../../shared/config/safeErrorLogging");
+const { errorDetailForLog, errorMessageForLog } = require("../../shared/logging/logSafeError");
+const { safeErrorForLog } = require("../../shared/logging/safeError");
 
 exports.createSupportForm = async (req, res) => {
   try {
@@ -17,7 +20,11 @@ exports.createSupportForm = async (req, res) => {
 
     res.status(201).json(sf);
   } catch (err) {
-    console.error("Failed to create support form");
+    if (isSafeErrorLoggingEnabled()) {
+      console.error("Failed to create support form", safeErrorForLog(err));
+    } else {
+      console.error("Failed to create support form");
+    }
     res.status(400).json({ error: "Failed to create support form" });
   }
 };
@@ -69,7 +76,7 @@ exports.submitSupportFormWithEmail = async (req, res) => {
         console.log("✅ Support emails sent successfully");
       })
       .catch((error) => {
-        console.error("❌ Error sending support emails:", error.message);
+        console.error("❌ Error sending support emails:", errorMessageForLog(error));
       });
 
     res.status(201).json(sf);
@@ -116,7 +123,7 @@ exports.updateSupportFormStatus = async (req, res) => {
     }
     return res.json(doc);
   } catch (err) {
-    console.error("updateSupportFormStatus error:", err);
+    console.error("updateSupportFormStatus error:", errorDetailForLog(err));
     return res.status(500).json({ error: "Failed to update status" });
   }
 };
@@ -128,7 +135,7 @@ exports.deleteTicket = async (req, res) => {
     if (!doc) return res.status(404).json({ error: "Ticket not found" });
     return res.json({ ok: true, deleted: ticketID });
   } catch (err) {
-    console.error("deleteTicket error:", err);
+    console.error("deleteTicket error:", errorDetailForLog(err));
     return res.status(500).json({ error: "Failed to delete ticket" });
   }
 };
@@ -152,7 +159,7 @@ exports.addReply = async (req, res) => {
 
     return res.json({ ok: true, ticketID, replies: doc.replies });
   } catch (err) {
-    console.error("addReply error:", err);
+    console.error("addReply error:", errorDetailForLog(err));
     return res.status(500).json({ error: "Failed to add reply" });
   }
 };

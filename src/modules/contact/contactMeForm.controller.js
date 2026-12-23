@@ -12,6 +12,7 @@ const {
   ContactFormValidationError,
   validatePublicContactFields,
 } = require("./contactForm.validation");
+const { errorDetailForLog, errorMessageForLog } = require("../../shared/logging/logSafeError");
 
 exports.submitContact = async (req, res) => {
   try {
@@ -109,7 +110,7 @@ exports.submitContact = async (req, res) => {
         console.log("✅ Contact emails sent successfully");
       })
       .catch((error) => {
-        console.error("❌ Error sending contact emails:", error.message);
+        console.error("❌ Error sending contact emails:", errorMessageForLog(error));
         // Don't fail the request if emails fail
       });
 
@@ -120,7 +121,7 @@ exports.submitContact = async (req, res) => {
       message: "Contact message sent successfully",
     });
   } catch (error) {
-    console.error("❌ Error submitting contact form:", error);
+    console.error("❌ Error submitting contact form:", errorDetailForLog(error));
     res.status(500).json({
       success: false,
       message: "Server error",
