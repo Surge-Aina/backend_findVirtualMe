@@ -1,7 +1,10 @@
+const { isCodeExportRobotsEnabled } = require("../../shared/config/codeExportRobots");
 const { renderHtml } = require("./renderHtml");
 const { renderCss } = require("./renderCss");
 const { renderReadme } = require("./renderReadme");
 const { zipStore } = require("./zipStore");
+
+const EXPORT_ROBOTS_TXT = "User-agent: *\nAllow: /\n";
 
 function stripInternalFromData(data) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return data;
@@ -48,11 +51,20 @@ function buildExportZip({ title, slug, sections, socialLinks, themeId, themeToke
   const css = renderCss(themeOptions);
   const readme = renderReadme({ title });
 
-  return zipStore([
+  const entries = [
     { name: "index.html", data: Buffer.from(html, "utf8") },
     { name: "styles.css", data: Buffer.from(css, "utf8") },
     { name: "README.txt", data: Buffer.from(readme, "utf8") },
-  ]);
+  ];
+
+  if (isCodeExportRobotsEnabled()) {
+    entries.push({
+      name: "robots.txt",
+      data: Buffer.from(EXPORT_ROBOTS_TXT, "utf8"),
+    });
+  }
+
+  return zipStore(entries);
 }
 
 function safeExportFilenameSlug(slug, title) {
