@@ -170,6 +170,38 @@ describe("onboarding privacy hardening", () => {
       );
     });
 
+    it("flag off: domain mapping errors return the provider message in the response", async () => {
+      delete process.env[FLAG];
+      createDomainMapping.mockRejectedValue(
+        Object.assign(new Error("mapping conflict visible"), { status: 409 })
+      );
+      await domainService.configureCustomDomain(mockReq, mockRes);
+      expect(mockRes.status).toHaveBeenCalledWith(409);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: "mapping conflict visible" });
+    });
+
+    it("flag on: domain mapping 500 returns a generic error message", async () => {
+      process.env[FLAG] = "true";
+      createDomainMapping.mockRejectedValue(
+        Object.assign(new Error("secret mapping leak owner@secret.test"), { status: 500 })
+      );
+      await domainService.configureCustomDomain(mockReq, mockRes);
+      expect(mockRes.status).toHaveBeenCalledWith(500);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: "Internal server error" });
+    });
+
+    it("flag on: provider failure keeps the original HTTP status code", async () => {
+      process.env[FLAG] = "true";
+      createDomainMapping.mockResolvedValue(undefined);
+      vercelService.addDomain.mockRejectedValue(
+        Object.assign(new Error("bad gateway"), { statusCode: 502, body: { secret: "x" } })
+      );
+      await domainService.configureCustomDomain(mockReq, mockRes);
+      expect(mockRes.status).toHaveBeenCalledWith(502);
+      expect(mockRes.json.mock.calls[0][0].error).toMatch(/Failed to add domain/);
+      expect(mockRes.json.mock.calls[0][0].meta).toBeUndefined();
+    });
+
     it("flag on: provider failure omits raw provider details and meta", async () => {
       process.env[FLAG] = "true";
       const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
@@ -213,6 +245,10 @@ describe("onboarding privacy hardening", () => {
       expect(createdLog[0]).toMatch(/domain_ref=/);
       expect(createdLog[0]).not.toContain("brand.example.test");
       expect(createdLog[0]).not.toContain("user123");
+      const assocLog = logSpy.mock.calls.find((c) => String(c[0]).includes("Associating domain"));
+      expect(assocLog[0]).toMatch(/domain_ref=/);
+      expect(assocLog[0]).not.toContain("brand.example.test");
+      expect(assocLog[0]).not.toContain("user123");
     });
   });
 

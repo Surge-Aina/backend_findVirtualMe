@@ -173,7 +173,13 @@ const addDomainToUser = async (userId, domain, portfolioId, options = {}) => {
     $push: { domains: domainEntry },
   };
 
-  console.log(`Associating domain ${domain} with user ${userId} and portfolio ${portfolioId}`);
+  if (isOnboardingPrivacyHardeningEnabled()) {
+    console.log(
+      `Associating domain domain_ref=${onboardingPrivacyRef(domain)} user_ref=${onboardingPrivacyRef(userId)} portfolio_ref=${onboardingPrivacyRef(changedPortfolioId || "none")}`
+    );
+  } else {
+    console.log(`Associating domain ${domain} with user ${userId} and portfolio ${portfolioId}`);
+  }
 
   return User.findByIdAndUpdate(userId, updateOps, { new: true });
 };
@@ -471,8 +477,15 @@ const domainService = {
           console.log(`Domain mapping created for ${domain} and user ${userId}`);
         }
       } catch (error) {
-        console.error("Error creating domain mapping:", errorMessageForLogOnboarding(error));
-        return res.status(error.status || 500).json({
+        const mappingStatus = error.status || 500;
+        if (isOnboardingPrivacyHardeningEnabled()) {
+          console.error("Error creating domain mapping:", errorMessageForLogOnboarding(error));
+          return res.status(mappingStatus).json({
+            error: mappingStatus >= 500 ? "Internal server error" : error.message || "Internal server error",
+          });
+        }
+        console.error("Error creating domain mapping:", error.message);
+        return res.status(mappingStatus).json({
           error: error.message || "Internal server error",
         });
       }
@@ -519,13 +532,12 @@ const domainService = {
           );
         }
         if (isOnboardingPrivacyHardeningEnabled()) {
-          const responseStatus = statusCode >= 500 ? 500 : statusCode;
           const body = {
             error: `Failed to add domain to ${providerLabel(provider)}`,
           };
           if (vercelError.code) body.code = vercelError.code;
           if (vercelError.verification) body.verification = vercelError.verification;
-          return res.status(responseStatus).json(body);
+          return res.status(statusCode).json(body);
         }
         return res.status(statusCode).json({
           error: `Failed to add domain to ${providerLabel(provider)}`,
