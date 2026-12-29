@@ -83,6 +83,8 @@ describe("selfOnboarding MCP lifecycle BYOD attach", () => {
     drafts: process.env.SITE_DRAFTS_ENABLED,
     domainTools: process.env.FEATURE_MCP_DOMAIN_TOOLS_ENABLED,
     byodAttach: process.env.FEATURE_BYOD_OWNED_PORTFOLIO_ATTACH_ENABLED,
+    draftReadiness: process.env.FEATURE_MCP_DRAFT_READINESS_ENABLED,
+    readinessTool: process.env.FEATURE_MCP_READINESS_TOOL_ENABLED,
     domainProvider: process.env.DOMAIN_PROVIDER,
     cfToken: process.env.CLOUDFLARE_API_TOKEN,
     cfZone: process.env.CLOUDFLARE_ZONE_ID,
@@ -114,7 +116,11 @@ describe("selfOnboarding MCP lifecycle BYOD attach", () => {
                 ? "FEATURE_MCP_DOMAIN_TOOLS_ENABLED"
                 : key === "byodAttach"
                   ? "FEATURE_BYOD_OWNED_PORTFOLIO_ATTACH_ENABLED"
-                  : key === "domainProvider"
+                  : key === "draftReadiness"
+                    ? "FEATURE_MCP_DRAFT_READINESS_ENABLED"
+                    : key === "readinessTool"
+                      ? "FEATURE_MCP_READINESS_TOOL_ENABLED"
+                      : key === "domainProvider"
                     ? "DOMAIN_PROVIDER"
                     : key === "cfToken"
                       ? "CLOUDFLARE_API_TOKEN"
@@ -146,30 +152,58 @@ describe("selfOnboarding MCP lifecycle BYOD attach", () => {
     return { sessionToken, user, apiSecret: keyRes.body.secret, tag };
   }
 
-  it("flag on: create, MCP edit, publish, public read, BYOD attach, and revert", async () => {
+  it("flag on: full MCP lifecycle with readiness, publish, BYOD, edit, revert, and domains", async () => {
     process.env.FEATURE_BYOD_OWNED_PORTFOLIO_ATTACH_ENABLED = "true";
-    const { sessionToken, user, apiSecret, tag } = await signupCustomer();
+    process.env.FEATURE_MCP_DRAFT_READINESS_ENABLED = "true";
+    process.env.FEATURE_MCP_READINESS_TOOL_ENABLED = "true";
+    const { sessionToken, apiSecret, tag } = await signupCustomer();
 
     const created = await mcpTool(apiSecret, "create_site", { template: "agent", title: "Lifecycle Site" });
     expect(created.status).toBe(200);
     const siteId = parseMcpPayload(created)?.site?.id;
     expect(siteId).toBeTruthy();
 
+    const publicSlug = `life-${tag}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
+    const themeUpdated = await mcpTool(apiSecret, "update_site_settings", {
+      siteId,
+      settings: { themeId: "midnight", slug: publicSlug },
+    });
+    expect(themeUpdated.status).toBe(200);
+
+    const readiness = await mcpTool(apiSecret, "validate_site_readiness", { siteId });
+    expect(readiness.status).toBe(200);
+    const readinessPayload = parseMcpPayload(readiness);
+    expect(readinessPayload.siteId).toBe(String(siteId));
+    expect(Array.isArray(readinessPayload.checks)).toBe(true);
+
+    let portfolio = await Portfolio.findById(siteId).lean();
+    const portfolioType = templateToPortfolioType(portfolio.template);
+    const prePublishPublic = await request(app).get(`/api/portfolios/public/${portfolioType}/${siteId}`);
+    expect(prePublishPublic.status).not.toBe(200);
+
+    const markerV1 = `Lifecycle draft body v1 ${tag}`;
     const edited = await mcpTool(apiSecret, "update_site_content", {
       siteId,
-      content: { about: "Lifecycle draft body" },
+      content: { summary: { bio: markerV1 } },
     });
     expect(edited.status).toBe(200);
 
     await mcpTool(apiSecret, "submit_for_publish", { siteId });
     const published = await mcpTool(apiSecret, "publish_site", { siteId });
     expect(published.status).toBe(200);
+    const versionV1 = parseMcpPayload(published)?.versionNumber;
+    expect(versionV1).toBeTruthy();
 
-    const portfolio = await Portfolio.findById(siteId).lean();
-    const portfolioType = templateToPortfolioType(portfolio.template);
-    const publicRead = await request(app).get(`/api/portfolios/public/${portfolioType}/${siteId}`);
-    expect(publicRead.status).toBe(200);
-    expect(JSON.stringify(publicRead.body)).toContain("Lifecycle draft body");
+    portfolio = await Portfolio.findById(siteId).lean();
+    const slug = portfolio.slug || publicSlug;
+
+    const publicById = await request(app).get(`/api/portfolios/public/${portfolioType}/${siteId}`);
+    expect(publicById.status).toBe(200);
+    expect(JSON.stringify(publicById.body)).toContain(markerV1);
+
+    const publicBySlug = await request(app).get(`/api/portfolios/slug/${slug}`);
+    expect(publicBySlug.status).toBe(200);
+    expect(JSON.stringify(publicBySlug.body)).toContain(markerV1);
 
     const domainName = `byod-life-${tag}.example.test`;
     const addDomain = await request(app)
@@ -178,9 +212,37 @@ describe("selfOnboarding MCP lifecycle BYOD attach", () => {
       .send({ domain: domainName, portfolioId: siteId });
     expect(addDomain.status).toBe(200);
 
-    const reverted = await mcpTool(apiSecret, "revert_version", { siteId, versionNumber: 1 });
+    const markerV2 = `Lifecycle draft body v2 ${tag}`;
+    const editedAgain = await mcpTool(apiSecret, "update_site_content", {
+      siteId,
+      content: { summary: { bio: markerV2 } },
+    });
+    expect(editedAgain.status).toBe(200);
+    await mcpTool(apiSecret, "publish_site", { siteId });
+
+    const afterEditPublic = await request(app).get(`/api/portfolios/public/${portfolioType}/${siteId}`);
+    expect(afterEditPublic.status).toBe(200);
+    expect(JSON.stringify(afterEditPublic.body)).toContain(markerV2);
+
+    const reverted = await mcpTool(apiSecret, "revert_version", { siteId, versionNumber: versionV1 });
     expect(reverted.status).toBe(200);
-    expect(await User.findById(user._id).lean().then((u) => (u.portfolios || []).length)).toBe(0);
+    const republished = await mcpTool(apiSecret, "publish_site", { siteId });
+    expect(republished.status).toBe(200);
+
+    const liveAfterRevert = await Portfolio.findById(siteId).lean();
+    expect(liveAfterRevert.publishedVersionNumber).toBeGreaterThanOrEqual(1);
+    const liveBody = JSON.stringify(liveAfterRevert.sections || []);
+    expect(liveBody).toContain(markerV1);
+    expect(liveBody).not.toContain(markerV2);
+    if (liveAfterRevert.visibility === "public") {
+      const afterRevertPublic = await request(app).get(`/api/portfolios/public/${portfolioType}/${siteId}`);
+      expect(afterRevertPublic.status).toBe(200);
+      expect(JSON.stringify(afterRevertPublic.body)).toContain(markerV1);
+    }
+
+    const domainsListed = await mcpTool(apiSecret, "list_domains", { siteId });
+    expect(domainsListed.status).toBe(200);
+    expect(JSON.stringify(domainsListed.body)).toContain(domainName);
   });
 
   it("flag on: attaches domain to MCP-created portfolio without user.portfolios entry", async () => {

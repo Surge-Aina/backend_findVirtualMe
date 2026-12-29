@@ -29,15 +29,25 @@ describe("resolveOwnedPortfolioMeta", () => {
     });
   });
 
-  it("flag off: accepts one-element portfolioId arrays and ObjectId instances", async () => {
+  it("flag off: rejects portfolioId arrays and nested arrays like main getPortfolioMeta", async () => {
+    delete process.env.FEATURE_BYOD_OWNED_PORTFOLIO_ATTACH_ENABLED;
+    const portfolioId = new mongoose.Types.ObjectId();
+    const otherId = new mongoose.Types.ObjectId();
+    const user = {
+      _id: new mongoose.Types.ObjectId(),
+      portfolios: [{ portfolioId, portfolioType: "agent" }],
+    };
+    expect(await resolveOwnedPortfolioMeta(user, [portfolioId, otherId])).toBeNull();
+    expect(await resolveOwnedPortfolioMeta(user, [[portfolioId]])).toBeNull();
+  });
+
+  it("flag off: ObjectId instances match when string form is in user.portfolios", async () => {
     delete process.env.FEATURE_BYOD_OWNED_PORTFOLIO_ATTACH_ENABLED;
     const portfolioId = new mongoose.Types.ObjectId();
     const user = {
       _id: new mongoose.Types.ObjectId(),
       portfolios: [{ portfolioId, portfolioType: "agent" }],
     };
-    const fromArray = await resolveOwnedPortfolioMeta(user, [portfolioId]);
-    expect(fromArray?.portfolioType).toBe("agent");
     const fromObjectId = await resolveOwnedPortfolioMeta(user, portfolioId);
     expect(fromObjectId?.portfolioId).toBe(String(portfolioId));
   });

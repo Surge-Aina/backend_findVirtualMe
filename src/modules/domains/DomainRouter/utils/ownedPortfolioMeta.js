@@ -4,14 +4,6 @@ const { getPortfolioMeta } = require("./domainHelpers");
 const { templateToPortfolioType } = require("../../../../shared/utils/templateToPortfolioType");
 const { isByodOwnedPortfolioAttachEnabled } = require("../../../../shared/config/byodOwnedPortfolioAttach");
 
-function normalizeLegacyPortfolioId(portfolioId) {
-  if (portfolioId == null || portfolioId === "") return null;
-  if (Array.isArray(portfolioId)) {
-    return portfolioId.length > 0 ? portfolioId[0] : null;
-  }
-  return portfolioId;
-}
-
 function isMalformedPortfolioId(portfolioId) {
   if (portfolioId == null || portfolioId === "") return true;
   if (Array.isArray(portfolioId)) return true;
@@ -20,28 +12,29 @@ function isMalformedPortfolioId(portfolioId) {
   return false;
 }
 
+function legacyMetaFromUserPortfolio(user, portfolioId) {
+  const legacy = getPortfolioMeta(user, portfolioId);
+  if (!legacy) return null;
+  return {
+    portfolioId: legacy.portfolioId?.toString?.() || String(legacy.portfolioId),
+    portfolioType: legacy.portfolioType,
+  };
+}
+
 async function resolveOwnedPortfolioMeta(user, portfolioId, { allowOwnedPortfolioLookup = false } = {}) {
   const flagOn = isByodOwnedPortfolioAttachEnabled() && allowOwnedPortfolioLookup;
 
-  if (flagOn && isMalformedPortfolioId(portfolioId)) {
-    return null;
-  }
-
-  const lookupId = flagOn ? portfolioId : normalizeLegacyPortfolioId(portfolioId);
-  if (lookupId == null || lookupId === "") {
-    return null;
-  }
-
-  const legacy = getPortfolioMeta(user, lookupId);
-  if (legacy) {
-    return {
-      portfolioId: legacy.portfolioId?.toString?.() || String(lookupId),
-      portfolioType: legacy.portfolioType,
-    };
-  }
-
   if (!flagOn) {
+    return legacyMetaFromUserPortfolio(user, portfolioId);
+  }
+
+  if (isMalformedPortfolioId(portfolioId)) {
     return null;
+  }
+
+  const legacy = legacyMetaFromUserPortfolio(user, portfolioId);
+  if (legacy) {
+    return legacy;
   }
 
   const idString = String(portfolioId).trim();
