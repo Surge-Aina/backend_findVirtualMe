@@ -23,6 +23,7 @@ const webhookInspectService = require("./webhookInspect.service");
 const { WebhookError } = require("./webhook.service");
 const { decodeCursor } = require("./cursor");
 const domainToolsService = require("./domainTools.service");
+const { registerSectionDetailMcpTool } = require("./sectionDetailTools");
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
@@ -390,6 +391,8 @@ function registerOnboardingReadTools(server, auth, ctx) {
       }
     }
   );
+
+  registerSectionDetailMcpTool(server, auth, { ownerId, onlySiteId });
 }
 
 function registerWebhookInspectTools(server, auth, ctx) {
