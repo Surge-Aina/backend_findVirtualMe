@@ -22,6 +22,12 @@ const {
 } = require("./siteSettingsValidation");
 const { assertFeatureVersionDiffEnabled } = require("../../shared/config/featureVersionDiff");
 const { isVersionRevertBackupEnabled } = require("../../shared/config/versionRevertBackup");
+const { isMcpDraftReadinessEnabled } = require("../../shared/config/mcpDraftReadiness");
+const {
+  computeDraftReadinessContext,
+  slugIsValidForReadiness,
+  visibilityReadinessCheck,
+} = require("./draftReadiness");
 const portfolioVersionDiff = require("../portfolios/portfolioVersionDiff.service");
 
 class SiteToolsError extends Error {
@@ -556,7 +562,7 @@ const READINESS_HINTS = Object.freeze({
   has_version_warn: "Save a version snapshot to enable rollback.",
 });
 
-function slugIsValidForReadiness(slug) {
+function legacySlugIsValidForReadiness(slug) {
   try {
     assertPublicSlug(slug);
     return true;
@@ -580,17 +586,21 @@ async function validateSiteReadiness({ userId, siteId, onlySiteId }) {
     throw new SiteToolsError(404, "not_found", "Site not found");
   }
   await assertOwnedSite(ownerId, siteId);
+  const portfolioSelect = isMcpDraftReadinessEnabled()
+    ? "slug visibility sections publishedVersionNumber visibilitySetByOwner"
+    : "slug visibility sections";
   const portfolio = await Portfolio.findOne({ _id: siteId, owner: ownerId })
-    .select("slug visibility sections")
+    .select(portfolioSelect)
     .lean();
   if (!portfolio) throw new SiteToolsError(404, "not_found", "Site not found");
 
   let sections = portfolio.sections || [];
   let draftMode = false;
   let approvalState = "approved";
+  let draft = null;
 
   if (isSiteDraftsEnabled()) {
-    const draft = await PortfolioDraft.findOne({ portfolioId: siteId }).lean();
+    draft = await PortfolioDraft.findOne({ portfolioId: siteId }).lean();
     if (draft) {
       draftMode = true;
       approvalState = draft.approvalState || "pending_owner";
@@ -598,8 +608,16 @@ async function validateSiteReadiness({ userId, siteId, onlySiteId }) {
     }
   }
 
-  const slug = typeof portfolio.slug === "string" ? portfolio.slug.trim() : "";
-  const slugOk = slugIsValidForReadiness(slug);
+  let slug = typeof portfolio.slug === "string" ? portfolio.slug.trim() : "";
+  let slugOk = legacySlugIsValidForReadiness(slug);
+  let readinessVisibility = null;
+
+  if (isMcpDraftReadinessEnabled()) {
+    const ctx = computeDraftReadinessContext(portfolio, draft);
+    slug = ctx.slug;
+    slugOk = slugIsValidForReadiness(slug);
+    readinessVisibility = visibilityReadinessCheck(ctx);
+  }
   const visibleSections = (sections || []).filter(sectionIsVisible);
   const hasVisible = visibleSections.length > 0;
   const hasHeroOrSummary = hasVisibleType(sections, ["hero", "summary"]);
@@ -661,12 +679,19 @@ async function validateSiteReadiness({ userId, siteId, onlySiteId }) {
     });
   }
 
-  const isPublic = portfolio.visibility === "public";
+  const visibilityCheck = readinessVisibility || (() => {
+    const isPublic = portfolio.visibility === "public";
+    return {
+      ok: isPublic,
+      severity: isPublic ? "info" : "warning",
+      hint: isPublic ? READINESS_HINTS.visibility_public : READINESS_HINTS.visibility_private,
+    };
+  })();
   checks.push({
     id: "visibility",
-    ok: isPublic,
-    severity: isPublic ? "info" : "warning",
-    hint: isPublic ? READINESS_HINTS.visibility_public : READINESS_HINTS.visibility_private,
+    ok: visibilityCheck.ok,
+    severity: visibilityCheck.severity,
+    hint: visibilityCheck.hint,
   });
 
   const domains = (await sitesService.loadDomains(ownerId, [siteId])).get(String(siteId)) || [];
