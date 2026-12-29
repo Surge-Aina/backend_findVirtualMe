@@ -1,9 +1,13 @@
+const mongoose = require("mongoose");
 const DomainRoute = require("./DomainRouter.model");
 const axios = require("axios");
 const { createDomainMapping } = require("./DomainRouter.service");
 const { normalizeDomain, getPortfolioMeta } = require("./utils/domainHelpers");
 const { resolveOwnedPortfolioMeta } = require("./utils/ownedPortfolioMeta");
 const { isByodOwnedPortfolioAttachEnabled } = require("../../../shared/config/byodOwnedPortfolioAttach");
+const { isDomainRouteWriteHardeningEnabled } = require("../../../shared/config/domainRouteWriteHardening");
+const { validateCustomDomainHostname } = require("../customDomainHostname");
+const { getHostingDomainProvider } = require("../domainProvider");
 const { addDomainToUser } = require("../domain.service");
 const { presentationForStoredDomain } = require("../domainPresentation");
 const { getDomainProviderName } = require("../../../shared/config/domainProvider");
@@ -16,11 +20,40 @@ const {
   RESERVED_PLATFORM_LABELS,
 } = require("../../../shared/utils/platformSubdomain");
 const { errorDetailForLogOnboarding } = require("../../../shared/logging/logSafeError");
+
+function hostingProviderForDomainRecord(existing) {
+  if (existing?.hostingProvider) return existing.hostingProvider;
+  return getDomainProviderName();
+}
+
+function rejectInvalidPortfolioId(portfolioId) {
+  if (portfolioId == null || portfolioId === "") return null;
+  if (Array.isArray(portfolioId) || (typeof portfolioId === "object" && portfolioId !== null)) {
+    return { message: "Invalid portfolioId", status: 400 };
+  }
+  const asString = String(portfolioId);
+  if (!mongoose.Types.ObjectId.isValid(asString)) {
+    return { message: "Invalid portfolioId", status: 400 };
+  }
+  return null;
+}
+
 // ----------------- CREATE -----------------
 
 // POST /api/domains
 exports.createDomainRoute = async (req, res) => {
   try {
+    if (isDomainRouteWriteHardeningEnabled()) {
+      const { domain } = req.body;
+      if (typeof domain !== "string") {
+        return res.status(400).json({ message: "Domain is required" });
+      }
+      const domainCheck = validateCustomDomainHostname(domain);
+      if (!domainCheck.ok) {
+        return res.status(domainCheck.status).json({ message: domainCheck.error });
+      }
+    }
+
     const mapping = await createDomainMapping({
       domain: req.body.domain,
       portfolioId: req.body.portfolioId,
@@ -33,9 +66,17 @@ exports.createDomainRoute = async (req, res) => {
   } catch (err) {
     console.error("Create domain route error:", errorDetailForLogOnboarding(err));
 
-    res.status(err.status || 500).json({
-      message: err.message || "Server error"
-    });
+    if (isDomainRouteWriteHardeningEnabled() && (err.code === 11000 || err.code === "11000")) {
+      return res.status(409).json({ message: "Domain already mapped" });
+    }
+
+    const status = err.status || 500;
+    const message =
+      isDomainRouteWriteHardeningEnabled() && status >= 500
+        ? "Server error"
+        : err.message || "Server error";
+
+    res.status(status).json({ message });
   }
 };
 
@@ -101,9 +142,46 @@ exports.updateDomainRoute = async (req, res) => {
       });
     }
 
+  const hardened = isDomainRouteWriteHardeningEnabled();
+  const previousDomain = route.domain;
+
+  if (hardened) {
+    if (domain !== undefined) {
+      if (typeof domain !== "string") {
+        return res.status(400).json({ message: "Domain is required" });
+      }
+      const domainCheck = validateCustomDomainHostname(domain);
+      if (!domainCheck.ok) {
+        return res.status(domainCheck.status).json({ message: domainCheck.error });
+      }
+    }
+    if (portfolioId !== undefined) {
+      const portfolioErr = rejectInvalidPortfolioId(portfolioId);
+      if (portfolioErr) {
+        return res.status(portfolioErr.status).json({ message: portfolioErr.message });
+      }
+    }
+    if (isActive !== undefined && typeof isActive !== "boolean") {
+      return res.status(400).json({ message: "Invalid isActive" });
+    }
+    if (notes !== undefined && notes !== null) {
+      if (typeof notes !== "string") {
+        return res.status(400).json({ message: "Invalid notes" });
+      }
+      if (notes.length > 1000) {
+        return res.status(400).json({ message: "Invalid notes" });
+      }
+    }
+  }
+
+  let hostnameChanged = false;
+
     // Domain update with collision check
     if (domain) {
-      const normalized = normalizeDomain(domain);
+      const normalized = hardened
+        ? normalizeDomain(validateCustomDomainHostname(domain).hostname || domain)
+        : normalizeDomain(domain);
+      hostnameChanged = hardened && normalizeDomain(previousDomain) !== normalized;
 
       const existing = await DomainRoute.findOne({
         domain: normalized,
@@ -117,6 +195,11 @@ exports.updateDomainRoute = async (req, res) => {
       }
 
       route.domain = normalized;
+    }
+
+    if (hardened && hostnameChanged) {
+      await User.updateOne({ _id: userId }, { $pull: { domains: { domain: previousDomain } } });
+      route.isActive = false;
     }
 
     // Portfolio update — verify ownership and refresh routing fields
@@ -163,14 +246,26 @@ exports.updateDomainRoute = async (req, res) => {
       let dnsConfigured = existing?.dnsConfigured === true;
       let status = existing?.status || "pending_verification";
 
+      if (hostnameChanged) {
+        dnsConfigured = false;
+        status = "pending";
+      }
+
       if (portfolioId) {
+        const verifyProvider = hardened ? getHostingDomainProvider() : vercelService;
         try {
-          const verified = await vercelService.verifyDomain(route.domain);
+          const verified = await verifyProvider.verifyDomain(route.domain);
           dnsConfigured = verified.verified === true;
-          status = dnsConfigured ? "active" : "pending_verification";
+          status = dnsConfigured ? "active" : hostnameChanged ? "pending" : "pending_verification";
+          if (hardened && dnsConfigured) {
+            route.isActive = true;
+            await route.save();
+          }
         } catch (_verifyErr) {
           dnsConfigured = false;
-          if (existing?.status) {
+          if (hostnameChanged) {
+            status = "pending";
+          } else if (existing?.status) {
             status = existing.status === "active" ? "pending_verification" : existing.status;
           } else {
             status = "pending_verification";
@@ -183,11 +278,16 @@ exports.updateDomainRoute = async (req, res) => {
         status,
         dnsConfigured,
         registeredAt: existing?.registeredAt || route.createdAt,
-        hostingProvider: existing?.hostingProvider,
-        dnsRecords: existing?.dnsRecords,
-        dnsInstructions: existing?.dnsInstructions,
-        apexGuidance: existing?.apexGuidance,
+        hostingProvider: hardened
+          ? hostingProviderForDomainRecord(existing)
+          : existing?.hostingProvider,
       };
+
+      if (!hostnameChanged) {
+        options.dnsRecords = existing?.dnsRecords;
+        options.dnsInstructions = existing?.dnsInstructions;
+        options.apexGuidance = existing?.apexGuidance;
+      }
 
       await addDomainToUser(userId, route.domain, route.portfolioId, options);
     }
@@ -195,7 +295,15 @@ exports.updateDomainRoute = async (req, res) => {
     res.json(route);
   } catch (err) {
     console.error("Update domain route error:", errorDetailForLogOnboarding(err));
-    res.status(500).json({ message: "Server error" });
+    if (isDomainRouteWriteHardeningEnabled() && (err.code === 11000 || err.code === "11000")) {
+      return res.status(409).json({ message: "Domain already mapped" });
+    }
+    const status = err.status || 500;
+    const message =
+      isDomainRouteWriteHardeningEnabled() && status >= 500
+        ? "Server error"
+        : err.message || "Server error";
+    res.status(status).json({ message });
   }
 };
 
@@ -296,7 +404,26 @@ exports.deleteDomainRoute = async (req, res) => {
 
 exports.domainLookup = async (req, res) => {
   try {
-    const domain = req.query.domain?.toLowerCase().replace(/^www\./, "");
+    let domain;
+    if (isDomainRouteWriteHardeningEnabled()) {
+      const raw = req.query.domain;
+      if (raw == null || raw === "") {
+        return res.status(400).json({ error: "Domain is required" });
+      }
+      if (typeof raw !== "string") {
+        return res.status(400).json({ error: "Invalid domain" });
+      }
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        return res.status(400).json({ error: "Domain is required" });
+      }
+      if (trimmed.length > 253) {
+        return res.status(400).json({ error: "Invalid domain" });
+      }
+      domain = normalizeDomain(trimmed);
+    } else {
+      domain = req.query.domain?.toLowerCase().replace(/^www\./, "");
+    }
 
     const route = await DomainRoute.findOne({
       domain,
