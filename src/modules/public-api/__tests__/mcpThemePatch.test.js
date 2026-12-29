@@ -86,6 +86,60 @@ describe("MCP theme patch", () => {
     expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(1);
   });
 
+  it("rejects colors containing __proto__ in raw JSON without draft or version writes", async () => {
+    const user = await createUser();
+    const site = await Portfolio.create({
+      owner: user._id,
+      slug: `proto-theme-${nonce()}`,
+      title: "ProtoTheme",
+      template: "agent",
+      sections: [{ type: "hero", order: 0, data: { title: "Hi" } }],
+    });
+    const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "ProtoTheme" });
+    const colors = JSON.parse('{"accent":"#3366ff","__proto__":{"polluted":true}}');
+    const res = await callTool(key.secret, "update_site_theme", {
+      siteId: site._id.toString(),
+      colors,
+    });
+    const text = toolCallText(res);
+    expect(text).toContain("validation_error");
+    expect(text).not.toContain("polluted");
+    expect(text).not.toContain("__proto__");
+    expect(await PortfolioDraft.findOne({ portfolioId: site._id })).toBeNull();
+    expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+  });
+
+  it("rejects nested __proto__ in colors without mutating an approved draft", async () => {
+    const user = await createUser();
+    const site = await Portfolio.create({
+      owner: user._id,
+      slug: `proto-draft-theme-${nonce()}`,
+      title: "ProtoDraftTheme",
+      template: "agent",
+      themeTokens: { accent: "#111111" },
+      sections: [{ type: "hero", order: 0, data: { title: "Hi" } }],
+    });
+    await PortfolioDraft.create({
+      portfolioId: site._id,
+      sections: site.sections,
+      themeTokens: { accent: "#111111" },
+      approvalState: "approved",
+      source: "owner",
+    });
+    const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "ProtoThemeApproved" });
+    const colors = JSON.parse('{"accent":"#3366ff","nested":{"__proto__":{"x":1}}}');
+    const res = await callTool(key.secret, "update_site_theme", {
+      siteId: site._id.toString(),
+      colors,
+    });
+    const text = toolCallText(res);
+    expect(text).toContain("validation_error");
+    const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
+    expect(draft.approvalState).toBe("approved");
+    expect(draft.themeTokens.accent).toBe("#111111");
+    expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+  });
+
   it("rejects invalid colors before draft write", async () => {
     const user = await createUser();
     const site = await Portfolio.create({
