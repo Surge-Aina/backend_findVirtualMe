@@ -9,7 +9,12 @@ class SectionDataValidationError extends Error {
 }
 
 function isForbiddenKey(key) {
-  return key === "__proto__" || key === "constructor" || (typeof key === "string" && key.startsWith("$"));
+  return (
+    key === "__proto__" ||
+    key === "constructor" ||
+    key === "prototype" ||
+    (typeof key === "string" && key.startsWith("$"))
+  );
 }
 
 function isPlainObject(value) {

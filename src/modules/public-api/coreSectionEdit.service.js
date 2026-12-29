@@ -5,6 +5,7 @@ const {
   validateCoreSectionPatch,
   CORE_SECTION_EDIT_TYPES,
   SectionDataValidationError,
+  assertNoForbiddenKeysDeep,
 } = require("../portfolios/sectionDataAllowlist");
 const { assertDashboardSectionUrls } = require("../portfolios/sectionUrlValidation.service");
 const { scrubPublicSectionData } = require("../../shared/publicDataScrub");
@@ -79,6 +80,12 @@ async function updateSiteSection({ auth, siteId, sectionId, fields, onlySiteId }
   }
   if (!fields || typeof fields !== "object" || Array.isArray(fields)) {
     throw editErrors.validation("fields must be an object", { field: "fields" });
+  }
+
+  try {
+    assertNoForbiddenKeysDeep(fields);
+  } catch (err) {
+    mapAllowlistError(err);
   }
 
   const sections = await portfolioDraftService.getSectionsForMcpValidation(ctx.siteId);

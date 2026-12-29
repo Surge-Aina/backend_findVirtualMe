@@ -21,7 +21,36 @@ const MAX_HIGHLIGHTS = 30;
 const { scrubPublicSectionData } = require("../../shared/publicDataScrub");
 
 function isForbiddenKey(key) {
-  return key === "__proto__" || key === "constructor" || (typeof key === "string" && key.startsWith("$"));
+  return (
+    key === "__proto__" ||
+    key === "constructor" ||
+    key === "prototype" ||
+    (typeof key === "string" && key.startsWith("$"))
+  );
+}
+
+/**
+ * Rejects forbidden own keys at every nesting level (MCP strict validation).
+ */
+function assertNoForbiddenKeysDeep(value, depth = 0) {
+  if (depth > 12) {
+    reject("Invalid field structure", { field: "fields" });
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      assertNoForbiddenKeysDeep(entry, depth + 1);
+    }
+    return;
+  }
+  if (!isPlainObject(value)) {
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (isForbiddenKey(key)) {
+      reject("Invalid field key", { field: "fields" });
+    }
+    assertNoForbiddenKeysDeep(value[key], depth + 1);
+  }
 }
 
 function isPlainObject(value) {
@@ -339,6 +368,7 @@ function sanitizeSectionDataAllowlist(blockType, data) {
 module.exports = {
   SectionDataValidationError,
   isForbiddenKey,
+  assertNoForbiddenKeysDeep,
   isPlainObject,
   assertAllowedUrl,
   pickSummaryFields,

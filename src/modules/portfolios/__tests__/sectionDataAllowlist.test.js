@@ -3,10 +3,19 @@ const {
   sanitizeSectionDataAllowlist,
   assertAllowedUrl,
   stripForbiddenDeep,
+  assertNoForbiddenKeysDeep,
 } = require("../sectionDataAllowlist");
 const portfolioService = require("../portfolio.service");
 
 describe("sectionDataAllowlist", () => {
+  it("rejects forbidden keys at any depth before writes", () => {
+    const polluted = JSON.parse('{"name":"A","__proto__":{"polluted":true}}');
+    expect(() => assertNoForbiddenKeysDeep(polluted)).toThrow(/Invalid field key/);
+    expect(() => assertNoForbiddenKeysDeep({ items: [{ title: "x", prototype: {} }] })).toThrow(
+      /Invalid field key/
+    );
+  });
+
   it("drops unknown summary fields and strips proto keys", () => {
     const out = pickSummaryFields({
       name: "Alex",

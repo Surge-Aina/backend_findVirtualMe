@@ -119,6 +119,69 @@ describe("MCP core section edit", () => {
     expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
   });
 
+  it("rejects forbidden top-level field keys without draft or version writes (no draft)", async () => {
+    const user = await createUser();
+    const sid = new mongoose.Types.ObjectId();
+    const site = await Portfolio.create({
+      owner: user._id,
+      slug: `proto-${nonce()}`,
+      title: "Proto",
+      template: "agent",
+      sections: [{ _id: sid, type: "summary", order: 0, data: { name: "A" } }],
+    });
+    const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "ProtoNoDraft" });
+    const res = await callTool(key.secret, "update_site_section", {
+      siteId: site._id.toString(),
+      sectionId: sid.toString(),
+      fields: { constructor: { polluted: true }, name: "B" },
+    });
+    const text = toolCallText(res);
+    expect(text).toContain("validation_error");
+    expect(text).not.toContain("polluted");
+    expect(await PortfolioDraft.findOne({ portfolioId: site._id })).toBeNull();
+    expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+  });
+
+  it("rejects nested forbidden field keys without mutating an approved draft", async () => {
+    const user = await createUser();
+    const sid = new mongoose.Types.ObjectId();
+    const site = await Portfolio.create({
+      owner: user._id,
+      slug: `proto-draft-${nonce()}`,
+      title: "ProtoDraft",
+      template: "projectManager",
+      sections: [
+        {
+          _id: sid,
+          type: "projects",
+          order: 0,
+          data: { items: [{ title: "A", name: "A", link: "https://example.test/a" }] },
+        },
+      ],
+    });
+    await PortfolioDraft.create({
+      portfolioId: site._id,
+      sections: site.sections,
+      approvalState: "approved",
+      source: "owner",
+    });
+    const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "ProtoApproved" });
+    const res = await callTool(key.secret, "update_site_section", {
+      siteId: site._id.toString(),
+      sectionId: sid.toString(),
+      fields: {
+        items: [{ title: "ok", name: "ok", link: "https://example.test/o", prototype: { x: 1 } }],
+      },
+    });
+    const text = toolCallText(res);
+    expect(text).toContain("validation_error");
+    expect(text).not.toContain("constructor");
+    const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
+    expect(draft.approvalState).toBe("approved");
+    expect(draft.sections[0].data.items[0].name).toBe("A");
+    expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+  });
+
   it("rejects hero section type", async () => {
     const user = await createUser();
     const hid = new mongoose.Types.ObjectId();
