@@ -1,5 +1,8 @@
 const PortfolioEditLog = require("../../../shared/models/portfolioLogs/PortfolioEditLog");
 const { errorDetailForLogExtended } = require("../../../shared/logging/logSafeError");
+const {
+  isPublicEditLogPmContactHardeningEnabled,
+} = require("../../../shared/config/publicEditLogPmContactHardening");
 
 /**
  * Create a new portfolio edit log entry
@@ -7,7 +10,40 @@ const { errorDetailForLogExtended } = require("../../../shared/logging/logSafeEr
  * @access  Public (can be made private with auth middleware if needed)
  */
 exports.createLog = async (req, res) => {
+  const hardened = isPublicEditLogPmContactHardeningEnabled();
   try {
+    if (hardened) {
+      const {
+        userId: bodyUserId,
+        name,
+        email,
+        portfolioID,
+        portfolioType,
+        action,
+        sessionId,
+        mouseInfo,
+        timestamp,
+      } = req.body;
+      const userId = req.authenticatedEditLogUserId || bodyUserId;
+      const logEntry = new PortfolioEditLog({
+        userId,
+        name,
+        email,
+        portfolioID,
+        portfolioType,
+        action,
+        sessionId: sessionId || `session_${Date.now()}`,
+        mouseInfo,
+        timestamp,
+      });
+      const savedLog = await logEntry.save();
+      return res.status(201).json({
+        success: true,
+        message: "Portfolio edit log created successfully",
+        log: { _id: savedLog._id },
+      });
+    }
+
     const {
       userId,
       name,
@@ -17,13 +53,13 @@ exports.createLog = async (req, res) => {
       action,
       sessionId,
       mouseInfo,
-      timestamp
+      timestamp,
     } = req.body;
 
     // Validate required fields
     if (!userId || !portfolioType) {
       return res.status(400).json({
-        message: 'Missing required fields: userId and portfolioType are required'
+        message: "Missing required fields: userId and portfolioType are required",
       });
     }
 
@@ -34,24 +70,27 @@ exports.createLog = async (req, res) => {
       email,
       portfolioID,
       portfolioType,
-      action: action || 'created',
+      action: action || "created",
       sessionId: sessionId || `session_${Date.now()}`,
       mouseInfo: mouseInfo || [],
-      timestamp: timestamp ? new Date(timestamp) : new Date()
+      timestamp: timestamp ? new Date(timestamp) : new Date(),
     });
 
     const savedLog = await logEntry.save();
-    
+
     res.status(201).json({
       success: true,
-      message: 'Portfolio edit log created successfully',
-      log: savedLog
+      message: "Portfolio edit log created successfully",
+      log: savedLog,
     });
   } catch (error) {
-    console.error('Error creating portfolio edit log:', errorDetailForLogExtended(error));
+    console.error("Error creating portfolio edit log:", errorDetailForLogExtended(error));
+    if (hardened) {
+      return res.status(500).json({ message: "Error creating portfolio edit log" });
+    }
     res.status(500).json({
-      message: 'Error creating portfolio edit log',
-      error: error.message
+      message: "Error creating portfolio edit log",
+      error: error.message,
     });
   }
 };

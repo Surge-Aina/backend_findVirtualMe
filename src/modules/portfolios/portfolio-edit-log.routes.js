@@ -11,10 +11,21 @@ const auth = require("../../shared/middleware/auth");
 const roleCheck = require("../../shared/middleware/roleCheck");
 
 const adminOnly = [auth, roleCheck(["admin"])];
+const {
+  maybeOptionalAuthForEditLog,
+  attachAuthenticatedEditLogUserId,
+  publicPortfolioEditLog,
+} = require("../../shared/middleware/publicEditLogPmContact");
 
 // POST stays reachable without a session: onboarding logs edits before login.
 // Reads include emails and are admin-only.
-router.post('/', createLog);
+router.post(
+  "/",
+  maybeOptionalAuthForEditLog,
+  attachAuthenticatedEditLogUserId,
+  publicPortfolioEditLog,
+  createLog
+);
 
 router.get('/', ...adminOnly, getAllLogs);
 router.get('/user/:userId', ...adminOnly, getLogsByUserId);
