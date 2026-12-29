@@ -138,6 +138,24 @@ describe("portfolio default slug (W12-1)", () => {
       expect(second.slug).toBe("my-portfolio-3");
     });
 
+    it("uses a shorter base for long single-word titles so uniqueness suffixes fit", async () => {
+      const longTitle = "a".repeat(50);
+      const owner = await createOwner();
+      const first = await portfolioService.createPortfolio(owner._id, "agent", {
+        title: longTitle,
+      });
+      expect(first.slug.length).toBeLessThanOrEqual(50);
+      expect(first.slug.length).toBeLessThan(50);
+
+      const otherOwner = await createOwner();
+      const second = await portfolioService.createPortfolio(otherOwner._id, "agent", {
+        title: longTitle,
+      });
+      expect(second.slug).not.toBe(first.slug);
+      expect(second.slug.length).toBeLessThanOrEqual(50);
+      expect(second.slug).toMatch(/-2$/);
+    });
+
     it("retries on slug duplicate without creating a second portfolio on race", async () => {
       subscriptionAccess.getActiveSubscriptionForUser.mockResolvedValue({
         subscriptionType: "premium",

@@ -6,6 +6,8 @@ const { RESERVED_PLATFORM_LABELS } = require("../../shared/utils/platformSubdoma
 
 const MAX_SLUG_LEN = 50;
 const FALLBACK_BASE = "my-portfolio";
+/** Longest uniqueness suffix: "-" + 6 hex chars from randomSlugSuffix(). */
+const WORST_CASE_UNIQUE_SUFFIX = `-${"f".repeat(6)}`;
 
 function normalizeSlugSource(text) {
   return String(text || "")
@@ -36,18 +38,23 @@ function tryAssertPublicSlug(slug) {
 function trimBaseForSuffix(base, suffix) {
   const maxBase = MAX_SLUG_LEN - suffix.length;
   if (maxBase < 1) return "";
+  if (base.length <= maxBase) return base;
   let trimmed = base;
   while (trimmed.length > maxBase) {
-    trimmed = trimmed.replace(/-?[^-]+$/, "").replace(/-+$/, "");
-    if (!trimmed) return "";
+    const next = trimmed.replace(/-?[^-]+$/, "").replace(/-+$/, "");
+    if (!next || next === trimmed) {
+      return trimmed.slice(0, maxBase).replace(/-+$/, "");
+    }
+    trimmed = next;
   }
   return trimmed;
 }
 
 function ensureValidBaseSlug(rawBase) {
   const normalized = normalizeSlugSource(rawBase);
+  const baseWithSuffixRoom = trimBaseForSuffix(normalized, WORST_CASE_UNIQUE_SUFFIX);
   const candidates = [
-    normalized,
+    baseWithSuffixRoom,
     ...["-site", "-portfolio"].map((suffix) => {
       const base = trimBaseForSuffix(normalized, suffix);
       return base ? `${base}${suffix}` : "";
