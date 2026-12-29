@@ -370,12 +370,13 @@ async function updateSiteContent({ ownerId, siteId, content, source = "api" }) {
   }
 
   if (draftsEnabled) {
-    const publishedSectionsDoc = await Portfolio.findById(siteId).select("sections").lean();
-    const existingDraftLean = await PortfolioDraft.findOne({ portfolioId: siteId }).lean();
-    const sectionsForApplyValidation =
-      existingDraftLean?.sections ?? publishedSectionsDoc?.sections ?? [];
-
-    if (!isMcpContentPrevalidationEnabled()) {
+    const validateBeforeDraftCreate =
+      source === "mcp" && isMcpPreEditVersionEnabled() && !isMcpContentPrevalidationEnabled();
+    if (validateBeforeDraftCreate) {
+      const publishedSectionsDoc = await Portfolio.findById(siteId).select("sections").lean();
+      const existingDraftLean = await PortfolioDraft.findOne({ portfolioId: siteId }).lean();
+      const sectionsForApplyValidation =
+        existingDraftLean?.sections ?? publishedSectionsDoc?.sections ?? [];
       const validationDraft = {
         sections: JSON.parse(JSON.stringify(sectionsForApplyValidation)),
       };

@@ -109,6 +109,22 @@ describe("MCP pre-edit version", () => {
       ]);
       expect(result.previousVersionNumber).toBeUndefined();
     });
+
+    it("creates draft before returning 400 on invalid MCP site content (main parity)", async () => {
+      process.env[DRAFTS] = "true";
+      const portfolio = await createAgentSite();
+      expect(await PortfolioDraft.countDocuments({ portfolioId: portfolio._id })).toBe(0);
+      await expect(
+        updateSiteContent({
+          ownerId: OWNER_ID,
+          siteId: portfolio._id,
+          source: "mcp",
+          content: { resumeUrl: "javascript:alert(1)" },
+        })
+      ).rejects.toThrow();
+      expect(await PortfolioDraft.countDocuments({ portfolioId: portfolio._id })).toBe(1);
+      expect(await PortfolioVersion.countDocuments({ portfolioId: portfolio._id })).toBe(0);
+    });
   });
 
   describe("flag on", () => {
