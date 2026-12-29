@@ -37,6 +37,7 @@ const webhookInspectService = require("./webhookInspect.service");
 const { WebhookError } = require("./webhook.service");
 const { decodeCursor } = require("./cursor");
 const domainToolsService = require("./domainTools.service");
+const portfolioService = require("../portfolios/portfolio.service");
 const { registerSectionDetailMcpTool } = require("./sectionDetailTools");
 const { isMcpSectionDetailEnabled } = require("../../shared/config/mcpSectionDetail");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
@@ -86,9 +87,14 @@ function publicSiteUrl(publicSite) {
 async function enrichPublishSitePayload(ownerId, siteId, data) {
   const visibility =
     typeof data?.visibility === "string" ? data.visibility : "private";
+  let slug = typeof data?.slug === "string" ? data.slug.trim() : "";
+  if (!slug) {
+    const loaded = await portfolioService.getPortfolio(siteId);
+    slug = typeof loaded?.slug === "string" ? loaded.slug.trim().toLowerCase() : "";
+  }
   const portfolio = {
     _id: siteId,
-    slug: typeof data?.slug === "string" ? data.slug : "",
+    slug,
     visibility,
     title: "",
     template: null,

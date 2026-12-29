@@ -280,7 +280,43 @@ describe("MCP site design settings (W13-2)", () => {
       expect(await PortfolioDraft.findOne({ portfolioId: site._id })).toBeNull();
     });
 
-    it("adds url, hostname, and domains to publish_site when public", async () => {
+    it("publish_site response omits design fields when flag is off (main parity)", async () => {
+      delete process.env[FLAG];
+      process.env.MCP_SITE_TOOLS_ENABLED = "true";
+      process.env.SITE_DRAFTS_ENABLED = "true";
+      const user = await createUser();
+      const slug = `parity-pub-${nonce()}`;
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug,
+        title: "Parity Publish",
+        template: "agent",
+        visibility: "private",
+        sections: [{ type: "hero", order: 0, data: { title: "Hi" } }],
+      });
+      await PortfolioDraft.create({
+        portfolioId: site._id,
+        slug,
+        visibility: "public",
+        sections: site.sections,
+        approvalState: "approved",
+        source: "owner",
+      });
+      const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "ParityPub" });
+      await callTool(key.secret, "submit_for_publish", { siteId: site._id.toString() });
+      const res = await callTool(key.secret, "publish_site", { siteId: site._id.toString() });
+      const payload = JSON.parse(toolCallText(res));
+      expect(payload.slug).toBeUndefined();
+      expect(payload.url).toBeUndefined();
+      expect(payload.hostname).toBeUndefined();
+      expect(payload.domains).toBeUndefined();
+      expect(Object.keys(payload).sort()).toEqual(
+        ["published", "siteId", "versionNumber", "visibility"].sort()
+      );
+      process.env[FLAG] = "true";
+    });
+
+    it("adds slug, url, hostname, and domains to publish_site when public", async () => {
       const user = await createUser();
       const slug = `pub-${nonce()}`;
       const site = await Portfolio.create({
@@ -304,9 +340,32 @@ describe("MCP site design settings (W13-2)", () => {
       const res = await callTool(key.secret, "publish_site", { siteId: site._id.toString() });
       const payload = JSON.parse(toolCallText(res));
       expect(payload.published).toBe(true);
+      expect(payload.slug).toBe(slug);
       expect(payload.hostname).toBe(`${slug}.${platformHost()}`);
       expect(payload.url).toBe(`https://${slug}.${platformHost()}`);
       expect(Array.isArray(payload.domains)).toBe(true);
+    });
+
+    it("no-draft publish includes slug and public url when flag is on", async () => {
+      process.env.SITE_DRAFTS_ENABLED = "false";
+      const user = await createUser();
+      const slug = `nodraft-${nonce()}`;
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug,
+        title: "No Draft Pub",
+        template: "agent",
+        visibility: "private",
+        sections: [{ type: "hero", order: 0, data: { title: "Hi" } }],
+      });
+      const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "NoDraftPub" });
+      const res = await callTool(key.secret, "publish_site", { siteId: site._id.toString() });
+      const payload = JSON.parse(toolCallText(res));
+      expect(payload.slug).toBe(slug);
+      expect(payload.visibility).toBe("public");
+      expect(payload.url).toBe(`https://${slug}.${platformHost()}`);
+      expect(payload.hostname).toBe(`${slug}.${platformHost()}`);
+      process.env.SITE_DRAFTS_ENABLED = "true";
     });
 
     it("does not list update_site_design when SITE_DRAFTS_ENABLED is off", async () => {
