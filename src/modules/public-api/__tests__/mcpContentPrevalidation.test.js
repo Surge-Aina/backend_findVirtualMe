@@ -256,7 +256,7 @@ describe("MCP content prevalidation", () => {
       expect(payload.message).toMatch(/about must be a string/i);
 
       const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
-      expect(draft?.sections?.[0]?.data?.description).toBe("Keep");
+      expect(draft).toBeNull();
     });
 
     it("rejects invalid template keys before persisting draft changes", async () => {
@@ -280,7 +280,7 @@ describe("MCP content prevalidation", () => {
       expect(payload.message).toMatch(/experience is not supported|experience section is missing/i);
 
       const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
-      expect(draft?.sections?.[0]?.data?.description).toBe("Keep");
+      expect(draft).toBeNull();
     });
   });
 });
