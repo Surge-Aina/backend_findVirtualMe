@@ -1,4 +1,5 @@
 const { assertNoForbiddenKeysDeep, SectionDataValidationError } = require("../portfolios/sectionDataAllowlist");
+const { isMcpBusinessSectionEditEnabled } = require("../../shared/config/mcpBusinessSectionEdit");
 
 const RAW_FIELD_CHECKS = {
   update_site_section(args) {
@@ -11,7 +12,19 @@ const RAW_FIELD_CHECKS = {
       assertNoForbiddenKeysDeep(args.colors);
     }
   },
+  update_site_business_section(args) {
+    if (args?.fields != null) {
+      assertNoForbiddenKeysDeep(args.fields);
+    }
+  },
 };
+
+function rawFieldCheckForTool(name) {
+  if (name === "update_site_business_section" && !isMcpBusinessSectionEditEnabled()) {
+    return null;
+  }
+  return RAW_FIELD_CHECKS[name] || null;
+}
 
 function normalizeJsonRpcMessages(body) {
   if (Array.isArray(body)) {
@@ -39,7 +52,7 @@ function validateJsonRpcMessageRawInput(message) {
   if (message?.method !== "tools/call") return null;
   const name = message.params?.name;
   const args = message.params?.arguments;
-  const check = RAW_FIELD_CHECKS[name];
+  const check = rawFieldCheckForTool(name);
   if (!check || args == null) return null;
   try {
     check(args);
