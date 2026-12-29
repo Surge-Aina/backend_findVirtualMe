@@ -6,6 +6,11 @@ const nodemailer = require('nodemailer');
 const { notifyLeadCaptured, notifyFormSubmitted } = require('../../../modules/public-api/lifecycleEvents');
 const { consentContactFromBody } = require('../../../modules/public-api/leadConsent');
 const { isValidObjectIdParam } = require('../../../shared/validation/objectIdParam');
+const { isPublicIntakeHardeningEnabled } = require('../../../shared/config/publicIntakeHardening');
+const {
+  PublicIntakeValidationError,
+  validateHandymanInquiryBody,
+} = require('../../../shared/validation/publicIntake.validation');
 
 function buildTransporter() {
   return nodemailer.createTransport({
@@ -21,12 +26,39 @@ function buildTransporter() {
 
 const createInquiry = async (req, res) => {
   try {
-    const {
-      templateId,
-      portfolioId,
-      name, email, phone, message,
-      selectedServiceTitles = []   // ✅ array from form
-    } = req.body;
+    let templateId = req.body?.templateId;
+    let portfolioId = req.body?.portfolioId;
+    let name;
+    let email;
+    let phone;
+    let message;
+    let selectedServiceTitles;
+
+    if (isPublicIntakeHardeningEnabled()) {
+      try {
+        const validated = validateHandymanInquiryBody(req.body);
+        name = validated.name;
+        email = validated.email;
+        phone = validated.phone;
+        message = validated.message;
+        selectedServiceTitles = validated.selectedServiceTitles;
+      } catch (err) {
+        if (err instanceof PublicIntakeValidationError) {
+          return res.status(400).json({ message: err.message });
+        }
+        throw err;
+      }
+    } else {
+      ({
+        templateId,
+        portfolioId,
+        name,
+        email,
+        phone,
+        message,
+        selectedServiceTitles = [],
+      } = req.body);
+    }
 
     let ownerEmail = null;
     let selectedPrices = [];
