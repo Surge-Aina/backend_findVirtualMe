@@ -1,6 +1,15 @@
 // qrCode.controller.js
 const service = require("./qrCode.service");
 const { isValidObjectIdParam } = require("../../shared/validation/objectIdParam");
+const { isPublicBulkReadPrivacyEnabled } = require("../../shared/config/publicBulkReadPrivacy");
+const {
+  PublicBulkReadQueryError,
+  assertOptionalQueryString,
+  omitQrOwnerId,
+  omitQrOwnerIdList,
+  fetchPublicQrCodesLimited,
+  fetchPublicQrCodeByPortfolio,
+} = require("../../shared/publicBulkReadPrivacy");
 
 exports.getOnePublicQrCode = async (req, res) => {
   try {
@@ -9,7 +18,7 @@ exports.getOnePublicQrCode = async (req, res) => {
     }
     const qr = await service.getOnePublicQrCode(req.params.id);
     if (!qr) return res.status(404).json({ message: "QR code not found" });
-    res.json(qr);
+    res.json(isPublicBulkReadPrivacyEnabled() ? omitQrOwnerId(qr) : qr);
   } catch (err) {
     console.error("getOnePublicQrCode error:", err);
     res.status(500).json({ message: "Failed to fetch QR code" });
@@ -18,38 +27,60 @@ exports.getOnePublicQrCode = async (req, res) => {
 
 exports.getPublicQrCodes = async (req, res) => {
   try {
-    const filter = { active: true };
-
-    if (req.query.ownerId) {
-      filter.ownerId = req.query.ownerId;
+    if (!isPublicBulkReadPrivacyEnabled()) {
+      const qrCodes = await service.getPublicQrCodes(req.query.ownerId);
+      return res.json(qrCodes);
     }
 
-    const qrCodes = await service.getPublicQrCodes(req.query.ownerId);
-    res.json(qrCodes);
+    const ownerId = assertOptionalQueryString(req.query.ownerId);
+    const qrCodes = await fetchPublicQrCodesLimited(ownerId);
+    res.json(omitQrOwnerIdList(qrCodes));
   } catch (err) {
     console.error(err);
+    if (err instanceof PublicBulkReadQueryError) {
+      return res.status(400).json({ message: "Invalid request" });
+    }
+    if (isPublicBulkReadPrivacyEnabled()) {
+      return res.status(500).json({ message: "Failed to fetch QR codes" });
+    }
     res.status(500).json({ message: err.message });
   }
 };
 
 exports.getPublicQrCodesByPortfolio = async (req, res) => {
   try {
-    const { portfolioId, type } = req.query;
-    console.log("+++++++++getPublicQrCodesByPortfolio called with portfolioId:", portfolioId, "type:", type);
+    let portfolioId = req.query.portfolioId;
+    let type = req.query.type;
+    if (!isPublicBulkReadPrivacyEnabled()) {
+      console.log("+++++++++getPublicQrCodesByPortfolio called with portfolioId:", portfolioId, "type:", type);
+      if (!portfolioId || !type) {
+        return res.status(400).json({ message: "Portfolio id and type are required" });
+      }
+      if (!isValidObjectIdParam(String(portfolioId))) {
+        return res.status(400).json({ message: "Invalid portfolio identifier" });
+      }
+      const qr = await service.getPublicQrCodesByPortfolio({ id: portfolioId, type });
+      if (!qr) {
+        return res.status(404).json({ message: "QR code not found" });
+      }
+      return res.json(qr);
+    }
+
+    portfolioId = assertOptionalQueryString(portfolioId);
+    type = assertOptionalQueryString(type);
     if (!portfolioId || !type) {
       return res.status(400).json({ message: "Portfolio id and type are required" });
     }
-    if (!isValidObjectIdParam(String(portfolioId))) {
-      return res.status(400).json({ message: "Invalid portfolio identifier" });
-    }
-
-    const qr = await service.getPublicQrCodesByPortfolio({ id: portfolioId, type });
+    const qr = await fetchPublicQrCodeByPortfolio({ id: portfolioId, type });
     if (!qr) {
       return res.status(404).json({ message: "QR code not found" });
     }
-    res.json(qr);
+    res.json(omitQrOwnerId(qr));
   } catch (err) {
     console.error("getPublicQrCodesByPortfolio error:", err);
+    if (err instanceof PublicBulkReadQueryError) {
+      return res.status(400).json({ message: "Invalid request" });
+    }
     res.status(500).json({ message: "Failed to fetch QR code" });
   }
 };
