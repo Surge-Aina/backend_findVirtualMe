@@ -568,13 +568,18 @@ exports.revertVersion = async (req, res) => {
     if (!isSiteDraftsEnabled()) {
       return res.status(404).json({ error: "Site drafts are not enabled", code: "DRAFTS_DISABLED" });
     }
+    const ownerId = req.user?._id || req.user?.id;
     const result = await portfolioDraftService.revertVersionToDraft(
       req.params.id,
-      req.params.versionNumber
+      req.params.versionNumber,
+      ownerId
     );
     if (!result) return res.status(404).json({ error: "Version not found" });
     res.json({ success: true, ...result });
   } catch (err) {
+    if (err?.name === "VersionRevertBackupError") {
+      return res.status(err.status || 400).json({ error: err.message, code: err.code });
+    }
     console.error("portfolio.revertVersion error");
     return sendPortfolioError(res, err, "Failed to revert version");
   }
