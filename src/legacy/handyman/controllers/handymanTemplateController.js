@@ -5,6 +5,14 @@
       redactPublicPortfolioDocument,
       mergeTestimonialsPreservingNonPublic,
     } = require("../../../shared/publicTestimonials");
+    const { isPublicBulkReadPrivacyEnabled } = require("../../../shared/config/publicBulkReadPrivacy");
+    const {
+      HANDYMAN_LIST_CAP,
+      PublicBulkReadQueryError,
+      isHandymanListAdmin,
+      handymanAuthUserId,
+      omitHandymanUserIdFromDoc,
+    } = require("../../../shared/publicBulkReadPrivacy");
 
     // Get a portfolio by its unique ID
     exports.getPortfolioById = async (req, res) => {
@@ -138,6 +146,9 @@
 
         res.json(updatedPortfolio);
     } catch (error) {
+        if (isPublicBulkReadPrivacyEnabled()) {
+        return res.status(500).json({ message: 'Error updating portfolio' });
+        }
         res.status(500).json({ message: 'Error updating portfolio', error });
     }
     };
@@ -145,11 +156,48 @@
     // List portfolios (optionally by userId)
     exports.listPortfolios = async (req, res) => {
     try {
+        if (!isPublicBulkReadPrivacyEnabled()) {
         const { userId } = req.query;
         const query = userId ? { userId } : {};
         const docs = await HandymanTemplate.find(query).sort({ createdAt: -1 });
-        res.json(docs.map((doc) => redactPublicPortfolioDocument(doc)));
+        return res.json(docs.map((doc) => redactPublicPortfolioDocument(doc)));
+        }
+
+        let docs;
+        if (isHandymanListAdmin(req.user)) {
+        const { userId } = req.query;
+        const query = userId ? { userId } : {};
+        docs = await HandymanTemplate.find(query).sort({ createdAt: -1 });
+        return res.json(docs.map((doc) => redactPublicPortfolioDocument(doc)));
+        }
+
+        const authId = handymanAuthUserId(req.user);
+        if (authId) {
+        const requested = req.query.userId;
+        if (requested && String(requested) !== authId) {
+            return res.json([]);
+        }
+        docs = await HandymanTemplate.find({ userId: authId })
+            .sort({ createdAt: -1 })
+            .limit(HANDYMAN_LIST_CAP);
+        return res.json(docs.map((doc) => redactPublicPortfolioDocument(doc)));
+        }
+
+        docs = await HandymanTemplate.find({ isPublic: true })
+        .sort({ createdAt: -1 })
+        .limit(HANDYMAN_LIST_CAP);
+        const payload = docs.map((doc) => {
+        const redacted = redactPublicPortfolioDocument(doc);
+        return omitHandymanUserIdFromDoc(redacted);
+        });
+        return res.json(payload);
     } catch (error) {
+        if (error instanceof PublicBulkReadQueryError) {
+        return res.status(400).json({ message: 'Invalid request' });
+        }
+        if (isPublicBulkReadPrivacyEnabled()) {
+        return res.status(500).json({ message: 'Error listing portfolios' });
+        }
         res.status(500).json({ message: 'Error listing portfolios', error });
     }
     };
