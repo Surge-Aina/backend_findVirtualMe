@@ -1,4 +1,4 @@
-const { errorDetailForLogCore } = require("../logSafeError");
+const { errorDetailForLogCore, errorMessageForLogCore } = require("../logSafeError");
 const { safeErrorForLog } = require("../safeError");
 
 const PII_EMAIL = "leak@example.test";
@@ -41,6 +41,13 @@ describe("safeErrorLoggingCore logging", () => {
     delete process.env.FEATURE_SAFE_ERROR_LOGGING_CORE_ENABLED;
     const err = makeCastError();
     expect(errorDetailForLogCore(err)).toBe(err);
+    expect(errorMessageForLogCore(err)).toBe(err.message);
+  });
+
+  it("preserves err?.message || err fallback when the core flag is off", () => {
+    delete process.env.FEATURE_SAFE_ERROR_LOGGING_CORE_ENABLED;
+    expect(errorMessageForLogCore({ message: "oops" })).toBe("oops");
+    expect(errorMessageForLogCore("plain")).toBe("plain");
   });
 
   it("redacts validation and cast errors when the core flag is on", () => {
@@ -55,5 +62,7 @@ describe("safeErrorLoggingCore logging", () => {
     expect(validation).toEqual(safeErrorForLog(makeValidationError()));
     expect(cast.path).toBe("_id");
     expect(cast.kind).toBe("ObjectId");
+    expect(errorMessageForLogCore(makeCastError())).toBe("Cast failed");
+    expect(errorMessageForLogCore(makeValidationError())).toBe("Validation failed");
   });
 });

@@ -17,8 +17,17 @@ function errorDetailForLogCore(err) {
   return isSafeErrorLoggingCoreEnabled() ? safeErrorForLog(err) : err;
 }
 
+/** Legacy `console.error(prefix, err?.message || err)` call sites under the core flag. */
+function errorMessageForLogCore(err) {
+  if (!isSafeErrorLoggingCoreEnabled()) {
+    return err?.message || err;
+  }
+  return safeErrorForLog(err).message;
+}
+
 module.exports = {
   errorDetailForLog,
   errorMessageForLog,
   errorDetailForLogCore,
+  errorMessageForLogCore,
 };

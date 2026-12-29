@@ -10,7 +10,10 @@ const accountsService = require("../account-teams/accounts.service");
 const { isSuperAdminUser } = require("../account-teams/superAdmin.service");
 const { logCrossAccountSuperAdminEdit } = require("../account-teams/accountAccess.service");
 const { isValidObjectIdParam } = require("../../shared/validation/objectIdParam");
-const { errorDetailForLogCore } = require("../../shared/logging/logSafeError");
+const {
+  errorDetailForLogCore,
+  errorMessageForLogCore,
+} = require("../../shared/logging/logSafeError");
 
 function sendPortfolioError(res, err, fallbackMessage) {
   if (err.code === 11000) {
@@ -493,7 +496,7 @@ exports.publishDraft = async (req, res) => {
       portfolio: result.portfolio,
     });
   } catch (err) {
-    console.error("portfolio.publishDraft error:", err?.message || err);
+    console.error("portfolio.publishDraft error:", errorMessageForLogCore(err));
     return sendPortfolioError(res, err, "Failed to publish draft");
   }
 };
@@ -536,7 +539,7 @@ exports.getVersionDiff = async (req, res) => {
       const status = err.status || 404;
       return res.status(status).json({ error: err.message, code: err.code || "error" });
     }
-    console.error("portfolio.getVersionDiff error", err?.message || err);
+    console.error("portfolio.getVersionDiff error", errorMessageForLogCore(err));
     res.status(500).json({ error: "Failed to compute version diff" });
   }
 };
