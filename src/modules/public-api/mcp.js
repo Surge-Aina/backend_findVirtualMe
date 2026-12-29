@@ -53,9 +53,14 @@ const {
   scrubMcpDiffPayload,
   mcpToolErrorPayload,
 } = require("./mcpSafeResponses");
+const { scrubMcpSiteToolsResponse } = require("./mcpContentScrub");
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
+}
+
+function siteToolsTextResult(value) {
+  return textResult(scrubMcpSiteToolsResponse(value));
 }
 
 function scopeError(scope) {
@@ -688,7 +693,7 @@ function registerSiteTools(server, auth, ctx) {
       }
       try {
         const data = await siteTools.createSite({ ownerId, template, title });
-        return textResult(data);
+        return siteToolsTextResult(data);
       } catch (err) {
         return toolErrorPayload(err);
       }
@@ -708,7 +713,7 @@ function registerSiteTools(server, auth, ctx) {
       }
       try {
         const data = await siteTools.getSiteContent({ ownerId, siteId });
-        return textResult(data);
+        return siteToolsTextResult(data);
       } catch (err) {
         return toolErrorPayload(err);
       }
@@ -736,7 +741,7 @@ function registerSiteTools(server, auth, ctx) {
           content,
           source: "mcp",
         });
-        return textResult(data);
+        return siteToolsTextResult(data);
       } catch (err) {
         return toolErrorPayload(err);
       }
@@ -764,7 +769,7 @@ function registerSiteTools(server, auth, ctx) {
           settings,
           source: "mcp",
         });
-        return textResult(data);
+        return siteToolsTextResult(data);
       } catch (err) {
         return toolErrorPayload(err);
       }
