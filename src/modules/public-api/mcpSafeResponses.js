@@ -64,6 +64,26 @@ function scrubMcpDiffPayload(data) {
   return out;
 }
 
+/** Application/MCP tool error codes safe to expose when FEATURE_MCP_SAFE_RESPONSES_ENABLED is on. */
+const KNOWN_MCP_APPLICATION_ERROR_CODES = new Set([
+  "invalid_cursor",
+  "invalid_limit",
+  "validation_error",
+  "not_found",
+  "conflict",
+  "forbidden",
+  "insufficient_scope",
+  "invalid_api_key",
+  "DRAFTS_REQUIRED",
+  "PLAN_LIMIT",
+  "plan_limit",
+  "method_not_allowed",
+]);
+
+function isKnownMcpApplicationErrorCode(code) {
+  return KNOWN_MCP_APPLICATION_ERROR_CODES.has(String(code));
+}
+
 function legacyToolErrorPayload(err) {
   const code = err.code || "internal_error";
   const message = err.message || "Request failed";
@@ -81,9 +101,8 @@ function isUnexpectedMcpToolError(err) {
   }
 
   const status = Number(err.status);
-  if (Number.isFinite(status)) {
-    if (status >= 500) return true;
-    if (status >= 400 && status < 500) return false;
+  if (Number.isFinite(status) && status >= 500) {
+    return true;
   }
 
   const codeRaw = err.code;
@@ -98,8 +117,11 @@ function isUnexpectedMcpToolError(err) {
   if (code === "internal_error") {
     return true;
   }
+  if (isKnownMcpApplicationErrorCode(code)) {
+    return false;
+  }
 
-  return false;
+  return true;
 }
 
 function isPreservedClientMcpError(err) {

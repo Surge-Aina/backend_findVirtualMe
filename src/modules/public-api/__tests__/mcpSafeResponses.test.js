@@ -124,6 +124,16 @@ describe("MCP safe responses", () => {
       }
     });
 
+    it("maps system error codes to internal_error when flag is on", () => {
+      process.env.FEATURE_MCP_SAFE_RESPONSES_ENABLED = "true";
+      const network = Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+      const timedOut = Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+      for (const err of [network, timedOut]) {
+        const payload = JSON.parse(mcpToolErrorPayload(err).content[0].text);
+        expect(payload).toEqual({ code: "internal_error", message: "internal_error" });
+      }
+    });
+
     it("returns generic internal_error for unexpected failures and preserves not_found", () => {
       const logSpy = jest.spyOn(console, "error").mockImplementation(() => {});
       const dup = new Error('E11000 duplicate key error collection: portfolios index: slug_1 dup key: { slug: "x" }');
