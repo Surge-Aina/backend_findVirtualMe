@@ -1,5 +1,8 @@
 const { text, attr, optionalHref, wrapSection, setActiveSectionWrapId } = require("./helpers");
 const { isCodeExportNavEnabled } = require("../../../shared/config/codeExportNav");
+const {
+  isCodeExportContentDetailsEnabled,
+} = require("../../../shared/config/codeExportContentDetails");
 const { renderSkills } = require("./renderSkills");
 const { renderExperience } = require("./renderExperience");
 const { renderEducation } = require("./renderEducation");
@@ -20,7 +23,7 @@ const { renderAccount } = require("./renderAccount");
 const { renderDashboardChart } = require("./renderDashboardChart");
 const { renderDashboardTable } = require("./renderDashboardTable");
 
-function renderHero(data) {
+function renderHeroBaseline(data) {
   const title = data.practiceName || data.headline || data.title || "Welcome";
   const subtitle = data.tagline || data.description || "";
   let inner = `<header class="fvm-hero"><h1>${text(title)}</h1>`;
@@ -29,7 +32,41 @@ function renderHero(data) {
   return wrapSection("fvm-hero-block", inner);
 }
 
-function renderSummary(data) {
+function renderHeroDetailed(data) {
+  const title = data.practiceName || data.headline || data.title || "Welcome";
+  const subtitle =
+    data.subtitle || data.tagline || data.description || "";
+  const heroImg = optionalHref(data.imageUrl);
+  let inner = `<header class="fvm-hero">`;
+  if (heroImg) {
+    inner += `<img class="fvm-hero-image" src="${attr(heroImg)}" alt="${attr(title)}" />`;
+  }
+  inner += `<h1>${text(title)}</h1>`;
+  if (subtitle) inner += `<p class="fvm-lead">${text(subtitle)}</p>`;
+  const primaryUrl = optionalHref(data.primaryButtonUrl || data.ctaUrl);
+  const secondaryUrl = optionalHref(data.secondaryButtonUrl);
+  const primaryLabel = data.primaryButtonText || data.ctaText;
+  const secondaryLabel = data.secondaryButtonText;
+  if (primaryUrl && primaryLabel) {
+    inner += `<p class="fvm-hero-actions"><a class="fvm-btn-primary" href="${attr(primaryUrl)}">${text(primaryLabel)}</a>`;
+    if (secondaryUrl && secondaryLabel) {
+      inner += ` <a class="fvm-btn-secondary" href="${attr(secondaryUrl)}">${text(secondaryLabel)}</a>`;
+    }
+    inner += "</p>";
+  } else if (secondaryUrl && secondaryLabel) {
+    inner += `<p class="fvm-hero-actions"><a class="fvm-btn-secondary" href="${attr(secondaryUrl)}">${text(secondaryLabel)}</a></p>`;
+  }
+  inner += "</header>";
+  return wrapSection("fvm-hero-block", inner);
+}
+
+function renderHero(data) {
+  return isCodeExportContentDetailsEnabled()
+    ? renderHeroDetailed(data)
+    : renderHeroBaseline(data);
+}
+
+function renderSummaryBaseline(data) {
   const name = data.name || data.title || "About";
   let inner = `<h2>${text(name)}</h2>`;
   if (data.title && data.name) inner += `<p class="fvm-subtitle">${text(data.title)}</p>`;
@@ -38,6 +75,25 @@ function renderSummary(data) {
   const img = optionalHref(data.profileImage);
   if (img) inner = `<img class="fvm-profile" src="${attr(img)}" alt="" />${inner}`;
   return wrapSection("fvm-about", inner);
+}
+
+function renderSummaryDetailed(data) {
+  const name = data.name || data.title || "About";
+  let inner = `<h2>${text(name)}</h2>`;
+  if (data.title && data.name) inner += `<p class="fvm-subtitle">${text(data.title)}</p>`;
+  const body = data.bio || data.summary || "";
+  if (body) inner += `<p>${text(body)}</p>`;
+  const resume = optionalHref(data.resumeUrl);
+  if (resume) inner += `<p><a href="${attr(resume)}">Resume</a></p>`;
+  const img = optionalHref(data.profileImage);
+  if (img) inner = `<img class="fvm-profile" src="${attr(img)}" alt="${attr(name)}" />${inner}`;
+  return wrapSection("fvm-about", inner);
+}
+
+function renderSummary(data) {
+  return isCodeExportContentDetailsEnabled()
+    ? renderSummaryDetailed(data)
+    : renderSummaryBaseline(data);
 }
 
 function renderServices(data) {
@@ -52,7 +108,7 @@ function renderServices(data) {
   return wrapSection("fvm-services", inner);
 }
 
-function renderGallery(data) {
+function renderGalleryBaseline(data) {
   const images = [];
   if (Array.isArray(data.facilityImages)) images.push(...data.facilityImages);
   if (Array.isArray(data.images)) images.push(...data.images);
@@ -63,6 +119,30 @@ function renderGallery(data) {
   }
   inner += "</div>";
   return wrapSection("fvm-gallery", inner);
+}
+
+function renderGalleryDetailed(data) {
+  const images = [];
+  if (Array.isArray(data.facilityImages)) images.push(...data.facilityImages);
+  if (Array.isArray(data.images)) images.push(...data.images);
+  let inner = `<h2>${text(data.sectionTitle || "Gallery")}</h2><div class="fvm-gallery">`;
+  for (const img of images) {
+    const record = typeof img === "string" ? { url: img } : img || {};
+    const src = optionalHref(record.url || record.src || (typeof img === "string" ? img : null));
+    if (!src) continue;
+    const altText = record.caption || record.alt || "";
+    inner += `<figure><img src="${attr(src)}" alt="${attr(altText)}" />`;
+    if (record.caption) inner += `<figcaption>${text(record.caption)}</figcaption>`;
+    inner += "</figure>";
+  }
+  inner += "</div>";
+  return wrapSection("fvm-gallery", inner);
+}
+
+function renderGallery(data) {
+  return isCodeExportContentDetailsEnabled()
+    ? renderGalleryDetailed(data)
+    : renderGalleryBaseline(data);
 }
 
 function renderTestimonials(data) {
@@ -127,7 +207,7 @@ function renderHours(data) {
   return wrapSection("fvm-hours", inner);
 }
 
-function renderContact(data) {
+function renderContactBaseline(data) {
   let inner = `<h2>${text(data.sectionTitle || data.buttonText || "Contact")}</h2><div class="fvm-contact">`;
   if (data.phone) inner += `<p>Phone: ${text(data.phone)}</p>`;
   if (data.email) inner += `<p>Email: ${text(data.email)}</p>`;
@@ -141,6 +221,34 @@ function renderContact(data) {
   if (website) inner += `<p><a href="${attr(website)}">Website</a></p>`;
   inner += "</div>";
   return wrapSection("fvm-contact", inner);
+}
+
+function renderContactDetailed(data) {
+  let inner = `<h2>${text(data.sectionTitle || data.buttonText || "Contact")}</h2><div class="fvm-contact">`;
+  if (data.subtitle) inner += `<p class="fvm-subtitle">${text(data.subtitle)}</p>`;
+  if (data.phone) inner += `<p>Phone: ${text(data.phone)}</p>`;
+  if (data.email) inner += `<p>Email: ${text(data.email)}</p>`;
+  if (typeof data.address === "string" && data.address.trim()) {
+    inner += `<p>${text(data.address)}</p>`;
+  } else if (data.address && typeof data.address === "object") {
+    const parts = [data.address.street, data.address.city, data.address.state, data.address.zip].filter(
+      Boolean
+    );
+    if (parts.length) inner += `<p>${text(parts.join(", "))}</p>`;
+  }
+  if (data.location) inner += `<p>${text(data.location)}</p>`;
+  if (data.hours) inner += `<p>Hours: ${text(data.hours)}</p>`;
+  if (data.note) inner += `<p>${text(data.note)}</p>`;
+  const website = optionalHref(data.website);
+  if (website) inner += `<p><a href="${attr(website)}">Website</a></p>`;
+  inner += "</div>";
+  return wrapSection("fvm-contact", inner);
+}
+
+function renderContact(data) {
+  return isCodeExportContentDetailsEnabled()
+    ? renderContactDetailed(data)
+    : renderContactBaseline(data);
 }
 
 function renderFallback(type, data) {
