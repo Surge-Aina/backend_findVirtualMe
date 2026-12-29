@@ -17,6 +17,26 @@ mountMcp(mcpApp);
 const FLAG = "FEATURE_MCP_SAFE_RESPONSES_ENABLED";
 const flagSnapshot = process.env[FLAG];
 
+/** Application error codes surfaced by existing MCP tools (not system/driver codes). */
+const MCP_TOOL_KNOWN_APPLICATION_ERROR_CODES = [
+  { code: "invalid_cursor", status: undefined, message: "cursor is invalid" },
+  { code: "invalid_limit", status: undefined, message: "limit must be an integer from 1 to 100" },
+  { code: "validation_error", status: 400, message: "settings must be an object" },
+  { code: "not_found", status: 404, message: "Site not found" },
+  { code: "conflict", status: 409, message: "slug already in use" },
+  { code: "forbidden", status: 403, message: "Forbidden" },
+  { code: "DRAFTS_REQUIRED", status: 403, message: "Site drafts must be enabled" },
+  { code: "insufficient_scope", status: 403, message: "Missing scope" },
+  { code: "invalid_api_key", status: 401, message: "Invalid or revoked API key" },
+  { code: "unauthorized", status: 401, message: "Authentication required" },
+  { code: "key_revoked", status: 409, message: "Revoked API keys cannot be rotated" },
+  { code: "PLAN_LIMIT", status: 402, message: "Plan limit reached" },
+  { code: "plan_limit", status: 402, message: "Plan limit reached" },
+  { code: "method_not_allowed", status: 405, message: "MCP requests must use POST" },
+  { code: "unknown_component", status: 400, message: "Unknown component type" },
+  { code: "invalid_component_config", status: 400, message: "Invalid component config" },
+];
+
 describe("MCP safe responses", () => {
   afterEach(() => {
     if (flagSnapshot === undefined) delete process.env[FLAG];
@@ -100,27 +120,25 @@ describe("MCP safe responses", () => {
       expect(scrubbed.changes[0].path).toBe("settings.title");
     });
 
-    it("preserves known client validation errors from existing tools", () => {
-      const cases = [
-        { err: Object.assign(new Error("cursor is invalid"), { code: "invalid_cursor" }), code: "invalid_cursor" },
-        { err: Object.assign(new Error("limit must be an integer from 1 to 100"), { code: "invalid_limit" }), code: "invalid_limit" },
-        { err: { code: "validation_error", status: 400, message: "settings must be an object" }, code: "validation_error" },
-        { err: { code: "not_found", status: 404, message: "Site not found" }, code: "not_found" },
-        { err: { code: "conflict", status: 409, message: "slug already in use" }, code: "conflict" },
-        { err: { code: "forbidden", status: 403, message: "Forbidden" }, code: "forbidden" },
-        { err: { code: "DRAFTS_REQUIRED", status: 403, message: "Site drafts must be enabled" }, code: "DRAFTS_REQUIRED" },
-        { err: { code: "insufficient_scope", status: 403, message: "Missing scope" }, code: "insufficient_scope" },
-      ];
-
-      for (const { err, code } of cases) {
+    it("preserves every known MCP application error code when flag is on", () => {
+      for (const { code, status, message } of MCP_TOOL_KNOWN_APPLICATION_ERROR_CODES) {
+        const err = Object.assign(new Error(message), { code });
+        if (status !== undefined) err.status = status;
         const payload = JSON.parse(mcpToolErrorPayload(err).content[0].text);
-        expect(payload).toEqual(
-          expect.objectContaining({
-            code,
-            message: expect.any(String),
-          })
-        );
+        expect(payload.code).toBe(code);
+        expect(payload.message).toEqual(expect.any(String));
         expect(payload.code).not.toBe("internal_error");
+      }
+    });
+
+    it("maps system error codes to internal_error when flag is on", () => {
+      process.env.FEATURE_MCP_SAFE_RESPONSES_ENABLED = "true";
+      const network = Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+      const timedOut = Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+      const notFoundHost = Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" });
+      for (const err of [network, timedOut, notFoundHost]) {
+        const payload = JSON.parse(mcpToolErrorPayload(err).content[0].text);
+        expect(payload).toEqual({ code: "internal_error", message: "internal_error" });
       }
     });
 
