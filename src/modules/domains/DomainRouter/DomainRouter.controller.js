@@ -26,13 +26,11 @@ const {
 } = require("../../../shared/utils/platformSubdomain");
 const { errorDetailForLogOnboarding } = require("../../../shared/logging/logSafeError");
 
-function hostingProviderForDomainRecord(existing) {
-  if (existing?.hostingProvider) return existing.hostingProvider;
-  return getDomainProviderName();
-}
-
 function rejectInvalidPortfolioId(portfolioId) {
-  if (portfolioId == null || portfolioId === "") return null;
+  if (portfolioId === undefined) return null;
+  if (portfolioId === null || portfolioId === "") {
+    return { message: "Invalid portfolioId", status: 400 };
+  }
   if (Array.isArray(portfolioId) || (typeof portfolioId === "object" && portfolioId !== null)) {
     return { message: "Invalid portfolioId", status: 400 };
   }
@@ -41,6 +39,21 @@ function rejectInvalidPortfolioId(portfolioId) {
     return { message: "Invalid portfolioId", status: 400 };
   }
   return null;
+}
+
+async function resolvePortfolioAttachment(user, portfolioId) {
+  if (isByodOwnedPortfolioAttachEnabled()) {
+    const portfolio = await resolveOwnedPortfolioMeta(user, portfolioId, {
+      allowOwnedPortfolioLookup: true,
+    });
+    if (!portfolio) return null;
+    return { portfolioId: portfolio.portfolioId, portfolioType: portfolio.portfolioType };
+  }
+  const portfolio = user.portfolios.find(
+    (p) => p.portfolioId?.toString() === portfolioId.toString()
+  );
+  if (!portfolio) return null;
+  return { portfolioId, portfolioType: portfolio.portfolioType };
 }
 
 // ----------------- CREATE -----------------
@@ -56,6 +69,12 @@ exports.createDomainRoute = async (req, res) => {
       const domainCheck = validateCustomDomainHostname(domain);
       if (!domainCheck.ok) {
         return res.status(domainCheck.status).json({ message: domainCheck.error });
+      }
+      if (req.body.portfolioId !== undefined) {
+        const portfolioErr = rejectInvalidPortfolioId(req.body.portfolioId);
+        if (portfolioErr) {
+          return res.status(portfolioErr.status).json({ message: portfolioErr.message });
+        }
       }
     }
 
@@ -182,137 +201,141 @@ exports.updateDomainRoute = async (req, res) => {
   }
 
   let hostnameChanged = false;
+  let normalizedDomain;
+  let portfolioAttachment = null;
+  const userRecordBeforeWrites = hardened
+    ? await User.findById(userId).select("domains").lean()
+    : null;
+  const existingBeforeRename = hardened
+    ? isByodCanonicalDomainEnabled()
+      ? findUserDomainByHostname(userRecordBeforeWrites?.domains || [], previousDomain)
+      : (userRecordBeforeWrites?.domains || []).find((d) => d.domain === previousDomain)
+    : null;
 
-    // Domain update with collision check
-    if (domain) {
-      const normalized = hardened
-        ? normalizeDomain(validateCustomDomainHostname(domain).hostname || domain)
-        : normalizeDomain(domain);
-      hostnameChanged = hardened && normalizeDomain(previousDomain) !== normalized;
+  if (domain) {
+    normalizedDomain = hardened
+      ? normalizeDomain(validateCustomDomainHostname(domain).hostname || domain)
+      : normalizeDomain(domain);
+    hostnameChanged = hardened && normalizeDomain(previousDomain) !== normalizedDomain;
 
-      const existing = await DomainRoute.findOne({
-        domain: normalized,
-        _id: { $ne: route._id }
+    const existingRoute = await DomainRoute.findOne({
+      domain: normalizedDomain,
+      _id: { $ne: route._id },
+    });
+
+    if (existingRoute) {
+      return res.status(409).json({
+        message: "Domain already mapped",
       });
+    }
+  }
 
-      if (existing) {
-        return res.status(409).json({
-          message: "Domain already mapped"
-        });
-      }
+  if (portfolioId) {
+    portfolioAttachment = await resolvePortfolioAttachment(user, portfolioId);
+    if (!portfolioAttachment) {
+      return res.status(403).json({
+        message: "You do not own this portfolio",
+      });
+    }
+  }
 
-      route.domain = normalized;
+  if (domain) {
+    route.domain = normalizedDomain;
+  }
+
+  if (hardened && hostnameChanged) {
+    await User.updateOne({ _id: userId }, { $pull: { domains: { domain: previousDomain } } });
+    route.isActive = false;
+  }
+
+  if (portfolioAttachment) {
+    route.portfolioId = portfolioAttachment.portfolioId;
+    route.portfolioType = portfolioAttachment.portfolioType;
+  }
+
+  if (typeof isActive === "boolean") {
+    route.isActive = isActive;
+  }
+
+  if (notes !== undefined) {
+    route.notes = notes;
+  }
+
+  route.updatedBy = userId;
+  await route.save();
+
+  if (route.domain) {
+    const userRecord = await User.findById(userId).select("domains").lean();
+    const existing = isByodCanonicalDomainEnabled()
+      ? findUserDomainByHostname(userRecord?.domains || [], route.domain)
+      : (userRecord?.domains || []).find((d) => d.domain === route.domain);
+    const metaForType = hostnameChanged ? existingBeforeRename : existing;
+    let dnsConfigured = existing?.dnsConfigured === true;
+    let status = existing?.status || "pending_verification";
+
+    if (hostnameChanged) {
+      dnsConfigured = false;
+      status = "pending";
     }
 
-    if (hardened && hostnameChanged) {
-      await User.updateOne({ _id: userId }, { $pull: { domains: { domain: previousDomain } } });
-      route.isActive = false;
-    }
+    const requestedDeactivate = isActive === false;
 
-    // Portfolio update — verify ownership and refresh routing fields
     if (portfolioId) {
-      if (isByodOwnedPortfolioAttachEnabled()) {
-        const portfolio = await resolveOwnedPortfolioMeta(user, portfolioId, {
-          allowOwnedPortfolioLookup: true,
-        });
-        if (!portfolio) {
-          return res.status(403).json({
-            message: "You do not own this portfolio",
-          });
+      const verifyProvider = hardened ? getHostingDomainProvider() : vercelService;
+      try {
+        const verified = await verifyProvider.verifyDomain(route.domain);
+        dnsConfigured = verified.verified === true;
+        status = dnsConfigured ? "active" : hostnameChanged ? "pending" : "pending_verification";
+        if (hardened && dnsConfigured && !requestedDeactivate) {
+          route.isActive = true;
+          await route.save();
         }
-        route.portfolioId = portfolio.portfolioId;
-        route.portfolioType = portfolio.portfolioType;
-      } else {
-        const portfolio = user.portfolios.find(
-          (p) => p.portfolioId?.toString() === portfolioId.toString()
-        );
-        if (!portfolio) {
-          return res.status(403).json({
-            message: "You do not own this portfolio",
-          });
-        }
-        route.portfolioId = portfolioId;
-        route.portfolioType = portfolio.portfolioType;
-      }
-    }
-
-    if (typeof isActive === "boolean") {
-      route.isActive = isActive;
-    }
-
-    if (notes !== undefined) {
-      route.notes = notes;
-    }
-
-    route.updatedBy = userId;
-    await route.save();
-
-    if (route.domain) {
-      const userRecord = await User.findById(userId).select("domains").lean();
-      const existing = isByodCanonicalDomainEnabled()
-        ? findUserDomainByHostname(userRecord?.domains || [], route.domain)
-        : (userRecord?.domains || []).find((d) => d.domain === route.domain);
-      let dnsConfigured = existing?.dnsConfigured === true;
-      let status = existing?.status || "pending_verification";
-
-      if (hostnameChanged) {
+      } catch (_verifyErr) {
         dnsConfigured = false;
-        status = "pending";
-      }
-
-      if (portfolioId) {
-        const verifyProvider = hardened ? getHostingDomainProvider() : vercelService;
-        try {
-          const verified = await verifyProvider.verifyDomain(route.domain);
-          dnsConfigured = verified.verified === true;
-          status = dnsConfigured ? "active" : hostnameChanged ? "pending" : "pending_verification";
-          if (hardened && dnsConfigured) {
-            route.isActive = true;
-            await route.save();
-          }
-        } catch (_verifyErr) {
-          dnsConfigured = false;
-          if (hostnameChanged) {
-            status = "pending";
-          } else if (existing?.status) {
-            status = existing.status === "active" ? "pending_verification" : existing.status;
-          } else {
-            status = "pending_verification";
-          }
+        if (hostnameChanged) {
+          status = "pending";
+        } else if (existing?.status) {
+          status = existing.status === "active" ? "pending_verification" : existing.status;
+        } else {
+          status = "pending_verification";
         }
       }
-
-      const options = {
-        type: existing?.type || "platform",
-        status,
-        dnsConfigured,
-        registeredAt: existing?.registeredAt || route.createdAt,
-        hostingProvider: hardened
-          ? hostingProviderForDomainRecord(existing)
-          : existing?.hostingProvider,
-      };
-
-      if (!hostnameChanged) {
-        options.dnsRecords = existing?.dnsRecords;
-        options.dnsInstructions = existing?.dnsInstructions;
-        options.apexGuidance = existing?.apexGuidance;
-      }
-
-      await addDomainToUser(userId, route.domain, route.portfolioId, options);
     }
+
+    let hostingProvider = existing?.hostingProvider;
+    if (hardened && (hostnameChanged || !existing)) {
+      hostingProvider = getDomainProviderName();
+    }
+
+    const options = {
+      type: metaForType?.type || existing?.type || "platform",
+      status,
+      dnsConfigured,
+      registeredAt: existing?.registeredAt || metaForType?.registeredAt || route.createdAt,
+      hostingProvider,
+    };
+
+    if (!hostnameChanged) {
+      options.dnsRecords = existing?.dnsRecords;
+      options.dnsInstructions = existing?.dnsInstructions;
+      options.apexGuidance = existing?.apexGuidance;
+    }
+
+    await addDomainToUser(userId, route.domain, route.portfolioId, options);
+  }
 
     res.json(route);
   } catch (err) {
     console.error("Update domain route error:", errorDetailForLogOnboarding(err));
-    if (isDomainRouteWriteHardeningEnabled() && (err.code === 11000 || err.code === "11000")) {
-      return res.status(409).json({ message: "Domain already mapped" });
+    if (isDomainRouteWriteHardeningEnabled()) {
+      if (err.code === 11000 || err.code === "11000") {
+        return res.status(409).json({ message: "Domain already mapped" });
+      }
+      const status = err.status || 500;
+      const message = status >= 500 ? "Server error" : err.message || "Server error";
+      return res.status(status).json({ message });
     }
-    const status = err.status || 500;
-    const message =
-      isDomainRouteWriteHardeningEnabled() && status >= 500
-        ? "Server error"
-        : err.message || "Server error";
-    res.status(status).json({ message });
+    res.status(500).json({ message: "Server error" });
   }
 };
 
