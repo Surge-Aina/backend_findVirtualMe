@@ -1,7 +1,9 @@
+const mongoose = require("mongoose");
 const Portfolio = require("./models/Portfolio");
 const PortfolioDraft = require("./models/PortfolioDraft");
 const PortfolioVersion = require("./models/PortfolioVersion");
 const { notifySitePublished, notifyBusinessProfileUpdated } = require("../public-api/lifecycleEvents");
+const { isVersionRestoreStabilityEnabled } = require("../../shared/config/versionRestoreStability");
 const MAX_VERSIONS_PER_SITE = 20;
 
 function portfolioService() {
@@ -188,6 +190,57 @@ function sectionsForVersionSnapshot(sections) {
     sectionRef: s._id != null ? String(s._id) : "",
     type: s.type,
     order: s.order,
+    visible: s.visible !== false,
+    data: cloneJson(s.data),
+  }));
+}
+
+function isValidSectionObjectIdString(value) {
+  if (value == null) return false;
+  const text = String(value).trim();
+  if (!text || !mongoose.Types.ObjectId.isValid(text)) return false;
+  return String(new mongoose.Types.ObjectId(text)) === text;
+}
+
+function sectionsFromVersionSnapshotForDraft(snapshotSections) {
+  const usedIds = new Set();
+  return (snapshotSections || []).map((s, index) => {
+    const refs = [s.sectionRef, s._id]
+      .filter((v) => v != null && String(v).trim() !== "")
+      .map((v) => String(v).trim());
+
+    let chosenId = null;
+    for (const ref of refs) {
+      if (isValidSectionObjectIdString(ref) && !usedIds.has(ref)) {
+        chosenId = ref;
+        break;
+      }
+    }
+
+    if (!chosenId) {
+      return {
+        type: s.type,
+        order: s.order ?? index,
+        visible: s.visible !== false,
+        data: cloneJson(s.data),
+      };
+    }
+
+    usedIds.add(chosenId);
+    return {
+      _id: new mongoose.Types.ObjectId(chosenId),
+      type: s.type,
+      order: s.order ?? index,
+      visible: s.visible !== false,
+      data: cloneJson(s.data),
+    };
+  });
+}
+
+function legacySectionsFromVersionSnapshotForDraft(snapshotSections) {
+  return (snapshotSections || []).map((s, index) => ({
+    type: s.type,
+    order: s.order ?? index,
     visible: s.visible !== false,
     data: cloneJson(s.data),
   }));
@@ -430,7 +483,28 @@ async function pruneVersions(portfolioId) {
 
   if (versions.length <= MAX_VERSIONS_PER_SITE) return;
 
-  const toDelete = versions.slice(MAX_VERSIONS_PER_SITE);
+  let toDelete;
+  if (isVersionRestoreStabilityEnabled()) {
+    const keepIds = new Set(
+      versions.slice(0, MAX_VERSIONS_PER_SITE).map((v) => String(v._id))
+    );
+    const portfolio = await Portfolio.findById(portfolioId)
+      .select("publishedVersionNumber")
+      .lean();
+    const publishedNumber = portfolio?.publishedVersionNumber;
+    if (publishedNumber != null) {
+      const publishedRow = versions.find((v) => v.versionNumber === publishedNumber);
+      if (publishedRow) {
+        keepIds.add(String(publishedRow._id));
+      }
+    }
+    toDelete = versions.filter((v) => !keepIds.has(String(v._id)));
+  } else {
+    toDelete = versions.slice(MAX_VERSIONS_PER_SITE);
+  }
+
+  if (toDelete.length === 0) return;
+
   const ids = toDelete.map((v) => v._id);
   await PortfolioVersion.deleteMany({ _id: { $in: ids } });
 }
@@ -583,12 +657,9 @@ async function revertVersionToDraft(portfolioId, versionNumber) {
   draft.pageBannerDefaults = cloneJson(snap.pageBannerDefaults);
   draft.navBrand = cloneJson(snap.navBrand);
   draft.subUserSettings = cloneJson(snap.subUserSettings);
-  draft.sections = (snap.sections || []).map((s, index) => ({
-    type: s.type,
-    order: s.order ?? index,
-    visible: s.visible !== false,
-    data: cloneJson(s.data),
-  }));
+  draft.sections = isVersionRestoreStabilityEnabled()
+    ? sectionsFromVersionSnapshotForDraft(snap.sections)
+    : legacySectionsFromVersionSnapshotForDraft(snap.sections);
   draft.source = "owner";
   draft.approvalState = "pending_owner";
 
