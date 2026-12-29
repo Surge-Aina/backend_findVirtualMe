@@ -160,6 +160,40 @@ describe("MCP draft readiness (W12-2)", () => {
       expect(visibility.hint).toMatch(/first publish will make/i);
     });
 
+    it("reports private when portfolio row is public but draft is private (aligns with publish)", async () => {
+      const owner = await createOwner();
+      const site = await Portfolio.create({
+        owner: owner._id,
+        template: "agent",
+        slug: `pub-row-${nonce()}`,
+        title: "Site",
+        visibility: "public",
+        sections: heroSection(),
+      });
+      await PortfolioDraft.create({
+        portfolioId: site._id,
+        slug: site.slug,
+        visibility: "private",
+        sections: heroSection(),
+      });
+
+      const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
+      const ctx = computeDraftReadinessContext(site.toObject(), draft);
+      expect(ctx.firstPublishWillMakePublic).toBe(false);
+      const visibility = visibilityReadinessCheck(ctx);
+      expect(visibility.ok).toBe(false);
+      expect(visibility.hint).toMatch(/private/i);
+      expect(visibility.hint).not.toMatch(/first publish will make/i);
+
+      const result = await validateSiteReadiness({
+        userId: owner._id,
+        siteId: site._id,
+      });
+      const visibilityCheck = result.checks.find((c) => c.id === "visibility");
+      expect(visibilityCheck.ok).toBe(false);
+      expect(visibilityCheck.hint).toMatch(/private/i);
+    });
+
     it("keeps private warning when the owner explicitly chose private", async () => {
       const owner = await createOwner();
       const site = await Portfolio.create({
