@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { isLegacyPublicSubmissionsHardeningEnabled } = require('../../../shared/config/legacyPublicSubmissionsHardening');
 
 // Get the main portfolio data
 const getPortfolio = async (req, res) => {
@@ -179,7 +180,11 @@ const getTestimonials = async (req, res) => {
     if (!portfolio) {
       return res.json({ testimonials: [] });
     }
-    res.json({ testimonials: portfolio.testimonials || [] });
+    let testimonials = portfolio.testimonials || [];
+    if (isLegacyPublicSubmissionsHardeningEnabled()) {
+      testimonials = testimonials.filter((entry) => entry && entry.approved !== false);
+    }
+    res.json({ testimonials });
   } catch (error) {
     console.error('Error fetching testimonials:', error);
     res.status(500).json({ error: 'Failed to fetch testimonials' });
@@ -189,7 +194,9 @@ const getTestimonials = async (req, res) => {
 // Submit a testimonial
 const submitTestimonial = async (req, res) => {
   try {
-    const testimonialData = req.body;
+    const testimonialData = isLegacyPublicSubmissionsHardeningEnabled()
+      ? { ...req.body, approved: false, pending: true }
+      : req.body;
     
     const db = mongoose.connection.db;
     const collection = db.collection('datascientistportfolios');
