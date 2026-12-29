@@ -6,6 +6,7 @@ const User = require("../../../shared/models/User");
 const { onboardingSessionId } = require("../onboardingSession");
 const { parseResumeLocally, sanitizePortfolio } = require("../parseResumeLocally");
 const { isValidObjectIdParam } = require("../../../shared/validation/objectIdParam");
+const { errorDetailForLogExtended } = require("../../../shared/logging/logSafeError");
 
 const ONBOARDING_EMAIL_DOMAIN = "onboarding.invalid";
 const MAX_JOB_TEXT = 20000;
@@ -156,7 +157,7 @@ exports.getAllPortfolios = async(req, res) => {
         }
         res.status(200).json(portfolios);
     } catch (error) {
-        console.error("Error getting portfolios:", error);
+        console.error("Error getting portfolios:", errorDetailForLogExtended(error));
         res.status(500).json({ message: "Error getting portfolios" });
     }
 };
@@ -205,7 +206,7 @@ exports.addPortfolio = async(req, res) => {
         await newPortfolio.save();
         res.status(201).json(newPortfolio);
     } catch (error) {
-        console.error("error adding portfolio", error);
+        console.error("error adding portfolio", errorDetailForLogExtended(error));
         res.status(500).json({ message: "error adding portfolio" });
     }
 };
@@ -439,7 +440,7 @@ exports.uploadProfileImage = async (req, res) => {
         portfolio,
         });
     } catch (error) {
-        console.error("Error uploading profile image:", error);
+        console.error("Error uploading profile image:", errorDetailForLogExtended(error));
         return res.status(500).json({ message: "Error uploading profile image" });
     }
 };
@@ -490,7 +491,7 @@ exports.uploadResume = async (req, res) => {
         portfolio,
         });
     } catch (error) {
-        console.error("Error uploading resume:", error);
+        console.error("Error uploading resume:", errorDetailForLogExtended(error));
         return res.status(500).json({ message: "Error uploading resume" });
     }
 };
