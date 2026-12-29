@@ -1,5 +1,5 @@
 const DomainRoute = require("./DomainRouter.model");
-const { normalizeDomain } = require("./utils/domainHelpers");
+const { normalizeDomain, getPortfolioMeta } = require("./utils/domainHelpers");
 const { resolveOwnedPortfolioMeta } = require("./utils/ownedPortfolioMeta");
 
 exports.createDomainMapping = async ({
@@ -19,15 +19,26 @@ exports.createDomainMapping = async ({
   let portfolioType = null;
 
   if (portfolioId) {
-    const portfolio = await resolveOwnedPortfolioMeta(user, portfolioId, {
-      allowOwnedPortfolioLookup,
-    });
-    if (!portfolio) {
-      const err = new Error("You do not own this portfolio");
-      err.status = 403;
-      throw err;
+    if (allowOwnedPortfolioLookup) {
+      const portfolio = await resolveOwnedPortfolioMeta(user, portfolioId, {
+        allowOwnedPortfolioLookup: true,
+      });
+      if (!portfolio) {
+        const err = new Error("You do not own this portfolio");
+        err.status = 403;
+        throw err;
+      }
+      portfolioType = portfolio.portfolioType;
+      portfolioId = portfolio.portfolioId;
+    } else {
+      const portfolio = getPortfolioMeta(user, portfolioId);
+      if (!portfolio) {
+        const err = new Error("You do not own this portfolio");
+        err.status = 403;
+        throw err;
+      }
+      portfolioType = portfolio.portfolioType;
     }
-    portfolioType = portfolio.portfolioType;
   }
 
   const existing = await DomainRoute.findOne({

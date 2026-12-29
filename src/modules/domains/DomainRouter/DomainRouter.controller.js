@@ -1,7 +1,7 @@
 const DomainRoute = require("./DomainRouter.model");
 const axios = require("axios");
 const { createDomainMapping } = require("./DomainRouter.service");
-const { normalizeDomain } = require("./utils/domainHelpers");
+const { normalizeDomain, getPortfolioMeta } = require("./utils/domainHelpers");
 const { resolveOwnedPortfolioMeta } = require("./utils/ownedPortfolioMeta");
 const { isByodOwnedPortfolioAttachEnabled } = require("../../../shared/config/byodOwnedPortfolioAttach");
 const { addDomainToUser } = require("../domain.service");
@@ -24,7 +24,8 @@ exports.createDomainRoute = async (req, res) => {
       domain: req.body.domain,
       portfolioId: req.body.portfolioId,
       notes: req.body.notes,
-      user: req.user
+      user: req.user,
+      allowOwnedPortfolioLookup: isByodOwnedPortfolioAttachEnabled(),
     });
 
     res.status(201).json(mapping);
@@ -119,17 +120,29 @@ exports.updateDomainRoute = async (req, res) => {
 
     // Portfolio update — verify ownership and refresh routing fields
     if (portfolioId) {
-      const portfolio = await resolveOwnedPortfolioMeta(user, portfolioId, {
-        allowOwnedPortfolioLookup: isByodOwnedPortfolioAttachEnabled(),
-      });
-      if (!portfolio) {
-        return res.status(403).json({
-          message: "You do not own this portfolio"
+      if (isByodOwnedPortfolioAttachEnabled()) {
+        const portfolio = await resolveOwnedPortfolioMeta(user, portfolioId, {
+          allowOwnedPortfolioLookup: true,
         });
+        if (!portfolio) {
+          return res.status(403).json({
+            message: "You do not own this portfolio",
+          });
+        }
+        route.portfolioId = portfolio.portfolioId;
+        route.portfolioType = portfolio.portfolioType;
+      } else {
+        const portfolio = user.portfolios.find(
+          (p) => p.portfolioId?.toString() === portfolioId.toString()
+        );
+        if (!portfolio) {
+          return res.status(403).json({
+            message: "You do not own this portfolio",
+          });
+        }
+        route.portfolioId = portfolioId;
+        route.portfolioType = portfolio.portfolioType;
       }
-
-      route.portfolioId = portfolio.portfolioId;
-      route.portfolioType = portfolio.portfolioType;
     }
 
     if (typeof isActive === "boolean") {

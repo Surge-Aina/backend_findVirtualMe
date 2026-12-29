@@ -1,3 +1,9 @@
+/**
+ * Flag-off behavior must match origin/main portfolio lookup (no ownedPortfolioMeta path).
+ * Expected status codes below were derived from main's logic in a local node script
+ * (user.portfolios.find with portfolioId.toString() for PATCH; getPortfolioMeta after
+ * a single portfolioId[0] unwrap for POST /custom).
+ */
 const mongoose = require("mongoose");
 const request = require("supertest");
 const express = require("express");
@@ -19,10 +25,20 @@ jest.mock("../vercel.service", () => ({
   removeDomain: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock("../domain.service", () => {
+  const actual = jest.requireActual("../domain.service");
+  return {
+    ...actual,
+    addDomainToUser: jest.fn().mockResolvedValue(undefined),
+  };
+});
+
 const cloudflare = require("../cloudflare.service");
 const DomainRoute = require("../DomainRouter/DomainRouter.model");
 const domainService = require("../domain.service");
+const User = require("../../../shared/models/User");
 const { updateDomainRoute } = require("../DomainRouter/DomainRouter.controller");
+const { addDomainToUser } = require("../domain.service");
 
 const app = express();
 app.use(express.json());
@@ -38,6 +54,51 @@ app.patch("/api/domains/router/:id", updateDomainRoute);
 
 const savedByod = process.env.FEATURE_BYOD_OWNED_PORTFOLIO_ATTACH_ENABLED;
 
+// Hard-coded from main (c4b7f386) portfolio matching behavior.
+const MAIN_FLAG_OFF_EXPECTATIONS = {
+  update: {
+    plainLegacyId: 200,
+    oneElementLegacyArray: 200,
+    nestedOneElementArray: 200,
+    legacyPlusOtherId: 403,
+    objectIdInstance: 200,
+  },
+  add: {
+    plainLegacyId: 200,
+    oneElementLegacyArray: 200,
+    nestedOneElementArray: 403,
+    legacyPlusOtherId: 200,
+    objectIdInstance: 200,
+  },
+};
+
+function buildUser(legacyId) {
+  return {
+    _id: new mongoose.Types.ObjectId(),
+    portfolios: [{ portfolioId: legacyId, portfolioType: "photographer" }],
+  };
+}
+
+function mockUpdateRoute(routeId, user) {
+  const savedRoute = {
+    _id: routeId,
+    domain: "parity-update.example.test",
+    portfolioId: null,
+    userId: { equals: jest.fn().mockReturnValue(true) },
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    save: jest.fn().mockImplementation(function save() {
+      return Promise.resolve(this);
+    }),
+  };
+  DomainRoute.findById = jest.fn().mockResolvedValue(savedRoute);
+  User.findById = jest.fn().mockReturnValue({
+    select: jest.fn().mockReturnValue({
+      lean: jest.fn().mockResolvedValue({ domains: [] }),
+    }),
+  });
+  return savedRoute;
+}
+
 describe("BYOD attach flag-off parity with main", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -47,6 +108,7 @@ describe("BYOD attach flag-off parity with main", () => {
     DomainRoute.create = jest.fn().mockImplementation((doc) =>
       Promise.resolve({ ...doc, _id: new mongoose.Types.ObjectId() })
     );
+    DomainRoute.deleteOne = jest.fn().mockResolvedValue(undefined);
   });
 
   afterAll(() => {
@@ -54,43 +116,60 @@ describe("BYOD attach flag-off parity with main", () => {
     else process.env.FEATURE_BYOD_OWNED_PORTFOLIO_ATTACH_ENABLED = savedByod;
   });
 
-  it("POST /custom with nested one-element portfolioId array returns 403 and does not call provider", async () => {
-    const portfolioId = new mongoose.Types.ObjectId();
-    const res = await request(app)
-      .post("/api/domains/custom")
-      .send({
-        domain: "nested-array.example.test",
-        portfolioId: [[portfolioId]],
-        user: {
-          _id: "user123",
-          portfolios: [{ portfolioId, portfolioType: "agent" }],
-        },
-      });
-    expect(res.status).toBe(403);
-    expect(cloudflare.addDomain).not.toHaveBeenCalled();
+  describe.each([
+    ["plainLegacyId", (legacyId) => legacyId],
+    ["oneElementLegacyArray", (legacyId) => [legacyId]],
+    ["nestedOneElementArray", (legacyId) => [[legacyId]]],
+    ["legacyPlusOtherId", (legacyId) => [legacyId, new mongoose.Types.ObjectId()]],
+    ["objectIdInstance", (legacyId) => new mongoose.Types.ObjectId(String(legacyId))],
+  ])("PATCH portfolioId shape %s", (caseKey, portfolioIdFor) => {
+    it(`returns main-expected ${MAIN_FLAG_OFF_EXPECTATIONS.update[caseKey]}`, async () => {
+      const legacyId = new mongoose.Types.ObjectId();
+      const user = buildUser(legacyId);
+      const routeId = new mongoose.Types.ObjectId();
+      mockUpdateRoute(routeId, user);
+
+      const res = await request(app)
+        .patch(`/api/domains/router/${routeId}`)
+        .send({ portfolioId: portfolioIdFor(legacyId), user });
+
+      expect(res.status).toBe(MAIN_FLAG_OFF_EXPECTATIONS.update[caseKey]);
+      if (res.status === 200) {
+        expect(addDomainToUser).toHaveBeenCalled();
+      }
+    });
   });
 
-  it("PATCH domain route with legacy+other portfolioId array returns 403", async () => {
-    const legacyId = new mongoose.Types.ObjectId();
-    const otherId = new mongoose.Types.ObjectId();
-    const routeId = new mongoose.Types.ObjectId();
-    const user = {
-      _id: new mongoose.Types.ObjectId(),
-      portfolios: [{ portfolioId: legacyId, portfolioType: "photographer" }],
-    };
+  describe.each([
+    ["plainLegacyId", (legacyId) => legacyId, "plain.example.test"],
+    ["oneElementLegacyArray", (legacyId) => [legacyId], "one-elem.example.test"],
+    ["nestedOneElementArray", (legacyId) => [[legacyId]], "nested.example.test"],
+    [
+      "legacyPlusOtherId",
+      (legacyId) => [legacyId, new mongoose.Types.ObjectId()],
+      "legacy-other.example.test",
+    ],
+    ["objectIdInstance", (legacyId) => new mongoose.Types.ObjectId(String(legacyId)), "oid.example.test"],
+  ])("POST /custom portfolioId shape %s", (caseKey, portfolioIdFor, domainHost) => {
+    it(`returns main-expected ${MAIN_FLAG_OFF_EXPECTATIONS.add[caseKey]}`, async () => {
+      const legacyId = new mongoose.Types.ObjectId();
+      const user = buildUser(legacyId);
+      const expectProvider = MAIN_FLAG_OFF_EXPECTATIONS.add[caseKey] === 200;
 
-    DomainRoute.findById = jest.fn().mockResolvedValue({
-      _id: routeId,
-      domain: "update-parity.example.test",
-      userId: { equals: jest.fn().mockReturnValue(true) },
-      save: jest.fn().mockResolvedValue(undefined),
+      const res = await request(app)
+        .post("/api/domains/custom")
+        .send({
+          domain: domainHost,
+          portfolioId: portfolioIdFor(legacyId),
+          user,
+        });
+
+      expect(res.status).toBe(MAIN_FLAG_OFF_EXPECTATIONS.add[caseKey]);
+      if (expectProvider) {
+        expect(cloudflare.addDomain).toHaveBeenCalled();
+      } else {
+        expect(cloudflare.addDomain).not.toHaveBeenCalled();
+      }
     });
-
-    const res = await request(app)
-      .patch(`/api/domains/router/${routeId}`)
-      .send({ portfolioId: [legacyId, otherId], user });
-
-    expect(res.status).toBe(403);
-    expect(cloudflare.addDomain).not.toHaveBeenCalled();
   });
 });
