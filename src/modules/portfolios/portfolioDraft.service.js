@@ -4,6 +4,7 @@ const PortfolioDraft = require("./models/PortfolioDraft");
 const PortfolioVersion = require("./models/PortfolioVersion");
 const { notifySitePublished, notifyBusinessProfileUpdated } = require("../public-api/lifecycleEvents");
 const { isVersionRestoreStabilityEnabled } = require("../../shared/config/versionRestoreStability");
+const { isVersionRevertBackupEnabled } = require("../../shared/config/versionRevertBackup");
 const MAX_VERSIONS_PER_SITE = 20;
 
 function portfolioService() {
@@ -184,6 +185,82 @@ async function deleteDraftAndVersionsForSite(portfolioId) {
 }
 
 const MAX_PUBLISH_VERSION_RETRIES = 8;
+
+class VersionRevertBackupError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.name = "VersionRevertBackupError";
+    this.status = status;
+    this.code = "validation_error";
+  }
+}
+
+function parseStrictRevertVersionNumber(versionNumber) {
+  if (versionNumber === undefined || versionNumber === null || versionNumber === "") {
+    return null;
+  }
+  if (typeof versionNumber === "string" && versionNumber.trim() !== versionNumber) {
+    return null;
+  }
+  const parsed = Number(versionNumber);
+  if (!Number.isFinite(parsed) || parsed < 1 || !Number.isInteger(parsed)) {
+    return null;
+  }
+  return parsed;
+}
+
+function versionSnapshotsEqual(a, b) {
+  if (!a || !b) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+async function latestStoredVersionSnapshot(portfolioId) {
+  const latest = await PortfolioVersion.findOne({ portfolioId })
+    .sort({ versionNumber: -1 })
+    .select("snapshot")
+    .lean();
+  return latest?.snapshot ?? null;
+}
+
+async function buildPreRevertBackupSnapshot(portfolioId) {
+  const draft = await PortfolioDraft.findOne({ portfolioId });
+  if (draft) {
+    const snap = extractSnapshotFromDoc(draft);
+    if (!snap) return null;
+    return {
+      ...snap,
+      sections: sectionsForVersionSnapshot(draft.sections),
+    };
+  }
+  const published = await Portfolio.findById(portfolioId);
+  if (!published) return null;
+  const snap = extractSnapshotFromDoc(published);
+  if (!snap) return null;
+  return {
+    ...snap,
+    sections: sectionsForVersionSnapshot(published.sections),
+  };
+}
+
+async function maybeSavePreRevertBackup(portfolioId, ownerId) {
+  if (!ownerId) {
+    throw new VersionRevertBackupError("ownerId is required for revert backup");
+  }
+  const currentSnapshot = await buildPreRevertBackupSnapshot(portfolioId);
+  if (!currentSnapshot) return null;
+
+  const latestSnapshot = await latestStoredVersionSnapshot(portfolioId);
+  if (latestSnapshot && versionSnapshotsEqual(latestSnapshot, currentSnapshot)) {
+    return null;
+  }
+
+  return insertVersionRecord(
+    portfolioId,
+    ownerId,
+    { source: "owner" },
+    currentSnapshot
+  );
+}
 
 function sectionsForVersionSnapshot(sections) {
   return (sections || []).map((s) => ({
@@ -576,6 +653,9 @@ async function publishDraft(portfolioId, ownerId) {
   if (wasPrivate && hadNoPublishedVersion && !ownerChoseVisibility) {
     portfolio.visibility = "public";
     draft.visibility = "public";
+    if (isVersionRevertBackupEnabled()) {
+      versionSnapshot.visibility = "public";
+    }
   }
 
   const saved = await portfolio.save();
@@ -652,12 +732,28 @@ async function getVersionSnapshot(portfolioId, versionNumber) {
   };
 }
 
-async function revertVersionToDraft(portfolioId, versionNumber) {
+async function revertVersionToDraft(portfolioId, versionNumber, ownerId = null) {
+  const targetVersionNumber = isVersionRevertBackupEnabled()
+    ? parseStrictRevertVersionNumber(versionNumber)
+    : Number(versionNumber);
+  if (isVersionRevertBackupEnabled() && targetVersionNumber === null) {
+    throw new VersionRevertBackupError("versionNumber must be a positive integer");
+  }
+
   const version = await PortfolioVersion.findOne({
     portfolioId,
-    versionNumber: Number(versionNumber),
+    versionNumber: targetVersionNumber,
   }).lean();
   if (!version) return null;
+
+  let previousVersionNumber;
+  if (isVersionRevertBackupEnabled()) {
+    try {
+      previousVersionNumber = await maybeSavePreRevertBackup(portfolioId, ownerId);
+    } catch (_err) {
+      throw new VersionRevertBackupError("Unable to save pre-revert backup");
+    }
+  }
 
   let draft = await PortfolioDraft.findOne({ portfolioId });
   const snap = version.snapshot;
@@ -689,12 +785,16 @@ async function revertVersionToDraft(portfolioId, versionNumber) {
 
   await draft.save();
 
-  return {
+  const result = {
     draft: draftToOwnerView(draft),
     revertedFromVersion: version.versionNumber,
     note:
       "Revert loads the version into the working draft only. POST /:id/publish to make it live.",
   };
+  if (isVersionRevertBackupEnabled() && previousVersionNumber != null) {
+    result.previousVersionNumber = previousVersionNumber;
+  }
+  return result;
 }
 
 function draftMutationPortfolioResponse(draft) {
@@ -741,6 +841,7 @@ module.exports = {
   listVersions,
   getVersionSnapshot,
   revertVersionToDraft,
+  VersionRevertBackupError,
   draftMutationPortfolioResponse,
   deleteDraftAndVersionsForSite,
   insertVersionRecord,

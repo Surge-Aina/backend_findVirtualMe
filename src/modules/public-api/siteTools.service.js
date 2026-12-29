@@ -21,6 +21,7 @@ const {
   assertFlatThemeTokens,
 } = require("./siteSettingsValidation");
 const { assertFeatureVersionDiffEnabled } = require("../../shared/config/featureVersionDiff");
+const { isVersionRevertBackupEnabled } = require("../../shared/config/versionRevertBackup");
 const portfolioVersionDiff = require("../portfolios/portfolioVersionDiff.service");
 
 class SiteToolsError extends Error {
@@ -781,7 +782,15 @@ async function revertSiteVersion({ ownerId, siteId, versionNumber, source = "api
       field: "versionNumber",
     });
   }
-  const result = await portfolioDraftService.revertVersionToDraft(siteId, parsed);
+  let result;
+  try {
+    result = await portfolioDraftService.revertVersionToDraft(siteId, parsed, ownerId);
+  } catch (err) {
+    if (err?.name === "VersionRevertBackupError") {
+      throw new SiteToolsError(err.status || 400, err.code || "validation_error", err.message);
+    }
+    throw err;
+  }
   if (!result) {
     throw new SiteToolsError(404, "not_found", "Version not found");
   }
@@ -797,6 +806,9 @@ async function revertSiteVersion({ ownerId, siteId, versionNumber, source = "api
     approvalState: result.draft?.approvalState || "pending_owner",
     note: result.note,
     ...(versionNumberRecorded ? { versionNumber: versionNumberRecorded } : {}),
+    ...(isVersionRevertBackupEnabled() && result.previousVersionNumber != null
+      ? { previousVersionNumber: result.previousVersionNumber }
+      : {}),
   };
 }
 
