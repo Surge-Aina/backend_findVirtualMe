@@ -2,6 +2,7 @@ const portfolioService = require("../portfolios/portfolio.service");
 const portfolioDraftService = require("../portfolios/portfolioDraft.service");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const { isMcpSiteDesignSettingsEnabled } = require("../../shared/config/mcpSiteDesignSettings");
+const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
 const { validateCssColor } = require("../site-export/themeColorValidation");
 const { assertNoForbiddenKeysDeep, SectionDataValidationError } = require("../portfolios/sectionDataAllowlist");
 const {
@@ -9,6 +10,8 @@ const {
   assertMcpOwnedSite,
   ensureMcpDraftAfterValidation,
   recordMcpDraftVersion,
+  maybeSavePreEditVersion,
+  withMcpVersionFields,
 } = require("./mcpDraftWriteHelpers");
 
 /** Keys from frontend PortfolioNavBrand.jsx NAV_BRAND_ICON_OPTIONS */
@@ -257,6 +260,7 @@ async function updateSiteDesign({ auth, siteId, layoutMode, navBrand, onlySiteId
 
   const ctx = buildMcpDraftWriteContext(auth, siteId);
   await ensureMcpDraftAfterValidation(siteId, ctx.draftSource, portfolioDraftService, designErrors);
+  const previousVersionNumber = await maybeSavePreEditVersion(ctx, portfolioDraftService, designErrors);
 
   const saved = await portfolioDraftService.updateDraftPortfolio(siteId, updates);
   if (!saved) {
@@ -266,14 +270,20 @@ async function updateSiteDesign({ auth, siteId, layoutMode, navBrand, onlySiteId
   const versionNumber = await recordMcpDraftVersion(ctx, portfolioDraftService);
   const plain = saved.toObject ? saved.toObject() : saved;
 
-  return {
+  const base = {
     siteId: String(siteId),
     template,
     layoutMode: plain.layoutMode || "auto",
     navBrand: portfolioService.normalizeNavBrand(plain.navBrand),
-    versionNumber,
-    draftOnly: true,
   };
+  if (!isMcpPreEditVersionEnabled()) {
+    return {
+      ...base,
+      versionNumber,
+      draftOnly: true,
+    };
+  }
+  return withMcpVersionFields({ ...base, draftOnly: true }, { previousVersionNumber, versionNumber });
 }
 
 module.exports = {

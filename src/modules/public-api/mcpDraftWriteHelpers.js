@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const portfolioService = require("../portfolios/portfolio.service");
+const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
 
 function buildMcpDraftWriteContext(auth, siteId) {
   const authType = auth.authType === "oauth" ? "oauth" : "api_key";
@@ -46,9 +47,34 @@ async function recordMcpDraftVersion(ctx, portfolioDraftService) {
   return versionNumber ?? undefined;
 }
 
+/**
+ * @param {{ internal: (message: string) => Error }} errors
+ */
+async function maybeSavePreEditVersion(ctx, portfolioDraftService, errors) {
+  if (!isMcpPreEditVersionEnabled()) return undefined;
+  try {
+    const previousVersionNumber = await portfolioDraftService.savePreEditVersion(
+      ctx.siteId,
+      ctx.ownerId
+    );
+    return previousVersionNumber ?? undefined;
+  } catch (_err) {
+    throw errors.internal("Unable to save pre-edit backup");
+  }
+}
+
+function withMcpVersionFields(payload, { previousVersionNumber, versionNumber } = {}) {
+  const out = { ...payload };
+  if (versionNumber != null) out.versionNumber = versionNumber;
+  if (previousVersionNumber != null) out.previousVersionNumber = previousVersionNumber;
+  return out;
+}
+
 module.exports = {
   buildMcpDraftWriteContext,
   assertMcpOwnedSite,
   ensureMcpDraftAfterValidation,
   recordMcpDraftVersion,
+  maybeSavePreEditVersion,
+  withMcpVersionFields,
 };

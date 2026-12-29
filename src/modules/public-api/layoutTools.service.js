@@ -4,6 +4,7 @@ const portfolioService = require("../portfolios/portfolio.service");
 const portfolioDraftService = require("../portfolios/portfolioDraft.service");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const { isMcpLayoutToolsEnabled } = require("../../shared/config/mcpLayoutTools");
+const { maybeSavePreEditVersion, withMcpVersionFields } = require("./mcpDraftWriteHelpers");
 
 class LayoutToolsError extends Error {
   constructor(status, code, message, details) {
@@ -23,6 +24,10 @@ function assertLayoutToolingEnabled() {
     throw new LayoutToolsError(403, "DRAFTS_REQUIRED", "Site drafts must be enabled for layout writes");
   }
 }
+
+const layoutBackupErrors = {
+  internal: (message) => new LayoutToolsError(500, "internal_error", message),
+};
 
 function buildMcpWriteContext(auth, siteId) {
   const authType = auth.authType === "oauth" ? "oauth" : "api_key";
@@ -137,6 +142,11 @@ async function reorderSiteSections({ auth, siteId, sectionIds, onlySiteId }) {
   validateFullSectionReorder(sectionIds, draftSectionIds({ sections: sectionsForValidation }));
 
   await ensureDraftReady(ctx.siteId, ctx.draftSource);
+  const previousVersionNumber = await maybeSavePreEditVersion(
+    ctx,
+    portfolioDraftService,
+    layoutBackupErrors
+  );
 
   const updated = await portfolioDraftService.reorderDraftSections(
     ctx.siteId,
@@ -150,7 +160,7 @@ async function reorderSiteSections({ auth, siteId, sectionIds, onlySiteId }) {
   const versionNumber = await recordMcpVersion(ctx);
   const portfolio = await Portfolio.findById(ctx.siteId).select("template").lean();
   const envelope = listSectionsResponse(updated, portfolio?.template);
-  return versionNumber != null ? { ...envelope, versionNumber } : envelope;
+  return withMcpVersionFields(envelope, { previousVersionNumber, versionNumber });
 }
 
 async function setSectionVisibility({ auth, siteId, sectionId, visible, onlySiteId }) {
@@ -174,6 +184,11 @@ async function setSectionVisibility({ auth, siteId, sectionId, visible, onlySite
   }
 
   await ensureDraftReady(ctx.siteId, ctx.draftSource);
+  const previousVersionNumber = await maybeSavePreEditVersion(
+    ctx,
+    portfolioDraftService,
+    layoutBackupErrors
+  );
 
   const updated = await portfolioDraftService.setDraftSectionVisibility(
     ctx.siteId,
@@ -201,7 +216,7 @@ async function setSectionVisibility({ auth, siteId, sectionId, visible, onlySite
     },
     template: portfolio?.template,
   };
-  return versionNumber != null ? { ...envelope, versionNumber } : envelope;
+  return withMcpVersionFields(envelope, { previousVersionNumber, versionNumber });
 }
 
 module.exports = {

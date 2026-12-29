@@ -25,6 +25,8 @@ const { isVersionRevertBackupEnabled } = require("../../shared/config/versionRev
 const { isMcpDraftReadinessEnabled } = require("../../shared/config/mcpDraftReadiness");
 const { isMcpSiteDesignSettingsEnabled } = require("../../shared/config/mcpSiteDesignSettings");
 const { isMcpContentPrevalidationEnabled } = require("../../shared/config/mcpContentPrevalidation");
+const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
+const { withMcpVersionFields } = require("./mcpDraftWriteHelpers");
 const {
   computeDraftReadinessContext,
   slugIsValidForReadiness,
@@ -121,6 +123,16 @@ function extractContentFromSections(sections, template) {
 async function recordMcpWriteVersion(ownerId, siteId, source) {
   if (source !== "mcp") return null;
   return portfolioDraftService.recordWriteVersion(siteId, ownerId, { source: "ai" });
+}
+
+async function maybeSavePreEditForMcpWrite(ownerId, siteId, source) {
+  if (source !== "mcp" || !isMcpPreEditVersionEnabled()) return undefined;
+  try {
+    const previousVersionNumber = await portfolioDraftService.savePreEditVersion(siteId, ownerId);
+    return previousVersionNumber ?? undefined;
+  } catch (_err) {
+    throw new SiteToolsError(500, "internal_error", "Unable to save pre-edit backup");
+  }
 }
 
 async function assertOwnedSite(ownerId, siteId) {
@@ -270,6 +282,52 @@ function mergeContentIntoSection(section, key, value, template) {
   return section;
 }
 
+function applyContentKeysToDraft(draft, content, template) {
+  for (const key of Object.keys(content)) {
+    if (content[key] === undefined) continue;
+    if (key === "resumeUrl") {
+      const summary = findSection(draft.sections, "summary");
+      if (!summary) {
+        throw new SiteToolsError(400, "validation_error", "resumeUrl is not supported for this template", {
+          field: "resumeUrl",
+        });
+      }
+      mergeContentIntoSection(summary, key, content[key], template);
+      continue;
+    }
+    if (key === "about") {
+      const target = findSection(draft.sections, ["summary", "hero"]);
+      if (!target) {
+        throw new SiteToolsError(400, "validation_error", "about is not supported for this template", {
+          field: "about",
+        });
+      }
+      mergeContentIntoSection(target, key, content[key], template);
+      continue;
+    }
+    if (key === "summary") {
+      const target = findSection(draft.sections, ["summary", "hero"]);
+      if (!target) {
+        throw new SiteToolsError(400, "validation_error", "summary is not supported for this template", {
+          field: "summary",
+        });
+      }
+      mergeContentIntoSection(target, key, content[key], template);
+      continue;
+    }
+    if (!templateSupportsSection(template, key)) {
+      throw new SiteToolsError(400, "validation_error", `${key} is not supported for this template`, {
+        field: key,
+      });
+    }
+    const section = findSection(draft.sections, key);
+    if (!section) {
+      throw new SiteToolsError(400, "validation_error", `${key} section is missing on this site`, { field: key });
+    }
+    mergeContentIntoSection(section, key, content[key], template);
+  }
+}
+
 async function updateSiteContent({ ownerId, siteId, content, source = "api" }) {
   await assertOwnedSite(ownerId, siteId);
   if (!content || typeof content !== "object" || Array.isArray(content)) {
@@ -312,60 +370,33 @@ async function updateSiteContent({ ownerId, siteId, content, source = "api" }) {
   }
 
   if (draftsEnabled) {
+    const validateBeforeDraftCreate =
+      source === "mcp" && isMcpPreEditVersionEnabled() && !isMcpContentPrevalidationEnabled();
+    if (validateBeforeDraftCreate) {
+      const publishedSectionsDoc = await Portfolio.findById(siteId).select("sections").lean();
+      const existingDraftLean = await PortfolioDraft.findOne({ portfolioId: siteId }).lean();
+      const sectionsForApplyValidation =
+        existingDraftLean?.sections ?? publishedSectionsDoc?.sections ?? [];
+      const validationDraft = {
+        sections: JSON.parse(JSON.stringify(sectionsForApplyValidation)),
+      };
+      applyContentKeysToDraft(validationDraft, content, portfolio.template);
+    }
+
     await portfolioDraftService.ensureDraftForSource(siteId, draftSource);
     const draft = await PortfolioDraft.findOne({ portfolioId: siteId });
     if (!draft) throw new SiteToolsError(500, "internal_error", "Could not load site draft");
 
-    for (const key of Object.keys(content)) {
-      if (content[key] === undefined) continue;
-      if (key === "resumeUrl") {
-        const summary = findSection(draft.sections, "summary");
-        if (!summary) {
-          throw new SiteToolsError(400, "validation_error", "resumeUrl is not supported for this template", {
-            field: "resumeUrl",
-          });
-        }
-        mergeContentIntoSection(summary, key, content[key], portfolio.template);
-        continue;
-      }
-      if (key === "about") {
-        const target = findSection(draft.sections, ["summary", "hero"]);
-        if (!target) {
-          throw new SiteToolsError(400, "validation_error", "about is not supported for this template", {
-            field: "about",
-          });
-        }
-        mergeContentIntoSection(target, key, content[key], portfolio.template);
-        continue;
-      }
-      if (key === "summary") {
-        const target = findSection(draft.sections, ["summary", "hero"]);
-        if (!target) {
-          throw new SiteToolsError(400, "validation_error", "summary is not supported for this template", {
-            field: "summary",
-          });
-        }
-        mergeContentIntoSection(target, key, content[key], portfolio.template);
-        continue;
-      }
-      if (!templateSupportsSection(portfolio.template, key)) {
-        throw new SiteToolsError(400, "validation_error", `${key} is not supported for this template`, {
-          field: key,
-        });
-      }
-      const section = findSection(draft.sections, key);
-      if (!section) {
-        throw new SiteToolsError(400, "validation_error", `${key} section is missing on this site`, { field: key });
-      }
-      mergeContentIntoSection(section, key, content[key], portfolio.template);
-    }
+    const previousVersionNumber = await maybeSavePreEditForMcpWrite(ownerId, siteId, source);
+
+    applyContentKeysToDraft(draft, content, portfolio.template);
 
     draft.approvalState = "pending_owner";
     draft.source = draftSource;
     await draft.save();
     const versionNumber = await recordMcpWriteVersion(ownerId, siteId, source);
     const view = await getSiteContent({ ownerId, siteId });
-    return versionNumber ? { ...view, versionNumber } : view;
+    return withMcpVersionFields(view, { previousVersionNumber, versionNumber });
   }
 
   for (const key of Object.keys(content)) {
@@ -467,8 +498,13 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
     await portfolioDraftService.ensureDraftForSource(siteId, draftSource);
   }
 
+  const previousVersionNumber =
+    source === "mcp" && isSiteDraftsEnabled()
+      ? await maybeSavePreEditForMcpWrite(ownerId, siteId, source)
+      : undefined;
+
   try {
-  await portfolioService.updatePortfolio(siteId, settings);
+    await portfolioService.updatePortfolio(siteId, settings);
   } catch (err) {
     if (err?.name === "PortfolioValidationError") {
       throw new SiteToolsError(400, "validation_error", err.message, err.details || {});
@@ -481,7 +517,7 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
 
   const versionNumber = await recordMcpWriteVersion(ownerId, siteId, source);
   const view = await getSiteContent({ ownerId, siteId });
-  return versionNumber ? { ...view, versionNumber } : view;
+  return withMcpVersionFields(view, { previousVersionNumber, versionNumber });
 }
 
 async function submitForPublish({ ownerId, siteId, source = "api" }) {

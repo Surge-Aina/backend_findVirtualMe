@@ -5,6 +5,7 @@ const PortfolioVersion = require("./models/PortfolioVersion");
 const { notifySitePublished, notifyBusinessProfileUpdated } = require("../public-api/lifecycleEvents");
 const { isVersionRestoreStabilityEnabled } = require("../../shared/config/versionRestoreStability");
 const { isVersionRevertBackupEnabled } = require("../../shared/config/versionRevertBackup");
+const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
 const MAX_VERSIONS_PER_SITE = 20;
 
 function portfolioService() {
@@ -271,10 +272,7 @@ async function buildPreRevertBackupSnapshot(portfolioId) {
   };
 }
 
-async function maybeSavePreRevertBackup(portfolioId, ownerId) {
-  if (!ownerId) {
-    throw new VersionRevertBackupError("ownerId is required for revert backup");
-  }
+async function saveSnapshotAsVersionIfNew(portfolioId, ownerId, meta) {
   const currentSnapshot = await buildPreRevertBackupSnapshot(portfolioId);
   if (!currentSnapshot) return null;
 
@@ -283,12 +281,30 @@ async function maybeSavePreRevertBackup(portfolioId, ownerId) {
     return null;
   }
 
-  return insertVersionRecord(
-    portfolioId,
-    ownerId,
-    { source: "owner" },
-    currentSnapshot
-  );
+  return insertVersionRecord(portfolioId, ownerId, meta, currentSnapshot);
+}
+
+class PreEditVersionError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "PreEditVersionError";
+  }
+}
+
+async function maybeSavePreRevertBackup(portfolioId, ownerId) {
+  if (!isVersionRevertBackupEnabled()) return null;
+  if (!ownerId) {
+    throw new VersionRevertBackupError("ownerId is required for revert backup");
+  }
+  return saveSnapshotAsVersionIfNew(portfolioId, ownerId, { source: "owner" });
+}
+
+async function savePreEditVersion(portfolioId, ownerId) {
+  if (!isMcpPreEditVersionEnabled()) return null;
+  if (!ownerId) {
+    throw new PreEditVersionError("ownerId is required for pre-edit backup");
+  }
+  return saveSnapshotAsVersionIfNew(portfolioId, ownerId, { source: "ai" });
 }
 
 function sectionsForVersionSnapshot(sections) {
@@ -871,6 +887,8 @@ module.exports = {
   getVersionSnapshot,
   revertVersionToDraft,
   VersionRevertBackupError,
+  PreEditVersionError,
+  savePreEditVersion,
   draftMutationPortfolioResponse,
   deleteDraftAndVersionsForSite,
   insertVersionRecord,

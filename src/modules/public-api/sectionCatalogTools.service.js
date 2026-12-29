@@ -11,6 +11,8 @@ const {
   assertMcpOwnedSite,
   ensureMcpDraftAfterValidation,
   recordMcpDraftVersion,
+  maybeSavePreEditVersion,
+  withMcpVersionFields,
 } = require("./mcpDraftWriteHelpers");
 
 const CORE_CATALOG_SECTION_TYPES = new Set([
@@ -178,6 +180,11 @@ async function addSiteSection({ auth, siteId, type, position, onlySiteId }) {
   }
 
   await ensureMcpDraftAfterValidation(ctx.siteId, ctx.draftSource, portfolioDraftService, catalogErrors);
+  const previousVersionNumber = await maybeSavePreEditVersion(
+    ctx,
+    portfolioDraftService,
+    catalogErrors
+  );
   const updated = await portfolioDraftService.updateDraftPortfolio(ctx.siteId, {
     sections: normalized,
   });
@@ -190,18 +197,20 @@ async function addSiteSection({ auth, siteId, type, position, onlySiteId }) {
   const envelope = buildSectionsEnvelope(updated, resolved.template);
   const added = updated.sections.id(newSectionId) ||
     updated.sections.find((s) => String(s._id) === String(newSectionId));
-  return {
-    ...envelope,
-    section: added
-      ? {
-          sectionId: String(added._id),
-          type: added.type,
-          order: added.order ?? 0,
-          visible: added.visible !== false,
-        }
-      : { sectionId: String(newSectionId), type: blockType },
-    versionNumber,
-  };
+  return withMcpVersionFields(
+    {
+      ...envelope,
+      section: added
+        ? {
+            sectionId: String(added._id),
+            type: added.type,
+            order: added.order ?? 0,
+            visible: added.visible !== false,
+          }
+        : { sectionId: String(newSectionId), type: blockType },
+    },
+    { previousVersionNumber, versionNumber }
+  );
 }
 
 async function removeSiteSection({ auth, siteId, sectionId, confirm, onlySiteId }) {
