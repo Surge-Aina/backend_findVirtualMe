@@ -14,6 +14,10 @@ const {
   ensureMcpDraftAfterValidation,
   recordMcpDraftVersion,
 } = require("./mcpDraftWriteHelpers");
+const {
+  assertNoForbiddenKeysDeep,
+  SectionDataValidationError,
+} = require("../portfolios/sectionDataAllowlist");
 
 const CANONICAL_COLOR_KEYS = new Set([
   "page",
@@ -59,10 +63,6 @@ function isPlainObject(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function isForbiddenKey(key) {
-  return key === "__proto__" || key === "constructor" || key === "prototype";
-}
-
 function currentThemeState(ownerView) {
   if (ownerView.hasDraft && ownerView.draft) {
     return {
@@ -105,11 +105,16 @@ function validateThemePatchRequest({ themeId, colors, resetColors }) {
     if (!isPlainObject(colors)) {
       throw themeErrors.validation("colors must be an object", { field: "colors" });
     }
-    const patch = {};
-    for (const key of Object.keys(colors)) {
-      if (isForbiddenKey(key)) {
+    try {
+      assertNoForbiddenKeysDeep(colors);
+    } catch (err) {
+      if (err instanceof SectionDataValidationError) {
         throw themeErrors.validation("Invalid color key", { field: "colors" });
       }
+      throw err;
+    }
+    const patch = {};
+    for (const key of Object.keys(colors)) {
       if (!CANONICAL_COLOR_KEYS.has(key)) {
         throw themeErrors.validation("Unknown color key", { field: "colors" });
       }
