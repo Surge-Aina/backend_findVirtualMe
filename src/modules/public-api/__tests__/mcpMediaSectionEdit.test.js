@@ -9,6 +9,10 @@ const { createKey } = require("../apiKey.service");
 const { mountMcp } = require("../mcp");
 const { resetPublicApiRateLimits } = require("../rateLimit");
 const mediaSectionEditService = require("../mediaSectionEdit.service");
+const {
+  validateMediaSectionPatch,
+  SectionDataValidationError,
+} = require("../../portfolios/mediaSectionPatch");
 
 const app = express();
 app.use(express.json());
@@ -165,6 +169,55 @@ describe("MCP media section edit", () => {
     const published = await Portfolio.findById(site._id).lean();
     expect(published.sections.find((s) => s.type === "blog").data.posts || []).toHaveLength(0);
     expect(await PortfolioDraft.exists({ portfolioId: site._id })).toBeTruthy();
+  });
+
+  describe("mediaSectionPatch length boundaries", () => {
+    function httpUrlOfLength(totalLen) {
+      const base = "https://example.test/";
+      expect(totalLen).toBeGreaterThanOrEqual(base.length);
+      return base + "p".repeat(totalLen - base.length);
+    }
+
+    it("allows 512-char http(s) URLs and rejects longer URLs", () => {
+      const ok = httpUrlOfLength(512);
+      const out = validateMediaSectionPatch("blog", {
+        posts: [{ title: "Post", image: ok, url: ok }],
+      });
+      expect(out.posts[0].image).toBe(ok);
+
+      expect(() =>
+        validateMediaSectionPatch("blog", {
+          posts: [{ title: "Post", image: httpUrlOfLength(513) }],
+        })
+      ).toThrow(SectionDataValidationError);
+
+      expect(() =>
+        validateMediaSectionPatch("blog", {
+          posts: [{ title: "Post", image: httpUrlOfLength(1525) }],
+        })
+      ).toThrow(SectionDataValidationError);
+    });
+
+    it("caps gallery beforeAfterCases description at 512 characters", () => {
+      const text512 = "d".repeat(512);
+      const text513 = "d".repeat(513);
+      const out = validateMediaSectionPatch("gallery", {
+        beforeAfterCases: [{ title: "Case", description: text512 }],
+      });
+      expect(out.beforeAfterCases[0].description).toHaveLength(512);
+
+      expect(() =>
+        validateMediaSectionPatch("gallery", {
+          beforeAfterCases: [{ title: "Case", description: text513 }],
+        })
+      ).toThrow(SectionDataValidationError);
+
+      const longContent = "c".repeat(4000);
+      const blogOut = validateMediaSectionPatch("blog", {
+        posts: [{ title: "T", content: longContent }],
+      });
+      expect(blogOut.posts[0].content).toHaveLength(4000);
+    });
   });
 
   it("rejects unsafe input and other-owner section before draft write", async () => {

@@ -108,6 +108,9 @@ function assertHttpOrSameSitePath(value, field) {
   if (!/^https?:\/\//i.test(trimmed)) {
     rejectPatch(`Invalid URL in ${field}`, { field });
   }
+  if (trimmed.length > MAX_SHORT_STRING) {
+    rejectPatch(`Invalid URL in ${field}`, { field, reason: "url_too_long" });
+  }
   try {
     const protocol = new URL(trimmed).protocol;
     if (protocol !== "http:" && protocol !== "https:") {
@@ -187,7 +190,7 @@ function validateBeforeAfterCase(raw, index, blockType) {
     if (key === "beforeImage" || key === "afterImage") {
       out[key] = assertHttpOrSameSitePath(raw[key], `beforeAfterCases[${index}].${key}`);
     } else if (key === "description") {
-      out[key] = assertStrictString(raw[key], `beforeAfterCases[${index}].description`, MAX_CONTENT_STRING);
+      out[key] = assertStrictString(raw[key], `beforeAfterCases[${index}].description`, MAX_SHORT_STRING);
     } else {
       out[key] = assertStrictString(raw[key], `beforeAfterCases[${index}].${key}`, MAX_SHORT_STRING);
     }
