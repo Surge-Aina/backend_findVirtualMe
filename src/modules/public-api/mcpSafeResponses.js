@@ -64,6 +64,24 @@ function scrubMcpDiffPayload(data) {
   return out;
 }
 
+/** Node/system errno and other driver codes that must not be exposed to MCP clients. */
+function isSystemOrDriverErrorCode(code) {
+  if (code === undefined || code === null || code === "") return false;
+  const s = String(code);
+  if (/^E[A-Z0-9_]+$/.test(s)) return true;
+  if (s === "ENOTFOUND" || s === "ECONNRESET" || s === "EAI_AGAIN") return true;
+  return false;
+}
+
+function isApplicationErrorInstance(err) {
+  if (!err || typeof err !== "object") return false;
+  const name = err.name;
+  if (typeof name !== "string" || !name.endsWith("Error")) return false;
+  const status = Number(err.status);
+  if (Number.isFinite(status) && status >= 400 && status < 500) return true;
+  return false;
+}
+
 function legacyToolErrorPayload(err) {
   const code = err.code || "internal_error";
   const message = err.message || "Request failed";
@@ -97,6 +115,12 @@ function isUnexpectedMcpToolError(err) {
   const code = String(codeRaw);
   if (code === "internal_error") {
     return true;
+  }
+  if (isSystemOrDriverErrorCode(code)) {
+    return true;
+  }
+  if (isApplicationErrorInstance(err)) {
+    return false;
   }
 
   return false;
@@ -142,5 +166,6 @@ module.exports = {
   mcpToolErrorPayload,
   isPreservedClientMcpError,
   isUnexpectedMcpToolError,
+  isSystemOrDriverErrorCode,
   diffPathIsSensitive,
 };
