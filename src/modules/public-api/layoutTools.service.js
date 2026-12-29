@@ -121,13 +121,22 @@ function listSectionsResponse(draft, template) {
   };
 }
 
+function findSectionById(sections, sectionId) {
+  return (sections || []).find((s) => String(s._id) === String(sectionId));
+}
+
 async function reorderSiteSections({ auth, siteId, sectionIds, onlySiteId }) {
   assertLayoutToolingEnabled();
   const ctx = buildMcpWriteContext(auth, siteId);
   await assertOwnedSite(ctx.ownerId, siteId, onlySiteId);
 
-  const draftView = await ensureDraftReady(ctx.siteId, ctx.draftSource);
-  validateFullSectionReorder(sectionIds, draftSectionIds(draftView));
+  const sectionsForValidation = await portfolioDraftService.getSectionsForMcpValidation(ctx.siteId);
+  if (!sectionsForValidation) {
+    throw new LayoutToolsError(404, "not_found", "Site not found");
+  }
+  validateFullSectionReorder(sectionIds, draftSectionIds({ sections: sectionsForValidation }));
+
+  await ensureDraftReady(ctx.siteId, ctx.draftSource);
 
   const updated = await portfolioDraftService.reorderDraftSections(
     ctx.siteId,
@@ -151,6 +160,17 @@ async function setSectionVisibility({ auth, siteId, sectionId, visible, onlySite
 
   if (!mongoose.isValidObjectId(sectionId)) {
     throw new LayoutToolsError(400, "validation_error", "Invalid section id", { field: "sectionId" });
+  }
+  if (typeof visible !== "boolean") {
+    throw new LayoutToolsError(400, "validation_error", "visible must be a boolean", { field: "visible" });
+  }
+
+  const sectionsForValidation = await portfolioDraftService.getSectionsForMcpValidation(ctx.siteId);
+  if (!sectionsForValidation) {
+    throw new LayoutToolsError(404, "not_found", "Site not found");
+  }
+  if (!findSectionById(sectionsForValidation, sectionId)) {
+    throw new LayoutToolsError(404, "not_found", "Section not found");
   }
 
   await ensureDraftReady(ctx.siteId, ctx.draftSource);

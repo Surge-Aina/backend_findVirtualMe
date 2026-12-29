@@ -459,6 +459,16 @@ async function toggleDraftBranding(portfolioId) {
   return { _id: portfolioId, hideBranding: draft.hideBranding, draft: true };
 }
 
+/** Read-only section list for MCP validation (draft sections when present, else published). */
+async function getSectionsForMcpValidation(portfolioId) {
+  const ownerView = await getOwnerDraft(portfolioId);
+  if (!ownerView) return null;
+  if (ownerView.hasDraft && Array.isArray(ownerView.draft?.sections)) {
+    return ownerView.draft.sections;
+  }
+  return ownerView.published?.sections || [];
+}
+
 async function getOwnerDraft(portfolioId) {
   const published = await getPublishedPortfolio(portfolioId);
   if (!published) return null;
@@ -725,6 +735,7 @@ module.exports = {
   toggleDraftVisibility,
   toggleDraftBranding,
   getOwnerDraft,
+  getSectionsForMcpValidation,
   publishDraft,
   recordWriteVersion,
   listVersions,
