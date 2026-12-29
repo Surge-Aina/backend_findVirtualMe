@@ -3,14 +3,21 @@ const Portfolio = require("../../portfolios/models/Portfolio");
 const PortfolioVersion = require("../../portfolios/models/PortfolioVersion");
 const portfolioDraftService = require("../../portfolios/portfolioDraft.service");
 const { updateSiteSection } = require("../coreSectionEdit.service");
+const { updateSiteContent } = require("../siteTools.service");
+const { updateSiteTheme } = require("../themePatch.service");
+const { updateSiteDesign } = require("../siteDesign.service");
 
 const FLAG = "FEATURE_MCP_PRE_EDIT_VERSION_ENABLED";
 const DRAFTS = "SITE_DRAFTS_ENABLED";
 const CORE_FLAG = "FEATURE_MCP_CORE_SECTION_EDIT_ENABLED";
+const THEME_FLAG = "FEATURE_MCP_THEME_PATCH_ENABLED";
+const DESIGN_FLAG = "FEATURE_MCP_SITE_DESIGN_SETTINGS_ENABLED";
 const saved = {
   [FLAG]: process.env[FLAG],
   [DRAFTS]: process.env[DRAFTS],
   [CORE_FLAG]: process.env[CORE_FLAG],
+  [THEME_FLAG]: process.env[THEME_FLAG],
+  [DESIGN_FLAG]: process.env[DESIGN_FLAG],
 };
 
 const OWNER_ID = new mongoose.Types.ObjectId("507f1f77bcf86cd799439012");
@@ -64,6 +71,43 @@ describe("MCP pre-edit version", () => {
       });
       expect(result.previousVersionNumber).toBeUndefined();
     });
+
+    it("keeps versionNumber before draftOnly on theme patch response", async () => {
+      process.env[THEME_FLAG] = "true";
+      const portfolio = await createAgentSite();
+      const result = await updateSiteTheme({
+        auth: { user: { _id: OWNER_ID }, authType: "oauth" },
+        siteId: portfolio._id,
+        colors: { page: "#111111" },
+      });
+      expect(Object.keys(result)).toEqual([
+        "siteId",
+        "themeId",
+        "themeTokens",
+        "versionNumber",
+        "draftOnly",
+      ]);
+      expect(result.previousVersionNumber).toBeUndefined();
+    });
+
+    it("keeps versionNumber before draftOnly on site design response", async () => {
+      process.env[DESIGN_FLAG] = "true";
+      const portfolio = await createAgentSite();
+      const result = await updateSiteDesign({
+        auth: { user: { _id: OWNER_ID }, authType: "oauth" },
+        siteId: portfolio._id,
+        layoutMode: "stacked",
+      });
+      expect(Object.keys(result)).toEqual([
+        "siteId",
+        "template",
+        "layoutMode",
+        "navBrand",
+        "versionNumber",
+        "draftOnly",
+      ]);
+      expect(result.previousVersionNumber).toBeUndefined();
+    });
   });
 
   describe("flag on", () => {
@@ -98,6 +142,22 @@ describe("MCP pre-edit version", () => {
           siteId: portfolio._id,
           sectionId,
           fields: { resumeUrl: "javascript:alert(1)" },
+        })
+      ).rejects.toThrow();
+      expect(await PortfolioVersion.countDocuments({ portfolioId: portfolio._id })).toBe(
+        countBefore
+      );
+    });
+
+    it("does not create backup when MCP site content validation fails", async () => {
+      const portfolio = await createAgentSite();
+      const countBefore = await PortfolioVersion.countDocuments({ portfolioId: portfolio._id });
+      await expect(
+        updateSiteContent({
+          ownerId: OWNER_ID,
+          siteId: portfolio._id,
+          source: "mcp",
+          content: { resumeUrl: "javascript:alert(1)" },
         })
       ).rejects.toThrow();
       expect(await PortfolioVersion.countDocuments({ portfolioId: portfolio._id })).toBe(

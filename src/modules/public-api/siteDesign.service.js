@@ -2,6 +2,7 @@ const portfolioService = require("../portfolios/portfolio.service");
 const portfolioDraftService = require("../portfolios/portfolioDraft.service");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const { isMcpSiteDesignSettingsEnabled } = require("../../shared/config/mcpSiteDesignSettings");
+const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
 const { validateCssColor } = require("../site-export/themeColorValidation");
 const { assertNoForbiddenKeysDeep, SectionDataValidationError } = require("../portfolios/sectionDataAllowlist");
 const {
@@ -269,16 +270,20 @@ async function updateSiteDesign({ auth, siteId, layoutMode, navBrand, onlySiteId
   const versionNumber = await recordMcpDraftVersion(ctx, portfolioDraftService);
   const plain = saved.toObject ? saved.toObject() : saved;
 
-  return withMcpVersionFields(
-    {
-      siteId: String(siteId),
-      template,
-      layoutMode: plain.layoutMode || "auto",
-      navBrand: portfolioService.normalizeNavBrand(plain.navBrand),
+  const base = {
+    siteId: String(siteId),
+    template,
+    layoutMode: plain.layoutMode || "auto",
+    navBrand: portfolioService.normalizeNavBrand(plain.navBrand),
+  };
+  if (!isMcpPreEditVersionEnabled()) {
+    return {
+      ...base,
+      versionNumber,
       draftOnly: true,
-    },
-    { previousVersionNumber, versionNumber }
-  );
+    };
+  }
+  return withMcpVersionFields({ ...base, draftOnly: true }, { previousVersionNumber, versionNumber });
 }
 
 module.exports = {

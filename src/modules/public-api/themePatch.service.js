@@ -4,6 +4,7 @@ const portfolioDraftService = require("../portfolios/portfolioDraft.service");
 const { ALLOWED_THEMES } = require("../portfolios/agentPortfolioGenerator.service");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const { isMcpThemePatchEnabled } = require("../../shared/config/mcpThemePatch");
+const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
 const {
   validateCssColor,
   normalizeThemeTokenOverrides,
@@ -223,15 +224,19 @@ async function updateSiteTheme({ auth, siteId, themeId, colors, resetColors, onl
   const versionNumber = await recordMcpDraftVersion(ctx, portfolioDraftService);
 
   const plain = saved.toObject ? saved.toObject() : saved;
-  return withMcpVersionFields(
-    {
-      siteId: String(siteId),
-      themeId: plain.themeId || current.themeId,
-      themeTokens: normalizeThemeTokenOverrides(plain.themeTokens || {}),
+  const base = {
+    siteId: String(siteId),
+    themeId: plain.themeId || current.themeId,
+    themeTokens: normalizeThemeTokenOverrides(plain.themeTokens || {}),
+  };
+  if (!isMcpPreEditVersionEnabled()) {
+    return {
+      ...base,
+      versionNumber,
       draftOnly: true,
-    },
-    { previousVersionNumber, versionNumber }
-  );
+    };
+  }
+  return withMcpVersionFields({ ...base, draftOnly: true }, { previousVersionNumber, versionNumber });
 }
 
 module.exports = {

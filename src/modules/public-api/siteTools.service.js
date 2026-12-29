@@ -282,6 +282,52 @@ function mergeContentIntoSection(section, key, value, template) {
   return section;
 }
 
+function applyContentKeysToDraft(draft, content, template) {
+  for (const key of Object.keys(content)) {
+    if (content[key] === undefined) continue;
+    if (key === "resumeUrl") {
+      const summary = findSection(draft.sections, "summary");
+      if (!summary) {
+        throw new SiteToolsError(400, "validation_error", "resumeUrl is not supported for this template", {
+          field: "resumeUrl",
+        });
+      }
+      mergeContentIntoSection(summary, key, content[key], template);
+      continue;
+    }
+    if (key === "about") {
+      const target = findSection(draft.sections, ["summary", "hero"]);
+      if (!target) {
+        throw new SiteToolsError(400, "validation_error", "about is not supported for this template", {
+          field: "about",
+        });
+      }
+      mergeContentIntoSection(target, key, content[key], template);
+      continue;
+    }
+    if (key === "summary") {
+      const target = findSection(draft.sections, ["summary", "hero"]);
+      if (!target) {
+        throw new SiteToolsError(400, "validation_error", "summary is not supported for this template", {
+          field: "summary",
+        });
+      }
+      mergeContentIntoSection(target, key, content[key], template);
+      continue;
+    }
+    if (!templateSupportsSection(template, key)) {
+      throw new SiteToolsError(400, "validation_error", `${key} is not supported for this template`, {
+        field: key,
+      });
+    }
+    const section = findSection(draft.sections, key);
+    if (!section) {
+      throw new SiteToolsError(400, "validation_error", `${key} section is missing on this site`, { field: key });
+    }
+    mergeContentIntoSection(section, key, content[key], template);
+  }
+}
+
 async function updateSiteContent({ ownerId, siteId, content, source = "api" }) {
   await assertOwnedSite(ownerId, siteId);
   if (!content || typeof content !== "object" || Array.isArray(content)) {
@@ -328,51 +374,12 @@ async function updateSiteContent({ ownerId, siteId, content, source = "api" }) {
     const draft = await PortfolioDraft.findOne({ portfolioId: siteId });
     if (!draft) throw new SiteToolsError(500, "internal_error", "Could not load site draft");
 
+    const validationDraft = { sections: JSON.parse(JSON.stringify(draft.sections || [])) };
+    applyContentKeysToDraft(validationDraft, content, portfolio.template);
+
     const previousVersionNumber = await maybeSavePreEditForMcpWrite(ownerId, siteId, source);
 
-    for (const key of Object.keys(content)) {
-      if (content[key] === undefined) continue;
-      if (key === "resumeUrl") {
-        const summary = findSection(draft.sections, "summary");
-        if (!summary) {
-          throw new SiteToolsError(400, "validation_error", "resumeUrl is not supported for this template", {
-            field: "resumeUrl",
-          });
-        }
-        mergeContentIntoSection(summary, key, content[key], portfolio.template);
-        continue;
-      }
-      if (key === "about") {
-        const target = findSection(draft.sections, ["summary", "hero"]);
-        if (!target) {
-          throw new SiteToolsError(400, "validation_error", "about is not supported for this template", {
-            field: "about",
-          });
-        }
-        mergeContentIntoSection(target, key, content[key], portfolio.template);
-        continue;
-      }
-      if (key === "summary") {
-        const target = findSection(draft.sections, ["summary", "hero"]);
-        if (!target) {
-          throw new SiteToolsError(400, "validation_error", "summary is not supported for this template", {
-            field: "summary",
-          });
-        }
-        mergeContentIntoSection(target, key, content[key], portfolio.template);
-        continue;
-      }
-      if (!templateSupportsSection(portfolio.template, key)) {
-        throw new SiteToolsError(400, "validation_error", `${key} is not supported for this template`, {
-          field: key,
-        });
-      }
-      const section = findSection(draft.sections, key);
-      if (!section) {
-        throw new SiteToolsError(400, "validation_error", `${key} section is missing on this site`, { field: key });
-      }
-      mergeContentIntoSection(section, key, content[key], portfolio.template);
-    }
+    applyContentKeysToDraft(draft, content, portfolio.template);
 
     draft.approvalState = "pending_owner";
     draft.source = draftSource;
@@ -487,7 +494,7 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
       : undefined;
 
   try {
-  await portfolioService.updatePortfolio(siteId, settings);
+    await portfolioService.updatePortfolio(siteId, settings);
   } catch (err) {
     if (err?.name === "PortfolioValidationError") {
       throw new SiteToolsError(400, "validation_error", err.message, err.details || {});
