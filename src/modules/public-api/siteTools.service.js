@@ -24,6 +24,7 @@ const { assertFeatureVersionDiffEnabled } = require("../../shared/config/feature
 const { isVersionRevertBackupEnabled } = require("../../shared/config/versionRevertBackup");
 const { isMcpDraftReadinessEnabled } = require("../../shared/config/mcpDraftReadiness");
 const { isMcpSiteDesignSettingsEnabled } = require("../../shared/config/mcpSiteDesignSettings");
+const { isMcpContentPrevalidationEnabled } = require("../../shared/config/mcpContentPrevalidation");
 const {
   computeDraftReadinessContext,
   slugIsValidForReadiness,
@@ -221,6 +222,14 @@ function mergeContentIntoSection(section, key, value, template) {
     return section;
   }
   if (key === "about") {
+    if (
+      isMcpContentPrevalidationEnabled() &&
+      value !== undefined &&
+      value !== null &&
+      typeof value !== "string"
+    ) {
+      throw new SiteToolsError(400, "validation_error", "about must be a string", { field: "about" });
+    }
     if (section.type === "summary") {
       if (typeof value === "string") data.bio = value;
       section.data = portfolioService.validateSectionData(section.type, data);
@@ -276,6 +285,25 @@ async function updateSiteContent({ ownerId, siteId, content, source = "api" }) {
   if (!portfolio) throw new SiteToolsError(404, "not_found", "Site not found");
 
   const draftSource = source === "mcp" ? "ai" : "api";
+
+  if (isMcpContentPrevalidationEnabled()) {
+    const publishedSections = await Portfolio.findById(siteId).select("sections").lean();
+    const existingDraft = await PortfolioDraft.findOne({ portfolioId: siteId }).lean();
+    const sectionsForValidation = existingDraft?.sections ?? publishedSections?.sections ?? [];
+    const { prevalidateSiteContentUpdate } = require("./contentPrevalidation");
+    try {
+      prevalidateSiteContentUpdate({
+        template: portfolio.template,
+        sections: sectionsForValidation,
+        content,
+      });
+    } catch (err) {
+      if (err?.name === "PortfolioValidationError") {
+        throw new SiteToolsError(400, "validation_error", err.message, err.details || {});
+      }
+      throw err;
+    }
+  }
 
   if (isSiteDraftsEnabled()) {
     await portfolioDraftService.ensureDraftForSource(siteId, draftSource);
@@ -871,6 +899,9 @@ async function publishSite({ ownerId, siteId }) {
 module.exports = {
   SiteToolsError,
   CONTENT_KEYS,
+  findSection,
+  templateSupportsSection,
+  mergeContentIntoSection,
   createSite,
   getSiteContent,
   updateSiteContent,
