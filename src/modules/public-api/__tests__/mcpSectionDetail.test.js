@@ -105,7 +105,6 @@ describe("MCP get_site_section", () => {
     resetPublicApiRateLimits();
     process.env.MCP_SITE_TOOLS_ENABLED = "true";
     process.env.SITE_DRAFTS_ENABLED = "true";
-    process.env.FEATURE_MCP_ONBOARDING_TOOLS_ENABLED = "true";
   });
 
   afterEach(() => {
@@ -121,6 +120,7 @@ describe("MCP get_site_section", () => {
   describe("FEATURE_MCP_SECTION_DETAIL_ENABLED=false", () => {
     beforeEach(() => {
       delete process.env.FEATURE_MCP_SECTION_DETAIL_ENABLED;
+      process.env.FEATURE_MCP_ONBOARDING_TOOLS_ENABLED = "true";
     });
 
     it("keeps tools/list byte-identical with onboarding enabled", async () => {
@@ -158,7 +158,18 @@ describe("MCP get_site_section", () => {
       process.env.FEATURE_COMPONENT_FAQ_ENABLED = "true";
     });
 
+    it("registers get_site_section when onboarding tools flag is off", async () => {
+      delete process.env.FEATURE_MCP_ONBOARDING_TOOLS_ENABLED;
+      const user = await createUser();
+      const key = await createKey({ userId: user._id, scopes: ["sites:read"], name: "DetailOnly" });
+      const listed = await toolsList(key.secret);
+      const names = parseToolsList(listed).map((t) => t.name);
+      expect(names).toContain("get_site_section");
+      expect(names).not.toContain("list_site_sections");
+    });
+
     it("returns core section data from draft and component section views", async () => {
+      process.env.FEATURE_MCP_ONBOARDING_TOOLS_ENABLED = "true";
       const user = await createUser();
       const heroId = new mongoose.Types.ObjectId();
       const faqId = new mongoose.Types.ObjectId();
@@ -223,6 +234,7 @@ describe("MCP get_site_section", () => {
       expect(heroPayload.section.data.practiceName).toBe("Draft Hero");
       expect(JSON.stringify(heroPayload)).not.toContain("_secret");
       expect(JSON.stringify(heroPayload)).not.toContain("_internal");
+      expect(heroPayload.section.data).not.toHaveProperty("owner");
 
       const faqRes = await callTool(key.secret, "get_site_section", {
         siteId: site._id.toString(),
@@ -235,6 +247,117 @@ describe("MCP get_site_section", () => {
           sectionTitle: "FAQ",
         })
       );
+    });
+
+    it("strips nested PII from core section data", async () => {
+      const user = await createUser();
+      const projectSectionId = new mongoose.Types.ObjectId();
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug: `pii-${nonce()}`,
+        title: "PII",
+        template: "dataScientist",
+        sections: [
+          {
+            _id: projectSectionId,
+            type: "projects",
+            order: 0,
+            data: {
+              ownerId: "oid-leak",
+              ownerEmail: "secret.owner@leak.example",
+              accessToken: "tok-leak",
+              items: [
+                {
+                  title: "Synthetic project",
+                  owner: "nested-owner",
+                  token: "nested-token",
+                  _internal: "hide",
+                  __v: 3,
+                },
+              ],
+            },
+          },
+        ],
+      });
+      const key = await createKey({ userId: user._id, scopes: ["sites:read"], name: "DetailPii" });
+      const res = await callTool(key.secret, "get_site_section", {
+        siteId: site._id.toString(),
+        sectionId: projectSectionId.toString(),
+      });
+      const payload = parseToolPayload(res);
+      const blob = JSON.stringify(payload);
+      expect(blob).not.toContain("oid-leak");
+      expect(blob).not.toContain("secret.owner@leak");
+      expect(blob).not.toContain("tok-leak");
+      expect(blob).not.toContain("nested-owner");
+      expect(blob).not.toContain("nested-token");
+      expect(payload.section.data.items[0].title).toBe("Synthetic project");
+    });
+
+    it("returns contact sections through publicSectionView like list_site_sections", async () => {
+      const user = await createUser();
+      const contactId = new mongoose.Types.ObjectId();
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug: `contact-${nonce()}`,
+        title: "Contact",
+        template: "agent",
+        sections: [
+          {
+            _id: contactId,
+            type: "contact",
+            order: 0,
+            data: {
+              email: "desk@example.test",
+              headline: "Reach us",
+              ownerEmail: "secret@leak.example",
+            },
+          },
+        ],
+      });
+      const key = await createKey({ userId: user._id, scopes: ["sites:read"], name: "DetailContact" });
+      const res = await callTool(key.secret, "get_site_section", {
+        siteId: site._id.toString(),
+        sectionId: contactId.toString(),
+      });
+      const payload = parseToolPayload(res);
+      expect(payload.section.type).toBe("ContactLeadForm");
+      expect(payload.section.blockType).toBe("contact");
+      expect(payload.section.props).toEqual(
+        expect.objectContaining({ headline: "Reach us" })
+      );
+      expect(JSON.stringify(payload)).not.toContain("secret@leak");
+    });
+
+    it("uses empty draft sections when a draft exists (not_found for published-only section)", async () => {
+      const user = await createUser();
+      const publishedOnlyId = new mongoose.Types.ObjectId();
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug: `empty-draft-${nonce()}`,
+        title: "DraftEmpty",
+        template: "agent",
+        sections: [
+          {
+            _id: publishedOnlyId,
+            type: "hero",
+            order: 0,
+            data: { title: "Published only" },
+          },
+        ],
+      });
+      await PortfolioDraft.create({
+        portfolioId: site._id,
+        sections: [],
+        approvalState: "pending_owner",
+        source: "owner",
+      });
+      const key = await createKey({ userId: user._id, scopes: ["sites:read"], name: "EmptyDraft" });
+      const res = await callTool(key.secret, "get_site_section", {
+        siteId: site._id.toString(),
+        sectionId: publishedOnlyId.toString(),
+      });
+      expect(toolCallText(res)).toContain("not_found");
     });
 
     it("returns not_found for foreign sites, pinned mismatch, and unknown section ids", async () => {

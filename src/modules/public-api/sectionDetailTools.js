@@ -1,28 +1,12 @@
 const Portfolio = require("../portfolios/models/Portfolio");
 const PortfolioDraft = require("../portfolios/models/PortfolioDraft");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
-const { isFeatureComponentId } = require("../portfolios/models/componentRegistry");
+const { componentIdForBlockType } = require("../portfolios/models/componentRegistry");
 const { publicSectionView } = require("../portfolios/component.service");
+const { sanitizeSectionDataAllowlist } = require("../portfolios/sectionDataAllowlist");
 const { SiteToolsError } = require("./siteTools.service");
 const portfolioService = require("../portfolios/portfolio.service");
 const mongoose = require("mongoose");
-
-function stripInternalFromData(data) {
-  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
-  const out = {};
-  for (const [key, value] of Object.entries(data)) {
-    if (key.startsWith("_") || key === "owner" || key === "token" || key === "secret") continue;
-    if (key === "__proto__" || key === "constructor" || (typeof key === "string" && key.startsWith("$"))) {
-      continue;
-    }
-    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-      out[key] = stripInternalFromData(value);
-    } else {
-      out[key] = value;
-    }
-  }
-  return out;
-}
 
 function sectionIdMatches(section, sectionId) {
   const id = section?._id;
@@ -50,7 +34,7 @@ async function resolveSectionsForInspection(siteId) {
 
   if (isSiteDraftsEnabled()) {
     const draft = await PortfolioDraft.findOne({ portfolioId: siteId }).lean();
-    if (draft?.sections?.length) {
+    if (draft?.sections) {
       sections = draft.sections;
       dataSource = "draft";
     }
@@ -63,6 +47,12 @@ async function resolveSectionsForInspection(siteId) {
   };
 }
 
+function coreSectionPublicData(section) {
+  const blockType = section?.type;
+  const raw = section?.data && typeof section.data === "object" ? section.data : {};
+  return sanitizeSectionDataAllowlist(blockType, raw);
+}
+
 function coreSectionPayload(section) {
   return {
     sectionId: String(section._id),
@@ -70,7 +60,7 @@ function coreSectionPayload(section) {
     order: section.order ?? 0,
     visible: section.visible !== false,
     kind: "core",
-    data: stripInternalFromData(section.data && typeof section.data === "object" ? section.data : {}),
+    data: coreSectionPublicData(section),
   };
 }
 
@@ -96,7 +86,7 @@ async function getSiteSection({ ownerId, siteId, sectionId, onlySiteId }) {
     dataSource: resolved.dataSource,
   };
 
-  if (isFeatureComponentId(section.type)) {
+  if (componentIdForBlockType(section.type)) {
     const view = publicSectionView(section, resolved.template);
     if (!view) {
       throw new SiteToolsError(404, "not_found", "Section not found");
@@ -110,10 +100,7 @@ async function getSiteSection({ ownerId, siteId, sectionId, onlySiteId }) {
 const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false };
 
 function registerSectionDetailMcpTool(server, auth, { ownerId, onlySiteId }) {
-  const { isMcpSectionDetailEnabled } = require("../../shared/config/mcpSectionDetail");
   const { z } = require("zod");
-
-  if (!isMcpSectionDetailEnabled()) return;
 
   server.registerTool(
     "get_site_section",
@@ -165,5 +152,5 @@ function registerSectionDetailMcpTool(server, auth, { ownerId, onlySiteId }) {
 module.exports = {
   getSiteSection,
   registerSectionDetailMcpTool,
-  stripInternalFromData,
+  coreSectionPublicData,
 };
