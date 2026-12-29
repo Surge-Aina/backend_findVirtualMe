@@ -8,6 +8,15 @@
     updatePortfolio,
     listPortfolios,
     } = require('../controllers/handymanTemplateController');
+    const optionalAuth = require('../../../shared/middleware/optionalAuth');
+    const { isPublicBulkReadPrivacyEnabled } = require('../../../shared/config/publicBulkReadPrivacy');
+
+    function maybeOptionalAuth(req, res, next) {
+    if (!isPublicBulkReadPrivacyEnabled()) {
+        return next();
+    }
+    return optionalAuth(req, res, next);
+    }
 
     // Minimal local auth middleware for these routes only
     function requireAuth(req, res, next) {
@@ -28,7 +37,7 @@
     }
     }
 
-    router.get('/', listPortfolios);
+    router.get('/', maybeOptionalAuth, listPortfolios);
     // Public: anyone can view a portfolio
     router.get('/:id', getPortfolioById);
 
