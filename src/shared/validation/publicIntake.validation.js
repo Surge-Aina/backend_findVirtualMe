@@ -188,6 +188,152 @@ function validateLegacyVendorIdParam(vendorId) {
   return String(vendorId).trim();
 }
 
+const EDIT_LOG_LIMITS = Object.freeze({
+  userId: 128,
+  name: LEGACY_DS_LIMITS.name,
+  email: LEGACY_DS_LIMITS.email,
+  portfolioID: 64,
+  portfolioType: 64,
+  sessionId: 128,
+  element: 256,
+  mouseEventsMax: 1000,
+});
+
+const MOUSE_EVENT_ALLOWED = new Set(["click", "hover", "move"]);
+const EDIT_LOG_ACTIONS = new Set(["created", "updated", "deleted"]);
+const EDIT_LOG_BODY_KEYS = new Set([
+  "userId",
+  "name",
+  "email",
+  "portfolioID",
+  "portfolioType",
+  "action",
+  "sessionId",
+  "mouseInfo",
+  "timestamp",
+]);
+
+function optionalNullableString(value, max, fieldLabel) {
+  if (value === null) return null;
+  if (value === undefined) return undefined;
+  return assertString(value, max, fieldLabel);
+}
+
+function assertFiniteNumber(value, fieldLabel) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new PublicIntakeValidationError(`Invalid ${fieldLabel}`);
+  }
+  return value;
+}
+
+function validatePortfolioEditMouseEvent(entry) {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    throw new PublicIntakeValidationError("Invalid mouseInfo");
+  }
+  for (const key of Object.keys(entry)) {
+    if (!["x", "y", "event", "element", "timestamp"].includes(key)) {
+      throw new PublicIntakeValidationError("Invalid mouseInfo");
+    }
+  }
+  const out = {
+    x: assertFiniteNumber(entry.x, "mouseInfo"),
+    y: assertFiniteNumber(entry.y, "mouseInfo"),
+    event: assertString(entry.event, 16, "mouseInfo"),
+    element: assertString(entry.element, EDIT_LOG_LIMITS.element, "mouseInfo"),
+  };
+  if (!MOUSE_EVENT_ALLOWED.has(out.event)) {
+    throw new PublicIntakeValidationError("Invalid mouseInfo");
+  }
+  if (entry.timestamp !== undefined && entry.timestamp !== null) {
+    const ts = new Date(entry.timestamp);
+    if (Number.isNaN(ts.getTime())) {
+      throw new PublicIntakeValidationError("Invalid mouseInfo");
+    }
+    out.timestamp = ts;
+  }
+  return out;
+}
+
+function validatePortfolioEditLogBody(body = {}) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new PublicIntakeValidationError("Invalid body");
+  }
+  for (const key of Object.keys(body)) {
+    if (!EDIT_LOG_BODY_KEYS.has(key)) {
+      throw new PublicIntakeValidationError("Invalid field");
+    }
+  }
+
+  const userId = assertString(body.userId, EDIT_LOG_LIMITS.userId, "userId");
+  const portfolioType = assertString(
+    body.portfolioType,
+    EDIT_LOG_LIMITS.portfolioType,
+    "portfolioType"
+  );
+  const name = optionalNullableString(body.name, EDIT_LOG_LIMITS.name, "name");
+  const email = optionalNullableString(body.email, EDIT_LOG_LIMITS.email, "email");
+  if (typeof email === "string" && !EMAIL_FORMAT.test(email)) {
+    throw new PublicIntakeValidationError("Invalid email");
+  }
+
+  let portfolioID = body.portfolioID;
+  if (portfolioID === null) {
+    portfolioID = null;
+  } else if (portfolioID === undefined || portfolioID === "") {
+    portfolioID = undefined;
+  } else {
+    portfolioID = assertObjectIdString(portfolioID, "portfolioID");
+  }
+
+  let action = "created";
+  if (body.action !== undefined) {
+    action = assertString(body.action, 32, "action");
+    if (!EDIT_LOG_ACTIONS.has(action)) {
+      throw new PublicIntakeValidationError("Invalid action");
+    }
+  }
+
+  let sessionId;
+  if (body.sessionId !== undefined) {
+    sessionId = assertString(body.sessionId, EDIT_LOG_LIMITS.sessionId, "sessionId");
+  }
+
+  let mouseInfo = [];
+  if (body.mouseInfo !== undefined) {
+    if (!Array.isArray(body.mouseInfo)) {
+      throw new PublicIntakeValidationError("Invalid mouseInfo");
+    }
+    if (body.mouseInfo.length > EDIT_LOG_LIMITS.mouseEventsMax) {
+      throw new PublicIntakeValidationError("Invalid mouseInfo");
+    }
+    mouseInfo = body.mouseInfo.map((entry) => validatePortfolioEditMouseEvent(entry));
+  }
+
+  let timestamp = new Date();
+  if (body.timestamp !== undefined) {
+    timestamp = new Date(body.timestamp);
+    if (Number.isNaN(timestamp.getTime())) {
+      throw new PublicIntakeValidationError("Invalid timestamp");
+    }
+  }
+
+  return {
+    userId,
+    name,
+    email,
+    portfolioID,
+    portfolioType,
+    action,
+    sessionId,
+    mouseInfo,
+    timestamp,
+  };
+}
+
+function validateProjectManagerContactBody(body = {}) {
+  return validateDataScientistContactBody(body);
+}
+
 module.exports = {
   HANDYMAN_LIMITS,
   LEGACY_DS_LIMITS,
@@ -199,4 +345,7 @@ module.exports = {
   validateDataScientistTestimonialBody,
   validateLegacyVendorReviewBody,
   validateLegacyVendorIdParam,
+  EDIT_LOG_LIMITS,
+  validatePortfolioEditLogBody,
+  validateProjectManagerContactBody,
 };
