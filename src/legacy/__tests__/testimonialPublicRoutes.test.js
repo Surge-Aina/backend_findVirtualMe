@@ -1,21 +1,21 @@
 const express = require("express");
 const request = require("supertest");
 
-const rows = [
-  {
-    name: "Approved",
-    email: "approved@example.test",
-    rating: 5,
-    review: "Nice",
-    isApproved: true,
-  },
-];
-
 jest.mock("../data-scientist/models/testimonialModel", () => ({
   find: jest.fn(() => ({
     sort: () => ({
       limit: () => ({
-        lean: async () => rows,
+        lean: async () => [
+          {
+            _id: "507f1f77bcf86cd799439011",
+            name: "Approved",
+            email: "approved@example.test",
+            rating: 5,
+            review: "Nice",
+            isApproved: true,
+            createdAt: new Date("2024-01-15T12:00:00.000Z"),
+          },
+        ],
       }),
     }),
   })),
@@ -33,6 +33,8 @@ describe("legacy /testimonials public routes", () => {
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
     expect(res.body[0].name).toBe("Approved");
+    expect(res.body[0]._id).toBe("507f1f77bcf86cd799439011");
+    expect(res.body[0].createdAt).toBe("2024-01-15T12:00:00.000Z");
     expect(res.body[0].email).toBeUndefined();
     expect(JSON.stringify(res.body)).not.toContain("approved@example.test");
   });

@@ -1,10 +1,9 @@
-const { scrubPublicSectionData } = require("./publicDataScrub");
-
 const TESTIMONIAL_CONTACT_KEYS = new Set(["email", "phone", "mobile", "contactemail", "contactphone"]);
 const TESTIMONIAL_MODERATION_KEYS = new Set(["approved", "pending", "isapproved"]);
 
 function isPublicTestimonialApproved(entry) {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+  if (entry.hidden === true || entry.isHidden === true) return false;
   if (entry.approved === false) return false;
   if (entry.pending === true) return false;
   if (entry.isApproved === false) return false;
@@ -20,7 +19,60 @@ function scrubPublicTestimonialEntry(entry) {
     if (TESTIMONIAL_MODERATION_KEYS.has(lower)) continue;
     out[key] = val;
   }
-  return scrubPublicSectionData(out);
+  return out;
+}
+
+function toPlainTestimonial(entry) {
+  if (!entry || typeof entry !== "object") return entry;
+  return typeof entry.toObject === "function" ? entry.toObject() : { ...entry };
+}
+
+function testimonialsMatchForMerge(existing, incoming) {
+  if (existing._id != null && incoming._id != null && String(existing._id) === String(incoming._id)) {
+    return true;
+  }
+  const exQuote = existing.quote ?? existing.review;
+  const incQuote = incoming.quote ?? incoming.review;
+  return existing.name === incoming.name && exQuote === incQuote;
+}
+
+function isTestimonialNotPubliclyVisible(entry) {
+  return !isPublicTestimonialApproved(entry);
+}
+
+/**
+ * Owner editors sometimes load testimonial arrays from public routes (missing hidden /
+ * unapproved rows and stripped emails). Preserve those rows and contact fields on save.
+ */
+function mergeTestimonialsPreservingNonPublic(existingTestimonials, incomingTestimonials) {
+  if (incomingTestimonials === undefined) {
+    return existingTestimonials;
+  }
+  if (!Array.isArray(incomingTestimonials)) {
+    return existingTestimonials;
+  }
+
+  const existing = (Array.isArray(existingTestimonials) ? existingTestimonials : []).map(toPlainTestimonial);
+  const incoming = incomingTestimonials.map(toPlainTestimonial);
+
+  const merged = incoming.map((inc) => {
+    const match = existing.find((ex) => testimonialsMatchForMerge(ex, inc));
+    if (!match) return inc;
+    return {
+      ...match,
+      ...inc,
+      email: match.email !== undefined ? match.email : inc.email,
+      phone: match.phone !== undefined ? match.phone : inc.phone,
+    };
+  });
+
+  for (const ex of existing) {
+    if (!isTestimonialNotPubliclyVisible(ex)) continue;
+    if (merged.some((row) => testimonialsMatchForMerge(ex, row))) continue;
+    merged.push(ex);
+  }
+
+  return merged;
 }
 
 function publicTestimonialsFromList(list) {
@@ -63,4 +115,5 @@ module.exports = {
   publicTestimonialsFromList,
   redactTestimonialsSectionData,
   redactPublicPortfolioDocument,
+  mergeTestimonialsPreservingNonPublic,
 };

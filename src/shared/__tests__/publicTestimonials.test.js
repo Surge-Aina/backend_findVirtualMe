@@ -3,6 +3,7 @@ const {
   publicTestimonialsFromList,
   redactPublicPortfolioDocument,
   scrubPublicTestimonialEntry,
+  mergeTestimonialsPreservingNonPublic,
 } = require("../publicTestimonials");
 
 describe("publicTestimonials", () => {
@@ -23,6 +24,32 @@ describe("publicTestimonials", () => {
       pending: false,
     });
     expect(out).toEqual({ name: "Pat", quote: "Great" });
+  });
+
+  it("preserves _id and createdAt on public testimonial entries", () => {
+    const createdAt = new Date("2024-06-01T10:00:00.000Z");
+    const out = scrubPublicTestimonialEntry({
+      _id: "507f1f77bcf86cd799439011",
+      name: "Pat",
+      review: "Great",
+      createdAt,
+      email: "pat@example.test",
+    });
+    expect(out._id).toBe("507f1f77bcf86cd799439011");
+    expect(out.createdAt).toBe(createdAt);
+    expect(out.email).toBeUndefined();
+  });
+
+  it("mergeTestimonialsPreservingNonPublic keeps hidden rows and emails after public load", () => {
+    const existing = [
+      { name: "Live", quote: "Yes", email: "live@example.test" },
+      { name: "Hidden", quote: "No", email: "hidden@example.test", approved: false },
+    ];
+    const fromPublic = [{ name: "Live", quote: "Yes" }];
+    const merged = mergeTestimonialsPreservingNonPublic(existing, fromPublic);
+    expect(merged).toHaveLength(2);
+    expect(merged.find((t) => t.name === "Hidden").email).toBe("hidden@example.test");
+    expect(merged.find((t) => t.name === "Live").email).toBe("live@example.test");
   });
 
   it("redacts unified portfolio testimonial sections for public viewers", () => {
