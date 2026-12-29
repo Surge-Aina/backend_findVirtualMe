@@ -9,10 +9,16 @@ const { presentationForStoredDomain } = require("./domainPresentation");
 const { createDomainMapping } = require("./DomainRouter/DomainRouter.service");
 const { isByodOwnedPortfolioAttachEnabled } = require("../../shared/config/byodOwnedPortfolioAttach");
 const DomainRoute = require("./DomainRouter/DomainRouter.model");
+const crypto = require("crypto");
+const { isOnboardingPrivacyHardeningEnabled } = require("../../shared/config/onboardingPrivacyHardening");
 const {
   errorDetailForLogOnboarding,
   errorMessageForLogOnboarding,
 } = require("../../shared/logging/logSafeError");
+
+function onboardingPrivacyRef(value) {
+  return crypto.createHash("sha256").update(String(value)).digest("hex").slice(0, 12);
+}
 
 const determinePortfolioPath = ({ user, domainConfig }) => {
   if (!user || !domainConfig) {
@@ -457,7 +463,13 @@ const domainService = {
           notes: "BYOD registration",
           allowOwnedPortfolioLookup: isByodOwnedPortfolioAttachEnabled(),
         });
-        console.log(`Domain mapping created for ${domain} and user ${userId}`);
+        if (isOnboardingPrivacyHardeningEnabled()) {
+          console.log(
+            `Domain mapping created domain_ref=${onboardingPrivacyRef(domain)} user_ref=${onboardingPrivacyRef(userId)}`
+          );
+        } else {
+          console.log(`Domain mapping created for ${domain} and user ${userId}`);
+        }
       } catch (error) {
         console.error("Error creating domain mapping:", errorMessageForLogOnboarding(error));
         return res.status(error.status || 500).json({
@@ -470,7 +482,13 @@ const domainService = {
       let vercelResult;
       try {
         vercelResult = await provider.addDomain(domain);
-        console.log(`Custom domain ${domain} added to ${providerLabel(provider)} project`);
+        if (isOnboardingPrivacyHardeningEnabled()) {
+          console.log(
+            `Custom domain added to ${providerLabel(provider)} project domain_ref=${onboardingPrivacyRef(domain)}`
+          );
+        } else {
+          console.log(`Custom domain ${domain} added to ${providerLabel(provider)} project`);
+        }
       } catch (vercelErr) {
         const vercelError = parseProviderError(vercelErr);
         console.error(
@@ -485,14 +503,29 @@ const domainService = {
 
         try {
           await DomainRoute.deleteOne({ domain, userId });
-          console.log(
-            `Domain mapping for ${domain} and user ${userId} deleted due to hosting provider failure`
-          );
+          if (isOnboardingPrivacyHardeningEnabled()) {
+            console.log(
+              `Domain mapping deleted after hosting provider failure domain_ref=${onboardingPrivacyRef(domain)} user_ref=${onboardingPrivacyRef(userId)}`
+            );
+          } else {
+            console.log(
+              `Domain mapping for ${domain} and user ${userId} deleted due to hosting provider failure`
+            );
+          }
         } catch (deleteErr) {
           console.error(
             "Error deleting domain mapping after hosting provider failure:",
             errorMessageForLogOnboarding(deleteErr)
           );
+        }
+        if (isOnboardingPrivacyHardeningEnabled()) {
+          const responseStatus = statusCode >= 500 ? 500 : statusCode;
+          const body = {
+            error: `Failed to add domain to ${providerLabel(provider)}`,
+          };
+          if (vercelError.code) body.code = vercelError.code;
+          if (vercelError.verification) body.verification = vercelError.verification;
+          return res.status(responseStatus).json(body);
         }
         return res.status(statusCode).json({
           error: `Failed to add domain to ${providerLabel(provider)}`,
@@ -550,8 +583,12 @@ const domainService = {
 
       res.status(200).json(payload);
     } catch (err) {
-      console.error("configureCustomDomain error:", errorDetailForLogOnboarding(err));
-      res.status(500).json({ error: err.message });
+      if (isOnboardingPrivacyHardeningEnabled()) {
+        console.error("configureCustomDomain error:", errorDetailForLogOnboarding(err));
+        return res.status(500).json({ error: "Internal server error" });
+      }
+      console.error(err);
+      return res.status(500).json({ error: err.message });
     }
   },
 
@@ -577,8 +614,12 @@ const domainService = {
         message: "User domains retrieved successfully",
       });
     } catch (err) {
-      console.error("getMyDomains error:", errorDetailForLogOnboarding(err));
-      res.status(500).json({ error: "Internal server error" });
+      if (isOnboardingPrivacyHardeningEnabled()) {
+        console.error("getMyDomains error:", errorDetailForLogOnboarding(err));
+        return res.status(500).json({ error: "Internal server error" });
+      }
+      console.error(err);
+      return res.status(500).json({ error: "Internal server error" });
     }
   },
 
@@ -596,7 +637,11 @@ const domainService = {
         });
       }
 
-      console.log(`Looking up portfolio for domain: ${domain}`);
+      if (isOnboardingPrivacyHardeningEnabled()) {
+        console.log(`Looking up portfolio for domain_ref=${onboardingPrivacyRef(domain)}`);
+      } else {
+        console.log(`Looking up portfolio for domain: ${domain}`);
+      }
 
       // Find user with this domain
       const user = await User.findOne({
@@ -622,7 +667,11 @@ const domainService = {
             : domainConfig,
       });
 
-      console.log(`Found domain for user ID: ${user._id}`);
+      if (isOnboardingPrivacyHardeningEnabled()) {
+        console.log(`Found domain mapping user_ref=${onboardingPrivacyRef(user._id)}`);
+      } else {
+        console.log(`Found domain for user ID: ${user._id}`);
+      }
 
       res.json({
         success: true,

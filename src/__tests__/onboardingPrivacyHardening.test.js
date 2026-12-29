@@ -23,6 +23,7 @@ const {
 const domainService = require("../modules/domains/domain.service");
 const { createDomainMapping } = require("../modules/domains/DomainRouter/DomainRouter.service");
 const vercelService = require("../modules/domains/vercel.service");
+const { getHostingDomainProvider } = require("../modules/domains/domainProvider");
 const { getMyDomainRoutes } = require("../modules/domains/DomainRouter/DomainRouter.controller");
 const DomainRoute = require("../modules/domains/DomainRouter/DomainRouter.model");
 
@@ -112,11 +113,15 @@ describe("onboarding privacy hardening", () => {
         status: jest.fn().mockReturnThis(),
         json: jest.fn().mockReturnThis(),
       };
-      createDomainMapping.mockRejectedValue(new Error("leak owner@secret.test"));
+      createDomainMapping.mockReset();
+      vercelService.addDomain.mockReset();
+      getHostingDomainProvider.mockImplementation(() => vercelService);
+      DomainRoute.deleteOne.mockResolvedValue({ deletedCount: 1 });
     });
 
     it("flag off parity: configureCustomDomain logs raw error message", async () => {
       delete process.env[FLAG];
+      createDomainMapping.mockRejectedValue(new Error("leak owner@secret.test"));
       await domainService.configureCustomDomain(mockReq, mockRes);
       const logged = consoleSpy.mock.calls.find((c) =>
         String(c[0]).includes("Error creating domain mapping")
@@ -126,12 +131,88 @@ describe("onboarding privacy hardening", () => {
 
     it("flag on: configureCustomDomain redacts emails in error logs", async () => {
       process.env[FLAG] = "true";
+      createDomainMapping.mockRejectedValue(new Error("leak owner@secret.test"));
       await domainService.configureCustomDomain(mockReq, mockRes);
       const logged = consoleSpy.mock.calls.find((c) =>
         String(c[0]).includes("Error creating domain mapping")
       );
       expect(logged[1]).not.toContain("owner@secret.test");
       expect(logged[1]).toContain("[REDACTED_EMAIL]");
+    });
+
+    it("flag off: outer configureCustomDomain errors log with console.error(err) only", async () => {
+      delete process.env[FLAG];
+      createDomainMapping.mockResolvedValue(undefined);
+      vercelService.addDomain.mockResolvedValue({ verified: true });
+      jest.spyOn(User, "updateOne").mockRejectedValueOnce(new Error("boom outer"));
+      const outerSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+      await domainService.configureCustomDomain(mockReq, mockRes);
+      expect(outerSpy.mock.calls.some((c) => c.length === 1 && c[0]?.message === "boom outer")).toBe(
+        true
+      );
+      expect(outerSpy.mock.calls.some((c) => String(c[0]).includes("configureCustomDomain error"))).toBe(
+        false
+      );
+    });
+
+    it("flag off: getMyDomains error logs with console.error(err) only", async () => {
+      delete process.env[FLAG];
+      const outerSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+      const brokenUser = {
+        get domains() {
+          throw new Error("domains blowup owner@secret.test");
+        },
+      };
+      const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+      await domainService.getMyDomains({ user: brokenUser }, res);
+      expect(outerSpy.mock.calls.some((c) => c.length === 1 && c[0]?.message === "domains blowup owner@secret.test")).toBe(
+        true
+      );
+    });
+
+    it("flag on: provider failure omits raw provider details and meta", async () => {
+      process.env[FLAG] = "true";
+      const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
+      createDomainMapping.mockResolvedValue(undefined);
+      vercelService.addDomain.mockRejectedValue(
+        Object.assign(new Error("provider leak owner@secret.test"), {
+          statusCode: 500,
+          body: { error: { message: "provider leak owner@secret.test" }, secret: "raw-meta" },
+        })
+      );
+
+      await domainService.configureCustomDomain(mockReq, mockRes);
+      expect(getHostingDomainProvider()).toBe(vercelService);
+      expect(vercelService.addDomain).toHaveBeenCalled();
+      const body = mockRes.json.mock.calls[0][0];
+      expect(body.error).toMatch(/Failed to add domain/);
+      expect(body.details).toBeUndefined();
+      expect(body.meta).toBeUndefined();
+      expect(body.message).toBeUndefined();
+      expect(JSON.stringify(body)).not.toContain("raw-meta");
+      expect(logSpy.mock.calls.every((c) => !String(c[0]).includes("sensitive-custom.test"))).toBe(
+        true
+      );
+      const deleteLog = logSpy.mock.calls.find((c) => String(c[0]).includes("Domain mapping deleted"));
+      expect(deleteLog[0]).toMatch(/domain_ref=/);
+      expect(deleteLog[0]).not.toContain("user123");
+    });
+
+    it("flag on: configureCustomDomain info logs use refs not raw domain or user id", async () => {
+      process.env[FLAG] = "true";
+      const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
+      createDomainMapping.mockResolvedValue(undefined);
+      vercelService.addDomain.mockResolvedValue({ verified: true });
+
+      mockReq.body.domain = "brand.example.test";
+      jest.spyOn(User, "updateOne").mockResolvedValue({ modifiedCount: 1 });
+      jest.spyOn(User, "findByIdAndUpdate").mockResolvedValue({});
+      await domainService.configureCustomDomain(mockReq, mockRes);
+
+      const createdLog = logSpy.mock.calls.find((c) => String(c[0]).includes("Domain mapping created"));
+      expect(createdLog[0]).toMatch(/domain_ref=/);
+      expect(createdLog[0]).not.toContain("brand.example.test");
+      expect(createdLog[0]).not.toContain("user123");
     });
   });
 
