@@ -27,6 +27,8 @@ const { registerCoreSectionEditMcpTools } = require("./coreSectionEditTools");
 const { registerBusinessSectionEditMcpTools } = require("./businessSectionEditTools");
 const { isMcpMediaSectionEditEnabled } = require("../../shared/config/mcpMediaSectionEdit");
 const { registerMediaSectionEditMcpTools } = require("./mediaSectionEditTools");
+const { isMcpProfileSectionEditEnabled } = require("../../shared/config/mcpProfileSectionEdit");
+const { registerProfileSectionEditMcpTools } = require("./profileSectionEditTools");
 const { isMcpThemePatchEnabled } = require("../../shared/config/mcpThemePatch");
 const { registerThemePatchMcpTools } = require("./themePatchTools");
 const { isMcpSiteDesignSettingsEnabled } = require("../../shared/config/mcpSiteDesignSettings");
@@ -420,6 +422,10 @@ function registerTools(server, auth) {
 
   if (isMcpMediaSectionEditEnabled() && isSiteDraftsEnabled()) {
     registerMediaSectionEditMcpTools(server, auth, { onlySiteId });
+  }
+
+  if (isMcpProfileSectionEditEnabled() && isSiteDraftsEnabled()) {
+    registerProfileSectionEditMcpTools(server, auth, { onlySiteId });
   }
 
   if (isMcpThemePatchEnabled() && isSiteDraftsEnabled()) {

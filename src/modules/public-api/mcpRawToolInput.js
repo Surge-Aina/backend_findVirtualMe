@@ -3,6 +3,7 @@ const { isMcpBusinessSectionEditEnabled } = require("../../shared/config/mcpBusi
 const { isMcpMediaSectionEditEnabled } = require("../../shared/config/mcpMediaSectionEdit");
 const { isMcpSiteDesignSettingsEnabled } = require("../../shared/config/mcpSiteDesignSettings");
 const { isMcpContentPrevalidationEnabled } = require("../../shared/config/mcpContentPrevalidation");
+const { isMcpProfileSectionEditEnabled } = require("../../shared/config/mcpProfileSectionEdit");
 
 const RAW_FIELD_CHECKS = {
   update_site_section(args) {
@@ -25,6 +26,16 @@ const RAW_FIELD_CHECKS = {
       assertNoForbiddenKeysDeep(args.fields);
     }
   },
+  update_site_profile_section(args) {
+    if (args?.fields != null) {
+      assertNoForbiddenKeysDeep(args.fields);
+    }
+  },
+  add_site_profile_section(args) {
+    if (args?.fields != null) {
+      assertNoForbiddenKeysDeep(args.fields);
+    }
+  },
   update_site_design(args) {
     if (args?.navBrand != null) {
       assertNoForbiddenKeysDeep(args.navBrand);
@@ -42,6 +53,12 @@ function rawFieldCheckForTool(name) {
     return null;
   }
   if (name === "update_site_media_section" && !isMcpMediaSectionEditEnabled()) {
+    return null;
+  }
+  if (
+    (name === "update_site_profile_section" || name === "add_site_profile_section") &&
+    !isMcpProfileSectionEditEnabled()
+  ) {
     return null;
   }
   if (name === "update_site_design" && !isMcpSiteDesignSettingsEnabled()) {
