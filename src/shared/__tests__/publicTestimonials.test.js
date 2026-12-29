@@ -52,6 +52,43 @@ describe("publicTestimonials", () => {
     expect(merged.find((t) => t.name === "Live").email).toBe("live@example.test");
   });
 
+  it("drops nested contact fields and unknown internal keys", () => {
+    const out = scrubPublicTestimonialEntry({
+      name: "Alex",
+      role: "CEO",
+      company: "Acme",
+      quote: "Solid work",
+      rating: 5,
+      email: "alex@example.test",
+      internalReviewerId: "rev_secret_1",
+      author: { name: "Nested", email: "nested@example.test" },
+      meta: { contactEmail: "meta@example.test", note: "private" },
+    });
+    expect(out).toEqual({
+      name: "Alex",
+      role: "CEO",
+      company: "Acme",
+      quote: "Solid work",
+      rating: 5,
+    });
+    expect(JSON.stringify(out)).not.toContain("@example.test");
+    expect(JSON.stringify(out)).not.toContain("rev_secret");
+  });
+
+  it("publicTestimonialsFromList deep-scrubs each approved row", () => {
+    const rows = publicTestimonialsFromList([
+      {
+        name: "Sam",
+        review: "Thanks",
+        isApproved: true,
+        subscriberEmail: "sam@example.test",
+        _moderation: { email: "mod@example.test" },
+      },
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toEqual({ name: "Sam", review: "Thanks" });
+  });
+
   it("redacts unified portfolio testimonial sections for public viewers", () => {
     const portfolio = redactPublicPortfolioDocument({
       sections: [
