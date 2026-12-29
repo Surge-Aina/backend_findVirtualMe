@@ -38,7 +38,7 @@ const { isMcpSectionDetailEnabled } = require("../../shared/config/mcpSectionDet
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const {
   validateMcpToolCallRawInput,
-  mcpJsonRpcToolErrorResponse,
+  mcpJsonRpcRawInputErrorResponse,
 } = require("./mcpRawToolInput");
 
 function textResult(value) {
@@ -896,7 +896,7 @@ function registerSiteTools(server, auth, ctx) {
 async function handleMcp(req, res) {
   const rawInputError = validateMcpToolCallRawInput(req.body);
   if (rawInputError) {
-    res.status(200).json(mcpJsonRpcToolErrorResponse(req.body, rawInputError));
+    res.status(200).json(mcpJsonRpcRawInputErrorResponse(req.body, rawInputError));
     return;
   }
 
