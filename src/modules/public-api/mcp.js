@@ -16,6 +16,8 @@ const { isMcpOnboardingToolsEnabled } = require("../../shared/config/mcpOnboardi
 const { isMcpAccountLimitsEnabled } = require("../../shared/config/mcpAccountLimits");
 const { isMcpCatalogToolsEnabled } = require("../../shared/config/mcpCatalogTools");
 const { isMcpReadinessToolEnabled } = require("../../shared/config/mcpReadinessTool");
+const { isMcpLayoutToolsEnabled } = require("../../shared/config/mcpLayoutTools");
+const { registerLayoutMcpTools } = require("./layoutTools");
 const { isMcpWebhookInspectEnabled } = require("../../shared/config/mcpWebhookInspect");
 const accountLimitsService = require("./accountLimits.service");
 const catalogToolsService = require("./catalogTools.service");
@@ -333,6 +335,10 @@ function registerTools(server, auth) {
 
   if (isMcpReadinessToolEnabled()) {
     registerReadinessTools(server, auth, { ownerId, onlySiteId });
+  }
+
+  if (isMcpLayoutToolsEnabled()) {
+    registerLayoutMcpTools(server, auth, { ownerId, onlySiteId });
   }
 }
 

@@ -424,6 +424,20 @@ async function reorderDraftSections(portfolioId, orderedIds) {
   return draft.save();
 }
 
+async function setDraftSectionVisibility(portfolioId, sectionId, visible) {
+  const draft = await ensureDraft(portfolioId);
+  if (!draft) return null;
+
+  const sid = String(sectionId);
+  const section = draft.sections.id(sectionId) || draft.sections.find((s) => sectionIdStr(s) === sid);
+  if (!section) return null;
+
+  section.visible = Boolean(visible);
+  draft.markModified("sections");
+  draft.approvalState = "pending_owner";
+  return draft.save();
+}
+
 async function toggleDraftVisibility(portfolioId) {
   const draft = await ensureDraft(portfolioId);
   if (!draft) return null;
@@ -707,6 +721,7 @@ module.exports = {
   addDraftSection,
   removeDraftSection,
   reorderDraftSections,
+  setDraftSectionVisibility,
   toggleDraftVisibility,
   toggleDraftBranding,
   getOwnerDraft,
