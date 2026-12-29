@@ -2,7 +2,12 @@ const mongoose = require("mongoose");
 const DomainRoute = require("./DomainRouter.model");
 const axios = require("axios");
 const { createDomainMapping } = require("./DomainRouter.service");
-const { normalizeDomain, getPortfolioMeta } = require("./utils/domainHelpers");
+const {
+  normalizeDomain,
+  getPortfolioMeta,
+  findUserDomainByHostname,
+} = require("./utils/domainHelpers");
+const { isByodCanonicalDomainEnabled } = require("../../../shared/config/byodCanonicalDomain");
 const { resolveOwnedPortfolioMeta } = require("./utils/ownedPortfolioMeta");
 const { isByodOwnedPortfolioAttachEnabled } = require("../../../shared/config/byodOwnedPortfolioAttach");
 const { isDomainRouteWriteHardeningEnabled } = require("../../../shared/config/domainRouteWriteHardening");
@@ -101,7 +106,9 @@ exports.getMyDomainRoutes = async (req, res) => {
 
     const defaultProvider = getDomainProviderName();
     const enriched = routes.map((route) => {
-      const meta = metaByDomain.get(route.domain);
+      const meta = isByodCanonicalDomainEnabled()
+        ? presentationForStoredDomain(findUserDomainByHostname(user?.domains || [], route.domain))
+        : metaByDomain.get(route.domain);
       const provider = meta?.provider || defaultProvider;
       const row = { ...route, provider };
       if (meta?.records?.length) row.records = meta.records;
@@ -242,7 +249,9 @@ exports.updateDomainRoute = async (req, res) => {
 
     if (route.domain) {
       const userRecord = await User.findById(userId).select("domains").lean();
-      const existing = (userRecord?.domains || []).find((d) => d.domain === route.domain);
+      const existing = isByodCanonicalDomainEnabled()
+        ? findUserDomainByHostname(userRecord?.domains || [], route.domain)
+        : (userRecord?.domains || []).find((d) => d.domain === route.domain);
       let dnsConfigured = existing?.dnsConfigured === true;
       let status = existing?.status || "pending_verification";
 
