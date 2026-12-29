@@ -1,6 +1,7 @@
 const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
 const accountsService = require("./accounts.service");
 const { isSuperAdminUser } = require("./superAdmin.service");
+const { errorDetailForLogExtended } = require("../../shared/logging/logSafeError");
 
 function teamsDisabled(res) {
   return res.status(404).json({ error: "Account teams are not enabled", code: "ACCOUNT_TEAMS_DISABLED" });
@@ -12,7 +13,7 @@ exports.listMine = async (req, res) => {
     const accounts = await accountsService.listAccountsForUser(req.user);
     res.json({ success: true, accounts });
   } catch (err) {
-    console.error("accounts.listMine error:", err);
+    console.error("accounts.listMine error:", errorDetailForLogExtended(err));
     res.status(err.status || 500).json({ error: err.message || "Server error" });
   }
 };
@@ -23,7 +24,7 @@ exports.create = async (req, res) => {
     const account = await accountsService.createAccount(req.user, req.body || {});
     res.status(201).json({ success: true, account });
   } catch (err) {
-    console.error("accounts.create error:", err);
+    console.error("accounts.create error:", errorDetailForLogExtended(err));
     res.status(err.status || 500).json({ error: err.message || "Server error" });
   }
 };
@@ -65,7 +66,7 @@ exports.updateAccount = async (req, res) => {
     });
     res.json({ success: true, account });
   } catch (err) {
-    console.error("accounts.updateAccount error:", err);
+    console.error("accounts.updateAccount error:", errorDetailForLogExtended(err));
     res.status(err.status || 500).json({ error: err.message || "Server error" });
   }
 };
@@ -76,7 +77,7 @@ exports.listMembers = async (req, res) => {
     const members = await accountsService.listMembers(req.params.accountId, req.user);
     res.json({ success: true, members });
   } catch (err) {
-    console.error("accounts.listMembers error:", err);
+    console.error("accounts.listMembers error:", errorDetailForLogExtended(err));
     res.status(err.status || 500).json({ error: err.message || "Server error" });
   }
 };
@@ -131,7 +132,7 @@ exports.updateMember = async (req, res) => {
     );
     res.json({ success: true, member });
   } catch (err) {
-    console.error("accounts.updateMember error:", err);
+    console.error("accounts.updateMember error:", errorDetailForLogExtended(err));
     res.status(err.status || 500).json({ error: err.message || "Server error" });
   }
 };
@@ -146,7 +147,7 @@ exports.removeMember = async (req, res) => {
     );
     res.json({ success: true, ...result });
   } catch (err) {
-    console.error("accounts.removeMember error:", err);
+    console.error("accounts.removeMember error:", errorDetailForLogExtended(err));
     res.status(err.status || 500).json({ error: err.message || "Server error" });
   }
 };
@@ -158,7 +159,7 @@ exports.listAccountPortfolios = async (req, res) => {
     const portfolios = await accountsService.getPortfoliosForAccount(req.user, accountId);
     res.json({ success: true, portfolios });
   } catch (err) {
-    console.error("accounts.listAccountPortfolios error:", err);
+    console.error("accounts.listAccountPortfolios error:", errorDetailForLogExtended(err));
     res.status(err.status || 500).json({ error: err.message || "Server error" });
   }
 };
@@ -172,7 +173,7 @@ exports.listAllAccountsForSuperAdmin = async (req, res) => {
     const accounts = await accountsService.listAccountsForUser(req.user);
     res.json({ success: true, accounts });
   } catch (err) {
-    console.error("accounts.listAllAccountsForSuperAdmin error:", err);
+    console.error("accounts.listAllAccountsForSuperAdmin error:", errorDetailForLogExtended(err));
     res.status(500).json({ error: "Server error" });
   }
 };
