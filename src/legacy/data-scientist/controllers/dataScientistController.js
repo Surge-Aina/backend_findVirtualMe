@@ -1,4 +1,9 @@
 const mongoose = require('mongoose');
+const { isLegacyPublicSubmissionsHardeningEnabled } = require('../../../shared/config/legacyPublicSubmissionsHardening');
+const {
+  publicTestimonialsFromList,
+  redactPublicPortfolioDocument,
+} = require('../../../shared/publicTestimonials');
 
 // Get the main portfolio data
 const getPortfolio = async (req, res) => {
@@ -31,7 +36,7 @@ const getPortfolio = async (req, res) => {
       await collection.insertOne(portfolio);
     }
     
-    res.json(portfolio);
+    res.json(redactPublicPortfolioDocument(portfolio));
   } catch (error) {
     console.error('Error fetching portfolio:', error);
     res.status(500).json({ error: 'Failed to fetch portfolio' });
@@ -179,7 +184,8 @@ const getTestimonials = async (req, res) => {
     if (!portfolio) {
       return res.json({ testimonials: [] });
     }
-    res.json({ testimonials: portfolio.testimonials || [] });
+    const testimonials = publicTestimonialsFromList(portfolio.testimonials || []);
+    res.json({ testimonials });
   } catch (error) {
     console.error('Error fetching testimonials:', error);
     res.status(500).json({ error: 'Failed to fetch testimonials' });
@@ -189,7 +195,9 @@ const getTestimonials = async (req, res) => {
 // Submit a testimonial
 const submitTestimonial = async (req, res) => {
   try {
-    const testimonialData = req.body;
+    const testimonialData = isLegacyPublicSubmissionsHardeningEnabled()
+      ? { ...req.body, approved: false, pending: true }
+      : req.body;
     
     const db = mongoose.connection.db;
     const collection = db.collection('datascientistportfolios');

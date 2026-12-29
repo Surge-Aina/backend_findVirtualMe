@@ -405,6 +405,44 @@ describe("Unified portfolio routes", () => {
     expect(bySlug.body.sections).toHaveLength(2);
   });
 
+  it("redacts testimonial PII and unapproved items on public GET but not for owner", async () => {
+    const portfolio = await Portfolio.create({
+      owner: TEST_USER_ID,
+      template: "agent",
+      title: "Public reviews",
+      visibility: "public",
+      slug: "public-reviews-redact",
+      sections: [
+        {
+          type: "testimonials",
+          order: 0,
+          data: {
+            items: [
+              { name: "Ok", quote: "Good", email: "ok@example.test" },
+              { name: "Hidden", quote: "Nope", approved: false, email: "hidden@example.test" },
+            ],
+          },
+        },
+      ],
+    });
+
+    const anon = await request(app).get(`/api/portfolios/${portfolio._id}`);
+    expect(anon.status).toBe(200);
+    const publicItems = anon.body.sections.find((s) => s.type === "testimonials").data.items;
+    expect(publicItems).toHaveLength(1);
+    expect(publicItems[0].name).toBe("Ok");
+    expect(JSON.stringify(anon.body)).not.toContain("hidden@example.test");
+    expect(JSON.stringify(anon.body)).not.toContain("ok@example.test");
+
+    const owner = await request(app)
+      .get(`/api/portfolios/${portfolio._id}`)
+      .set("Authorization", "Bearer owner-token");
+    expect(owner.status).toBe(200);
+    const ownerItems = owner.body.sections.find((s) => s.type === "testimonials").data.items;
+    expect(ownerItems).toHaveLength(2);
+    expect(ownerItems.some((item) => item.email === "hidden@example.test")).toBe(true);
+  });
+
   it("adds a known section and normalizes the resulting section order", async () => {
     const portfolio = await Portfolio.create({
       owner: TEST_USER_ID,

@@ -11,15 +11,19 @@ const {
 } = require('../controllers/dataScientistController');
 const { submitContact } = require('../controllers/dataScientistContactController');
 const { dataScientistWrite } = require('../../legacyWriteGuard');
+const {
+  legacyDataScientistContact,
+  legacyDataScientistTestimonial,
+} = require('../../../shared/middleware/legacyPublicSubmissions');
 
 
 // Main portfolio routes
 router.get('/', getPortfolio);
-router.post('/contact', submitContact);
+router.post('/contact', legacyDataScientistContact, submitContact);
 
 // Visitor submissions. Registered before /:section so they stay public.
 router.get('/testimonials', getTestimonials);
-router.post('/testimonials', submitTestimonial);
+router.post('/testimonials', legacyDataScientistTestimonial, submitTestimonial);
 
 // Update entire portfolio (must be last to avoid conflicts)
 router.patch('/update', ...dataScientistWrite, updatePortfolio);
