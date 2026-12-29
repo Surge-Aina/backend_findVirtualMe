@@ -8,6 +8,11 @@ const { validateCustomDomainHostname } = require("./customDomainHostname");
 const { presentationForStoredDomain } = require("./domainPresentation");
 const { createDomainMapping } = require("./DomainRouter/DomainRouter.service");
 const { isByodOwnedPortfolioAttachEnabled } = require("../../shared/config/byodOwnedPortfolioAttach");
+const { isByodCanonicalDomainEnabled } = require("../../shared/config/byodCanonicalDomain");
+const {
+  normalizeDomain,
+  findUserDomainByHostname,
+} = require("./DomainRouter/utils/domainHelpers");
 const DomainRoute = require("./DomainRouter/DomainRouter.model");
 const crypto = require("crypto");
 const { isOnboardingPrivacyHardeningEnabled } = require("../../shared/config/onboardingPrivacyHardening");
@@ -458,12 +463,14 @@ const domainService = {
         return res.status(domainCheck.status).json({ error: domainCheck.error });
       }
       domain = domainCheck.hostname;
+      const storageDomain =
+        isByodCanonicalDomainEnabled() ? normalizeDomain(domain) || domain : domain;
       const usingCloudflare = isCloudflareDomainProvider();
 
       //check database to see if the domain is already registered by any user
       try {
         await createDomainMapping({
-          domain,
+          domain: storageDomain,
           user: req.user,
           portfolioId: portfolioId || null,
           notes: "BYOD registration",
@@ -494,13 +501,13 @@ const domainService = {
       const provider = getHostingDomainProvider();
       let vercelResult;
       try {
-        vercelResult = await provider.addDomain(domain);
+        vercelResult = await provider.addDomain(storageDomain);
         if (isOnboardingPrivacyHardeningEnabled()) {
           console.log(
-            `Custom domain added to ${providerLabel(provider)} project domain_ref=${onboardingPrivacyRef(domain)}`
+            `Custom domain added to ${providerLabel(provider)} project domain_ref=${onboardingPrivacyRef(storageDomain)}`
           );
         } else {
-          console.log(`Custom domain ${domain} added to ${providerLabel(provider)} project`);
+          console.log(`Custom domain ${storageDomain} added to ${providerLabel(provider)} project`);
         }
       } catch (vercelErr) {
         const vercelError = parseProviderError(vercelErr);
@@ -515,14 +522,14 @@ const domainService = {
             : `Failed to add domain to ${providerLabel(provider)}`;
 
         try {
-          await DomainRoute.deleteOne({ domain, userId });
+          await DomainRoute.deleteOne({ domain: storageDomain, userId });
           if (isOnboardingPrivacyHardeningEnabled()) {
             console.log(
-              `Domain mapping deleted after hosting provider failure domain_ref=${onboardingPrivacyRef(domain)} user_ref=${onboardingPrivacyRef(userId)}`
+              `Domain mapping deleted after hosting provider failure domain_ref=${onboardingPrivacyRef(storageDomain)} user_ref=${onboardingPrivacyRef(userId)}`
             );
           } else {
             console.log(
-              `Domain mapping for ${domain} and user ${userId} deleted due to hosting provider failure`
+              `Domain mapping for ${storageDomain} and user ${userId} deleted due to hosting provider failure`
             );
           }
         } catch (deleteErr) {
@@ -556,11 +563,11 @@ const domainService = {
       // could change to bring in the type.
       const isVerified = vercelResult?.verified === true;
 
-      const records = formatDnsRecords(domain, vercelResult);
+      const records = formatDnsRecords(storageDomain, vercelResult);
 
       const instructions = {
-        dns: `Add CNAME record: ${domain} -> ${getMainDomain()}`,
-        verification: `Visit ${domain} once DNS propagates`,
+        dns: `Add CNAME record: ${storageDomain} -> ${getMainDomain()}`,
+        verification: `Visit ${storageDomain} once DNS propagates`,
       };
       if (usingCloudflare && records.length) {
         instructions.dns = "Configure the DNS records listed in records[]";
@@ -569,7 +576,7 @@ const domainService = {
       const hostingProvider = usingCloudflare ? "cloudflare" : "vercel";
       const apexGuidance = usingCloudflare ? vercelResult?.apexGuidance || null : undefined;
 
-      await addDomainToUser(userId, domain, portfolioId, {
+      await addDomainToUser(userId, storageDomain, portfolioId, {
         type: "byod",
         dnsConfigured: isVerified,
         status: isVerified ? "active" : "pending_verification",
@@ -581,7 +588,7 @@ const domainService = {
 
       const payload = {
         message: "Custom domain configured - please verify DNS settings",
-        domain: domain,
+        domain: storageDomain,
         portfolioId: portfolioId || null,
         status: isVerified ? "active" : "pending_verification",
         records,
@@ -715,21 +722,30 @@ const domainService = {
         return res.status(401).json({ error: "User not authenticated" });
       }
 
-      // Find the user and specific domain record
-      const userRecord = await User.findOne({
-        _id: user._id,
-        "domains.domain": domainName,
-      });
-
-      if (!userRecord) {
-        return res.status(404).json({ error: "Domain not found" });
+      let userRecord;
+      let domainRecord;
+      if (isByodCanonicalDomainEnabled()) {
+        userRecord = await User.findOne({ _id: user._id });
+        if (!userRecord) {
+          return res.status(404).json({ error: "Domain not found" });
+        }
+        domainRecord = findUserDomainByHostname(userRecord.domains, domainName);
+      } else {
+        userRecord = await User.findOne({
+          _id: user._id,
+          "domains.domain": domainName,
+        });
+        if (!userRecord) {
+          return res.status(404).json({ error: "Domain not found" });
+        }
+        domainRecord = userRecord.domains.find((d) => d.domain === domainName);
       }
-
-      const domainRecord = userRecord.domains.find((d) => d.domain === domainName);
 
       if (!domainRecord) {
         return res.status(404).json({ error: "Domain not found" });
       }
+
+      const storedDomainName = domainRecord.domain;
 
       // Already active
       if (domainRecord.status === "active") {
@@ -737,22 +753,35 @@ const domainService = {
       }
 
       const provider = getHostingDomainProvider();
-      const dnsVerified = await provider.verifyDomain(domainName);
+      const verifyHost = isByodCanonicalDomainEnabled() ? storedDomainName : domainName;
+      const dnsVerified = await provider.verifyDomain(verifyHost);
 
       if (dnsVerified.verified) {
-        await User.updateOne(
-          { _id: user._id, "domains.domain": domainName },
-          {
+        if (isByodCanonicalDomainEnabled()) {
+          const updateFilter = domainRecord._id
+            ? { _id: user._id, "domains._id": domainRecord._id }
+            : { _id: user._id, "domains.domain": storedDomainName };
+          await User.updateOne(updateFilter, {
             $set: {
               "domains.$.status": "active",
               "domains.$.dnsConfigured": true,
             },
-          }
-        );
+          });
+        } else {
+          await User.updateOne(
+            { _id: user._id, "domains.domain": domainName },
+            {
+              $set: {
+                "domains.$.status": "active",
+                "domains.$.dnsConfigured": true,
+              },
+            }
+          );
+        }
 
         return res.status(200).json({
           message: "Domain verified and activated",
-          domain: domainName,
+          domain: isByodCanonicalDomainEnabled() ? storedDomainName : domainName,
         });
       }
 
@@ -771,7 +800,7 @@ const domainService = {
 
       return res.status(lifecycleStatus === "failed" ? 400 : 202).json({
         message,
-        domain: domainName,
+        domain: isByodCanonicalDomainEnabled() ? storedDomainName : domainName,
         status: lifecycleStatus,
         reason: dnsVerified.reason || null,
         provider: provider.name,
