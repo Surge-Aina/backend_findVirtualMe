@@ -64,24 +64,22 @@ function scrubMcpDiffPayload(data) {
   return out;
 }
 
-/** Application/MCP tool error codes safe to expose when FEATURE_MCP_SAFE_RESPONSES_ENABLED is on. */
-const KNOWN_MCP_APPLICATION_ERROR_CODES = new Set([
-  "invalid_cursor",
-  "invalid_limit",
-  "validation_error",
-  "not_found",
-  "conflict",
-  "forbidden",
-  "insufficient_scope",
-  "invalid_api_key",
-  "DRAFTS_REQUIRED",
-  "PLAN_LIMIT",
-  "plan_limit",
-  "method_not_allowed",
-]);
+/** Node/system errno and other driver codes that must not be exposed to MCP clients. */
+function isSystemOrDriverErrorCode(code) {
+  if (code === undefined || code === null || code === "") return false;
+  const s = String(code);
+  if (/^E[A-Z0-9_]+$/.test(s)) return true;
+  if (s === "ENOTFOUND" || s === "ECONNRESET" || s === "EAI_AGAIN") return true;
+  return false;
+}
 
-function isKnownMcpApplicationErrorCode(code) {
-  return KNOWN_MCP_APPLICATION_ERROR_CODES.has(String(code));
+function isApplicationErrorInstance(err) {
+  if (!err || typeof err !== "object") return false;
+  const name = err.name;
+  if (typeof name !== "string" || !name.endsWith("Error")) return false;
+  const status = Number(err.status);
+  if (Number.isFinite(status) && status >= 400 && status < 500) return true;
+  return false;
 }
 
 function legacyToolErrorPayload(err) {
@@ -101,8 +99,9 @@ function isUnexpectedMcpToolError(err) {
   }
 
   const status = Number(err.status);
-  if (Number.isFinite(status) && status >= 500) {
-    return true;
+  if (Number.isFinite(status)) {
+    if (status >= 500) return true;
+    if (status >= 400 && status < 500) return false;
   }
 
   const codeRaw = err.code;
@@ -117,11 +116,14 @@ function isUnexpectedMcpToolError(err) {
   if (code === "internal_error") {
     return true;
   }
-  if (isKnownMcpApplicationErrorCode(code)) {
+  if (isSystemOrDriverErrorCode(code)) {
+    return true;
+  }
+  if (isApplicationErrorInstance(err)) {
     return false;
   }
 
-  return true;
+  return false;
 }
 
 function isPreservedClientMcpError(err) {
@@ -164,5 +166,6 @@ module.exports = {
   mcpToolErrorPayload,
   isPreservedClientMcpError,
   isUnexpectedMcpToolError,
+  isSystemOrDriverErrorCode,
   diffPathIsSensitive,
 };
