@@ -40,11 +40,8 @@ jest.mock("../data-scientist/controllers/dataScientistController", () => {
   return {
     ...passthrough,
     getTestimonials: async (_req, res) => {
-      let testimonials = [...testimonialStore];
-      if (isLegacyPublicSubmissionsHardeningEnabled()) {
-        testimonials = testimonials.filter((entry) => entry && entry.approved !== false);
-      }
-      res.json({ testimonials });
+      const { publicTestimonialsFromList } = require("../../shared/publicTestimonials");
+      res.json({ testimonials: publicTestimonialsFromList([...testimonialStore]) });
     },
     submitTestimonial: async (req, res) => {
       const testimonialData = isLegacyPublicSubmissionsHardeningEnabled()
@@ -125,6 +122,22 @@ describe("legacy public submissions hardening", () => {
     const res = await request(app).post("/datascience-portfolio/contact").send(contactBody({ email: "bad" }));
     expect(res.status).toBe(201);
     expect(DataScientistContact.create).toHaveBeenCalled();
+  });
+
+  it("flag off: public GET still omits unapproved testimonials and email", async () => {
+    delete process.env[flagKey];
+    testimonialStore.push({
+      name: "Pending",
+      email: "pending@example.test",
+      review: "Wait",
+      rating: 5,
+      approved: false,
+    });
+    const res = await request(app).get("/datascience-portfolio/testimonials");
+    expect(res.body.testimonials.some((t) => t.name === "Pending")).toBe(false);
+    expect(JSON.stringify(res.body)).not.toContain("pending@example.test");
+    expect(res.body.testimonials.some((t) => t.name === "Legacy")).toBe(true);
+    expect(JSON.stringify(res.body)).not.toContain("legacy@example.test");
   });
 
   describe("flag on", () => {

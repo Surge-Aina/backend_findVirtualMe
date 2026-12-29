@@ -1,6 +1,7 @@
     const HandymanTemplate = require('../models/HandymanTemplate');
     const UserModel = require("../../../shared/models/User");
     const { isValidObjectIdParam } = require("../../../shared/validation/objectIdParam");
+    const { redactPublicPortfolioDocument } = require("../../../shared/publicTestimonials");
 
     // Get a portfolio by its unique ID
     exports.getPortfolioById = async (req, res) => {
@@ -12,7 +13,7 @@
         if (!portfolio) {
         return res.status(404).json({ message: 'Handyman portfolio not found' });
         }
-        res.json(portfolio);
+        res.json(redactPublicPortfolioDocument(portfolio));
     } catch (error) {
         console.error('getPortfolioById handyman template error:', error);
         res.status(500).json({ message: 'Error fetching portfolio data' });

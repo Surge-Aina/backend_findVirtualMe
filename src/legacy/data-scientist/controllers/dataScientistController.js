@@ -1,5 +1,9 @@
 const mongoose = require('mongoose');
 const { isLegacyPublicSubmissionsHardeningEnabled } = require('../../../shared/config/legacyPublicSubmissionsHardening');
+const {
+  publicTestimonialsFromList,
+  redactPublicPortfolioDocument,
+} = require('../../../shared/publicTestimonials');
 
 // Get the main portfolio data
 const getPortfolio = async (req, res) => {
@@ -32,7 +36,7 @@ const getPortfolio = async (req, res) => {
       await collection.insertOne(portfolio);
     }
     
-    res.json(portfolio);
+    res.json(redactPublicPortfolioDocument(portfolio));
   } catch (error) {
     console.error('Error fetching portfolio:', error);
     res.status(500).json({ error: 'Failed to fetch portfolio' });
@@ -180,10 +184,7 @@ const getTestimonials = async (req, res) => {
     if (!portfolio) {
       return res.json({ testimonials: [] });
     }
-    let testimonials = portfolio.testimonials || [];
-    if (isLegacyPublicSubmissionsHardeningEnabled()) {
-      testimonials = testimonials.filter((entry) => entry && entry.approved !== false);
-    }
+    const testimonials = publicTestimonialsFromList(portfolio.testimonials || []);
     res.json({ testimonials });
   } catch (error) {
     console.error('Error fetching testimonials:', error);
