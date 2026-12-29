@@ -19,6 +19,9 @@ const {
 } = require("../../../modules/contact/contactMeForm.controller");
 const { auth, optionalAuth, adminOnly, requireSelfOrAdminEmail } = require("../../legacyWriteGuard");
 const { createRateLimiter, clientIp } = require("../../../shared/middleware/rateLimit");
+const {
+  legacyProjectManagerContact,
+} = require("../../../shared/middleware/publicEditLogPmContact");
 
 const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 
@@ -85,7 +88,7 @@ router.get("/all-portfolios", ...adminOnly, getAllPortfolios);
 router.post("/add", auth, addPortfolio);
 router.post("/upload-pdf", optionalAuth, uploadPdfIpLimit, handleOnboardingResume, uploadPdfSessionLimit, addPDF);
 router.post("/ai-summary", auth, aiSummaryUserLimit, aiSummaryIpLimit, aiSummary);
-router.post("/contact", submitContact);
+router.post("/contact", legacyProjectManagerContact, submitContact);
 router.patch("/edit", auth, editPortfolioByEmail);
 router.post("/profile-image/:id",auth,upload.single("image"),uploadProfileImage);
 router.delete("/delete", auth, deletePortfolioByEmail);

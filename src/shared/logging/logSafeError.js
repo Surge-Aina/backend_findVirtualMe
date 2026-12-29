@@ -1,3 +1,4 @@
+const { isMcpSafeResponsesEnabled } = require("../config/mcpSafeResponses");
 const { isSafeErrorLoggingEnabled } = require("../config/safeErrorLogging");
 const { isSafeErrorLoggingCoreEnabled } = require("../config/safeErrorLoggingCore");
 const {
@@ -40,6 +41,12 @@ function errorMessageForLogExtended(err) {
   return safeErrorForLog(err).message;
 }
 
+/** Unexpected MCP tool errors when FEATURE_MCP_SAFE_RESPONSES_ENABLED is on. */
+function logMcpUnexpectedError(err) {
+  if (!isMcpSafeResponsesEnabled()) return;
+  console.error("mcp_unexpected_error", safeErrorForLog(err));
+}
+
 module.exports = {
   errorDetailForLog,
   errorMessageForLog,
@@ -47,4 +54,5 @@ module.exports = {
   errorMessageForLogCore,
   errorDetailForLogExtended,
   errorMessageForLogExtended,
+  logMcpUnexpectedError,
 };

@@ -41,6 +41,12 @@ const {
   validateMcpToolCallRawInput,
   mcpJsonRpcRawInputErrorResponse,
 } = require("./mcpRawToolInput");
+const { isMcpSafeResponsesEnabled } = require("../../shared/config/mcpSafeResponses");
+const {
+  scrubMcpVersionPayload,
+  scrubMcpDiffPayload,
+  mcpToolErrorPayload,
+} = require("./mcpSafeResponses");
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
@@ -63,14 +69,7 @@ function installedSiteId(auth) {
 }
 
 function toolErrorPayload(err) {
-  const code = err.code || "internal_error";
-  const message = err.message || "Request failed";
-  const payload = { code, message };
-  if (err.details && typeof err.details === "object") payload.details = err.details;
-  return {
-    isError: true,
-    content: [{ type: "text", text: JSON.stringify(payload) }],
-  };
+  return mcpToolErrorPayload(err);
 }
 
 function registerTools(server, auth) {
@@ -857,7 +856,8 @@ function registerSiteTools(server, auth, ctx) {
         }
         try {
           const data = await siteTools.getSiteVersion({ ownerId, siteId, versionNumber });
-          return textResult(data);
+          const payload = isMcpSafeResponsesEnabled() ? scrubMcpVersionPayload(data) : data;
+          return textResult(payload);
         } catch (err) {
           return toolErrorPayload(err);
         }
@@ -887,7 +887,8 @@ function registerSiteTools(server, auth, ctx) {
             versionNumber,
             against: against || "draft",
           });
-          return textResult(data);
+          const payload = isMcpSafeResponsesEnabled() ? scrubMcpDiffPayload(data) : data;
+          return textResult(payload);
         } catch (err) {
           return toolErrorPayload(err);
         }
