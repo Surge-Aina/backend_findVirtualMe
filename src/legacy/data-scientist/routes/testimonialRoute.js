@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Testimonial = require('../models/testimonialModel');
 const { dataScientistWrite } = require('../../legacyWriteGuard');
+const { publicTestimonialsFromList } = require('../../../shared/publicTestimonials');
 
 
 // Get all approved testimonials (public route)
@@ -9,8 +10,9 @@ router.get('/', async (req, res) => {
   try {
     const testimonials = await Testimonial.find({ isApproved: true })
       .sort({ createdAt: -1 })
-      .limit(10);
-    res.json(testimonials);
+      .limit(10)
+      .lean();
+    res.json(publicTestimonialsFromList(testimonials));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -21,8 +23,9 @@ router.get('/top', async (req, res) => {
   try {
     const testimonials = await Testimonial.find({ isApproved: true })
       .sort({ createdAt: -1 })
-      .limit(3);
-    res.json(testimonials);
+      .limit(3)
+      .lean();
+    res.json(publicTestimonialsFromList(testimonials));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }

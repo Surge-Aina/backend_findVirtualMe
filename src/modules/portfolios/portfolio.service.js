@@ -28,6 +28,7 @@ const {
 const { stripForbiddenKeysOnly } = require("./sectionDataAllowlist");
 const { isSectionUrlValidationEnabled } = require("../../shared/config/sectionUrlValidation");
 const { assertDashboardSectionUrls } = require("./sectionUrlValidation.service");
+const { redactPublicPortfolioDocument } = require("../../shared/publicTestimonials");
 
 const MAX_PORTFOLIO_SECTIONS = 24;
 const MAX_SECTION_DATA_BYTES = 50 * 1024;
@@ -464,6 +465,18 @@ function canViewerAccessPortfolio(portfolio, viewerUserId, options = {}) {
   return portfolio.owner?.toString?.() === viewerUserId.toString();
 }
 
+function isPrivilegedPortfolioViewer(portfolio, viewerUserId, { isAdmin = false } = {}) {
+  if (isAdmin) return true;
+  if (!viewerUserId || !portfolio?.owner) return false;
+  return portfolio.owner.toString() === viewerUserId.toString();
+}
+
+function presentPortfolioToViewer(portfolio, viewerUserId, options = {}) {
+  if (!portfolio) return null;
+  if (isPrivilegedPortfolioViewer(portfolio, viewerUserId, options)) return portfolio;
+  return redactPublicPortfolioDocument(portfolio);
+}
+
 async function isActiveDomainMappingForPortfolio(domainHost, portfolioId) {
   const domain = normalizeDomain(domainHost);
   if (!domain || !portfolioId) return false;
@@ -495,9 +508,11 @@ async function getPortfolioForViewer(id, viewerUserId, options = {}) {
     if (await accountAccessService().canUserViewPortfolio(portfolio, user)) return portfolio;
   }
 
-  if (canViewerAccessPortfolio(portfolio, viewerUserId, { isAdmin })) return portfolio;
+  if (canViewerAccessPortfolio(portfolio, viewerUserId, { isAdmin })) {
+    return presentPortfolioToViewer(portfolio, viewerUserId, { isAdmin });
+  }
   if (domainHost && (await isActiveDomainMappingForPortfolio(domainHost, id))) {
-    return portfolio;
+    return presentPortfolioToViewer(portfolio, viewerUserId, { isAdmin });
   }
   return null;
 }
@@ -511,10 +526,12 @@ async function getPortfolioBySlugForViewer(slug, viewerUserId, options = {}) {
     if (await accountAccessService().canUserViewPortfolio(portfolio, user)) return portfolio;
   }
 
-  if (canViewerAccessPortfolio(portfolio, viewerUserId, { isAdmin })) return portfolio;
+  if (canViewerAccessPortfolio(portfolio, viewerUserId, { isAdmin })) {
+    return presentPortfolioToViewer(portfolio, viewerUserId, { isAdmin });
+  }
   const id = portfolio._id?.toString?.();
   if (domainHost && id && (await isActiveDomainMappingForPortfolio(domainHost, id))) {
-    return portfolio;
+    return presentPortfolioToViewer(portfolio, viewerUserId, { isAdmin });
   }
   return null;
 }
@@ -562,7 +579,8 @@ async function listPortfoliosForAdmin({ page = 1, limit = 50 } = {}) {
 async function getPublicPortfolios(template) {
   const filter = { visibility: "public" };
   if (template) filter.template = template;
-  return Portfolio.find(filter).sort({ updatedAt: -1 }).lean();
+  const rows = await Portfolio.find(filter).sort({ updatedAt: -1 }).lean();
+  return rows.map((row) => redactPublicPortfolioDocument(row));
 }
 
 function plainPortfolio(doc) {
@@ -906,6 +924,8 @@ module.exports = {
   getPortfolioBySlug,
   getPortfolioForViewer,
   getPortfolioBySlugForViewer,
+  isPrivilegedPortfolioViewer,
+  presentPortfolioToViewer,
   getUserPortfolios,
   getPublicPortfolios,
   listPortfoliosForAdmin,

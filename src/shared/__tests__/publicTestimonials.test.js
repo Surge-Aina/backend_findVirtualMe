@@ -1,0 +1,73 @@
+const {
+  isPublicTestimonialApproved,
+  publicTestimonialsFromList,
+  redactPublicPortfolioDocument,
+  scrubPublicTestimonialEntry,
+  mergeTestimonialsPreservingNonPublic,
+} = require("../publicTestimonials");
+
+describe("publicTestimonials", () => {
+  it("drops unapproved and pending entries", () => {
+    expect(isPublicTestimonialApproved({ name: "A" })).toBe(true);
+    expect(isPublicTestimonialApproved({ name: "B", approved: false })).toBe(false);
+    expect(isPublicTestimonialApproved({ name: "C", pending: true })).toBe(false);
+    expect(isPublicTestimonialApproved({ name: "D", isApproved: false })).toBe(false);
+  });
+
+  it("strips submitter contact and moderation fields", () => {
+    const out = scrubPublicTestimonialEntry({
+      name: "Pat",
+      quote: "Great",
+      email: "pat@example.test",
+      phone: "555-0100",
+      approved: true,
+      pending: false,
+    });
+    expect(out).toEqual({ name: "Pat", quote: "Great" });
+  });
+
+  it("preserves _id and createdAt on public testimonial entries", () => {
+    const createdAt = new Date("2024-06-01T10:00:00.000Z");
+    const out = scrubPublicTestimonialEntry({
+      _id: "507f1f77bcf86cd799439011",
+      name: "Pat",
+      review: "Great",
+      createdAt,
+      email: "pat@example.test",
+    });
+    expect(out._id).toBe("507f1f77bcf86cd799439011");
+    expect(out.createdAt).toBe(createdAt);
+    expect(out.email).toBeUndefined();
+  });
+
+  it("mergeTestimonialsPreservingNonPublic keeps hidden rows and emails after public load", () => {
+    const existing = [
+      { name: "Live", quote: "Yes", email: "live@example.test" },
+      { name: "Hidden", quote: "No", email: "hidden@example.test", approved: false },
+    ];
+    const fromPublic = [{ name: "Live", quote: "Yes" }];
+    const merged = mergeTestimonialsPreservingNonPublic(existing, fromPublic);
+    expect(merged).toHaveLength(2);
+    expect(merged.find((t) => t.name === "Hidden").email).toBe("hidden@example.test");
+    expect(merged.find((t) => t.name === "Live").email).toBe("live@example.test");
+  });
+
+  it("redacts unified portfolio testimonial sections for public viewers", () => {
+    const portfolio = redactPublicPortfolioDocument({
+      sections: [
+        {
+          type: "testimonials",
+          data: {
+            items: [
+              { name: "Ok", quote: "Yes", email: "ok@example.test" },
+              { name: "No", quote: "Hidden", approved: false, email: "no@example.test" },
+            ],
+          },
+        },
+      ],
+    });
+    expect(portfolio.sections[0].data.items).toHaveLength(1);
+    expect(portfolio.sections[0].data.items[0].name).toBe("Ok");
+    expect(JSON.stringify(portfolio.sections[0].data)).not.toContain("ok@example.test");
+  });
+});

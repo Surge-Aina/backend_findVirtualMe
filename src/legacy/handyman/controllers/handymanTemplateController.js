@@ -1,6 +1,10 @@
     const HandymanTemplate = require('../models/HandymanTemplate');
     const UserModel = require("../../../shared/models/User");
     const { isValidObjectIdParam } = require("../../../shared/validation/objectIdParam");
+    const {
+      redactPublicPortfolioDocument,
+      mergeTestimonialsPreservingNonPublic,
+    } = require("../../../shared/publicTestimonials");
 
     // Get a portfolio by its unique ID
     exports.getPortfolioById = async (req, res) => {
@@ -12,7 +16,7 @@
         if (!portfolio) {
         return res.status(404).json({ message: 'Handyman portfolio not found' });
         }
-        res.json(portfolio);
+        res.json(redactPublicPortfolioDocument(portfolio));
     } catch (error) {
         console.error('getPortfolioById handyman template error:', error);
         res.status(500).json({ message: 'Error fetching portfolio data' });
@@ -115,6 +119,17 @@
         };
         }
 
+        if (update.testimonials !== undefined) {
+        const existingTestimonials =
+            existing.testimonials?.map?.((t) => (t?.toObject ? t.toObject() : t)) ||
+            existing.testimonials ||
+            [];
+        update.testimonials = mergeTestimonialsPreservingNonPublic(
+            existingTestimonials,
+            update.testimonials
+        );
+        }
+
         const updatedPortfolio = await HandymanTemplate.findByIdAndUpdate(
         req.params.id,
         update,
@@ -133,7 +148,7 @@
         const { userId } = req.query;
         const query = userId ? { userId } : {};
         const docs = await HandymanTemplate.find(query).sort({ createdAt: -1 });
-        res.json(docs);
+        res.json(docs.map((doc) => redactPublicPortfolioDocument(doc)));
     } catch (error) {
         res.status(500).json({ message: 'Error listing portfolios', error });
     }
