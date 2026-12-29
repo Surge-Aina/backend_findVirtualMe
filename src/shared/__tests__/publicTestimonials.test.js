@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const {
   isPublicTestimonialApproved,
   publicTestimonialsFromList,
@@ -5,6 +6,8 @@ const {
   scrubPublicTestimonialEntry,
   mergeTestimonialsPreservingNonPublic,
 } = require("../publicTestimonials");
+
+const Testimonial = require("../../legacy/data-scientist/models/testimonialModel");
 
 describe("publicTestimonials", () => {
   it("drops unapproved and pending entries", () => {
@@ -38,6 +41,45 @@ describe("publicTestimonials", () => {
     expect(out._id).toBe("507f1f77bcf86cd799439011");
     expect(out.createdAt).toBe(createdAt);
     expect(out.email).toBeUndefined();
+  });
+
+  it("preserves mongoose ObjectId and Date on lean and document rows", () => {
+    const id = new mongoose.Types.ObjectId("507f1f77bcf86cd799439099");
+    const createdAt = new Date("2024-01-15T12:00:00.000Z");
+    const leanRow = {
+      _id: id,
+      name: "Lean",
+      review: "Good",
+      rating: 5,
+      isApproved: true,
+      createdAt,
+      email: "lean@example.test",
+    };
+    const leanOut = scrubPublicTestimonialEntry(leanRow);
+    expect(leanOut._id).toBe(id.toHexString());
+    expect(leanOut.createdAt).toEqual(createdAt);
+    expect(JSON.parse(JSON.stringify(leanOut))).toEqual({
+      _id: id.toHexString(),
+      name: "Lean",
+      review: "Good",
+      rating: 5,
+      createdAt: createdAt.toISOString(),
+    });
+
+    const doc = new Testimonial({
+      _id: id,
+      name: "Doc",
+      email: "doc@example.test",
+      rating: 4,
+      review: "Fine",
+      isApproved: true,
+      createdAt,
+    });
+    const fromDoc = publicTestimonialsFromList([doc]);
+    expect(fromDoc).toHaveLength(1);
+    expect(fromDoc[0]._id).toBe(id.toHexString());
+    expect(fromDoc[0].createdAt).toEqual(createdAt);
+    expect(JSON.parse(JSON.stringify(fromDoc[0]))._id).toBe(id.toHexString());
   });
 
   it("mergeTestimonialsPreservingNonPublic keeps hidden rows and emails after public load", () => {

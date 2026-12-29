@@ -52,11 +52,68 @@ function isAllowedPublicTestimonialKey(key) {
   return PUBLIC_TESTIMONIAL_ALLOWED_KEYS.has(String(key).toLowerCase());
 }
 
+function isMongoObjectId(value) {
+  if (!value || typeof value !== "object") return false;
+  if (value._bsontype === "ObjectId") return true;
+  try {
+    const mongoose = require("mongoose");
+    if (value instanceof mongoose.Types.ObjectId) return true;
+  } catch (_err) {
+    /* mongoose optional at module load in some tests */
+  }
+  return (
+    typeof value.toHexString === "function" &&
+    typeof value.id !== "undefined" &&
+    typeof value.toString === "function"
+  );
+}
+
+function isBufferLike(value) {
+  return typeof Buffer !== "undefined" && Buffer.isBuffer(value);
+}
+
+function isTestimonialScalarValue(value) {
+  if (value === null || value === undefined) return true;
+  if (value instanceof Date) return true;
+  if (isMongoObjectId(value)) return true;
+  if (isBufferLike(value)) return true;
+  if (typeof value !== "object") return true;
+  return false;
+}
+
+function serializeTestimonialScalar(value) {
+  if (isMongoObjectId(value)) {
+    if (typeof value.toJSON === "function") {
+      return value.toJSON();
+    }
+    if (typeof value.toHexString === "function") {
+      return value.toHexString();
+    }
+  }
+  return value;
+}
+
+function isPlainRecursableObject(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (isTestimonialScalarValue(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 function deepPickPublicTestimonialFields(value, depth = 0) {
   if (depth > 12) return undefined;
-  if (value instanceof Date) return value;
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return value;
+  if (isTestimonialScalarValue(value)) {
+    return serializeTestimonialScalar(value);
+  }
+
+  if (Array.isArray(value)) {
+    return value
+      .map((entry) => deepPickPublicTestimonialFields(entry, depth + 1))
+      .filter((entry) => entry !== undefined);
+  }
+
+  if (!isPlainRecursableObject(value)) {
+    return undefined;
   }
 
   const out = {};
@@ -65,20 +122,25 @@ function deepPickPublicTestimonialFields(value, depth = 0) {
     if (!isAllowedPublicTestimonialKey(key)) continue;
 
     const child = value[key];
-    if (child && typeof child === "object" && !Array.isArray(child) && !(child instanceof Date)) {
+    if (isTestimonialScalarValue(child)) {
+      out[key] = serializeTestimonialScalar(child);
+      continue;
+    }
+    if (Array.isArray(child)) {
+      const nested = deepPickPublicTestimonialFields(child, depth + 1);
+      if (nested !== undefined && nested.length > 0) out[key] = nested;
+      continue;
+    }
+    if (isPlainRecursableObject(child)) {
       const nested = deepPickPublicTestimonialFields(child, depth + 1);
       if (
         nested &&
         typeof nested === "object" &&
         !Array.isArray(nested) &&
-        !(nested instanceof Date) &&
-        Object.keys(nested).length === 0
+        Object.keys(nested).length > 0
       ) {
-        continue;
+        out[key] = nested;
       }
-      if (nested !== undefined) out[key] = nested;
-    } else if (!Array.isArray(child)) {
-      out[key] = child;
     }
   }
   return out;
@@ -86,7 +148,7 @@ function deepPickPublicTestimonialFields(value, depth = 0) {
 
 function scrubPublicTestimonialEntry(entry) {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
-  return deepPickPublicTestimonialFields(entry);
+  return deepPickPublicTestimonialFields(toPlainTestimonial(entry));
 }
 
 function toPlainTestimonial(entry) {
@@ -184,4 +246,6 @@ module.exports = {
   redactPublicPortfolioDocument,
   mergeTestimonialsPreservingNonPublic,
   isAllowedPublicTestimonialKey,
+  isMongoObjectId,
+  serializeTestimonialScalar,
 };
