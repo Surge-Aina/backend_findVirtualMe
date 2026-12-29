@@ -231,8 +231,11 @@ async function updateHeroSection({ auth, siteId, sectionId, fields, onlySiteId }
   }
 
   const sanitizedFields = sanitizeHeroFieldsInput(fields);
-  const draftView = await ensureDraftReady(ctx.siteId, ctx.draftSource);
-  const section = (draftView.sections || []).find((s) => String(s._id) === String(sectionId));
+  const sectionsForValidation = await portfolioDraftService.getSectionsForMcpValidation(ctx.siteId);
+  if (!sectionsForValidation) {
+    throw new DesignEditError(404, "not_found", "Site not found");
+  }
+  const section = sectionsForValidation.find((s) => String(s._id) === String(sectionId));
   if (!section) {
     throw new DesignEditError(404, "not_found", "Section not found");
   }
@@ -251,6 +254,8 @@ async function updateHeroSection({ auth, siteId, sectionId, fields, onlySiteId }
       field: "fields",
     });
   }
+
+  await ensureDraftReady(ctx.siteId, ctx.draftSource);
 
   const updated = await portfolioDraftService.updateDraftSection(ctx.siteId, sectionId, validated);
   if (!updated) {
@@ -285,8 +290,20 @@ async function updateSocialLinks({ auth, siteId, links, onlySiteId }) {
   await assertOwnedSite(ctx.ownerId, siteId, onlySiteId);
 
   const sanitized = sanitizeSocialLinksInput(links);
-  const draftView = await ensureDraftReady(ctx.siteId, ctx.draftSource);
-  const mergedSocial = { ...(draftView.socialLinks || {}), ...sanitized };
+
+  const sectionsForValidation = await portfolioDraftService.getSectionsForMcpValidation(ctx.siteId);
+  if (!sectionsForValidation) {
+    throw new DesignEditError(404, "not_found", "Site not found");
+  }
+
+  const ownerDraft = await portfolioDraftService.getOwnerDraft(ctx.siteId);
+  const socialBase =
+    ownerDraft?.hasDraft && ownerDraft.draft?.socialLinks
+      ? ownerDraft.draft.socialLinks
+      : ownerDraft?.published?.socialLinks || {};
+  const mergedSocial = { ...socialBase, ...sanitized };
+
+  await ensureDraftReady(ctx.siteId, ctx.draftSource);
 
   const draft = await portfolioDraftService.updateDraftPortfolio(ctx.siteId, {
     socialLinks: mergedSocial,

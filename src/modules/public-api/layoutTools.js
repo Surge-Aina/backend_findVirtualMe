@@ -1,9 +1,10 @@
 const { z } = require("zod");
 const { isMcpLayoutToolsEnabled } = require("../../shared/config/mcpLayoutTools");
+const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const layoutToolsService = require("./layoutTools.service");
 
 function registerLayoutMcpTools(server, auth, { ownerId, onlySiteId }) {
-  if (!isMcpLayoutToolsEnabled()) return;
+  if (!isMcpLayoutToolsEnabled() || !isSiteDraftsEnabled()) return;
 
   const hasScope = (scope) => (auth.key?.scopes || []).includes(scope);
 

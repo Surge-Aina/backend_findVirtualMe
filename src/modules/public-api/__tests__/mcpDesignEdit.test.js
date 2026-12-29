@@ -184,7 +184,7 @@ describe("MCP design edit tools", () => {
       expect(payload.versionNumber).toBeGreaterThanOrEqual(1);
     });
 
-    it("rejects unsafe hero URLs without echoing input", async () => {
+    it("rejects unsafe hero URLs without echoing input or touching draft", async () => {
       const user = await createUser();
       const heroId = new mongoose.Types.ObjectId();
       const site = await Portfolio.create({
@@ -209,9 +209,34 @@ describe("MCP design edit tools", () => {
       const text = toolCallText(res);
       expect(text).toContain("validation_error");
       expect(text).not.toContain(EVIL_URL);
+      const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
+      expect(draft.approvalState).toBe("approved");
+      expect(draft.source).toBe("owner");
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
     });
 
-    it("rejects non-hero section ids", async () => {
+    it("rejects unsafe hero URLs when no draft exists without creating a draft", async () => {
+      const user = await createUser();
+      const heroId = new mongoose.Types.ObjectId();
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug: `hero-nodraft-${nonce()}`,
+        title: "HeroNoDraft",
+        template: "agent",
+        sections: [{ _id: heroId, type: "hero", order: 0, data: { practiceName: "X" } }],
+      });
+      const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "HeroNoDraft" });
+      const res = await callTool(key.secret, "update_hero_section", {
+        siteId: site._id.toString(),
+        sectionId: heroId.toString(),
+        fields: { ctaUrl: EVIL_URL },
+      });
+      expect(toolCallText(res)).toContain("validation_error");
+      expect(await PortfolioDraft.findOne({ portfolioId: site._id })).toBeNull();
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+
+    it("rejects non-hero section ids without touching an approved draft", async () => {
       const user = await createUser();
       const summaryId = new mongoose.Types.ObjectId();
       const site = await Portfolio.create({
@@ -234,6 +259,97 @@ describe("MCP design edit tools", () => {
         fields: { title: "Nope" },
       });
       expect(toolCallText(res)).toContain("validation_error");
+      const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
+      expect(draft.approvalState).toBe("approved");
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+
+    it("rejects unknown hero fields without touching draft state", async () => {
+      const user = await createUser();
+      const heroId = new mongoose.Types.ObjectId();
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug: `hero-keys-${nonce()}`,
+        title: "HeroKeys",
+        template: "agent",
+        sections: [{ _id: heroId, type: "hero", order: 0, data: { practiceName: "X" } }],
+      });
+      await PortfolioDraft.create({
+        portfolioId: site._id,
+        sections: site.sections,
+        approvalState: "approved",
+        source: "owner",
+      });
+      const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "HeroKeys" });
+      const res = await callTool(key.secret, "update_hero_section", {
+        siteId: site._id.toString(),
+        sectionId: heroId.toString(),
+        fields: { ownerSecretField: "leak" },
+      });
+      expect(toolCallText(res)).toContain("validation_error");
+      const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
+      expect(draft.approvalState).toBe("approved");
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+
+    it("rejects invalid social URLs without creating a draft", async () => {
+      const user = await createUser();
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug: `social-bad-${nonce()}`,
+        title: "SocialBad",
+        template: "agent",
+        socialLinks: { github: "" },
+        sections: [{ type: "hero", order: 0, data: {} }],
+      });
+      const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "SocialBad" });
+      const res = await callTool(key.secret, "update_social_links", {
+        siteId: site._id.toString(),
+        links: { github: EVIL_URL },
+      });
+      const text = toolCallText(res);
+      expect(text).toContain("validation_error");
+      expect(text).not.toContain(EVIL_URL);
+      expect(await PortfolioDraft.findOne({ portfolioId: site._id })).toBeNull();
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+
+    it("rejects invalid social URLs without touching an approved draft", async () => {
+      const user = await createUser();
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug: `social-draft-${nonce()}`,
+        title: "SocialDraft",
+        template: "agent",
+        socialLinks: { github: "https://github.com/old" },
+        sections: [{ type: "hero", order: 0, data: {} }],
+      });
+      await PortfolioDraft.create({
+        portfolioId: site._id,
+        sections: site.sections,
+        socialLinks: site.socialLinks,
+        approvalState: "approved",
+        source: "owner",
+      });
+      const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "SocialDraft" });
+      const res = await callTool(key.secret, "update_social_links", {
+        siteId: site._id.toString(),
+        links: { github: EVIL_URL },
+      });
+      expect(toolCallText(res)).toContain("validation_error");
+      const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
+      expect(draft.approvalState).toBe("approved");
+      expect(draft.socialLinks.github).toBe("https://github.com/old");
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+
+    it("does not list design edit tools when SITE_DRAFTS_ENABLED is off", async () => {
+      process.env.SITE_DRAFTS_ENABLED = "false";
+      const user = await createUser();
+      const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "DesignNoDrafts" });
+      const names = parseToolsList(await toolsList(key.secret)).map((t) => t.name);
+      expect(names).not.toContain("update_hero_section");
+      expect(names).not.toContain("update_social_links");
     });
 
     it("updates social links with http and mailto email", async () => {

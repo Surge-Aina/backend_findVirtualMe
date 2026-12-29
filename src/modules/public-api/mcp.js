@@ -29,6 +29,7 @@ const { decodeCursor } = require("./cursor");
 const domainToolsService = require("./domainTools.service");
 const { registerSectionDetailMcpTool } = require("./sectionDetailTools");
 const { isMcpSectionDetailEnabled } = require("../../shared/config/mcpSectionDetail");
+const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
@@ -345,11 +346,11 @@ function registerTools(server, auth) {
     registerSectionDetailMcpTool(server, auth, { ownerId, onlySiteId });
   }
 
-  if (isMcpLayoutToolsEnabled()) {
+  if (isMcpLayoutToolsEnabled() && isSiteDraftsEnabled()) {
     registerLayoutMcpTools(server, auth, { ownerId, onlySiteId });
   }
 
-  if (isMcpDesignEditEnabled()) {
+  if (isMcpDesignEditEnabled() && isSiteDraftsEnabled()) {
     registerDesignEditMcpTools(server, auth, { ownerId, onlySiteId });
   }
 }

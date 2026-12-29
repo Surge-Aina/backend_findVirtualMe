@@ -1,9 +1,10 @@
 const { z } = require("zod");
 const { isMcpDesignEditEnabled } = require("../../shared/config/mcpDesignEdit");
+const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const designEditService = require("./designEdit.service");
 
 function registerDesignEditMcpTools(server, auth, { ownerId, onlySiteId }) {
-  if (!isMcpDesignEditEnabled()) return;
+  if (!isMcpDesignEditEnabled() || !isSiteDraftsEnabled()) return;
 
   const hasScope = (scope) => (auth.key?.scopes || []).includes(scope);
 
