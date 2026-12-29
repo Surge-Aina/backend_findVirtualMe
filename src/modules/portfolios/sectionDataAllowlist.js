@@ -337,7 +337,9 @@ function sanitizeSectionDataAllowlist(blockType, data) {
 }
 
 module.exports = {
+  SectionDataValidationError,
   isForbiddenKey,
+  isPlainObject,
   assertAllowedUrl,
   pickSummaryFields,
   pickHeroFields,
@@ -345,3 +347,7 @@ module.exports = {
   stripForbiddenKeysOnly,
   stripForbiddenDeep,
 };
+
+const coreSectionPatch = require("./coreSectionPatchAllowlist");
+module.exports.validateCoreSectionPatch = coreSectionPatch.validateCoreSectionPatch;
+module.exports.CORE_SECTION_EDIT_TYPES = coreSectionPatch.CORE_SECTION_EDIT_TYPES;

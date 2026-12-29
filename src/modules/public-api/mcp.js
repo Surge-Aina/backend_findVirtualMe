@@ -22,6 +22,8 @@ const { isMcpDesignEditEnabled } = require("../../shared/config/mcpDesignEdit");
 const { registerDesignEditMcpTools } = require("./designEditTools");
 const { isMcpSectionCatalogWritesEnabled } = require("../../shared/config/mcpSectionCatalogWrites");
 const { registerSectionCatalogMcpTools } = require("./sectionCatalogTools");
+const { isMcpCoreSectionEditEnabled } = require("../../shared/config/mcpCoreSectionEdit");
+const { registerCoreSectionEditMcpTools } = require("./coreSectionEditTools");
 const { isMcpWebhookInspectEnabled } = require("../../shared/config/mcpWebhookInspect");
 const accountLimitsService = require("./accountLimits.service");
 const catalogToolsService = require("./catalogTools.service");
@@ -358,6 +360,10 @@ function registerTools(server, auth) {
 
   if (isMcpSectionCatalogWritesEnabled() && isSiteDraftsEnabled()) {
     registerSectionCatalogMcpTools(server, auth, { ownerId, onlySiteId });
+  }
+
+  if (isMcpCoreSectionEditEnabled() && isSiteDraftsEnabled()) {
+    registerCoreSectionEditMcpTools(server, auth, { ownerId, onlySiteId });
   }
 }
 
