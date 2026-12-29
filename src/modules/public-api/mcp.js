@@ -22,6 +22,8 @@ const { isMcpDesignEditEnabled } = require("../../shared/config/mcpDesignEdit");
 const { registerDesignEditMcpTools } = require("./designEditTools");
 const { isMcpSectionCatalogWritesEnabled } = require("../../shared/config/mcpSectionCatalogWrites");
 const { registerSectionCatalogMcpTools } = require("./sectionCatalogTools");
+const { isMcpCoreSectionEditEnabled } = require("../../shared/config/mcpCoreSectionEdit");
+const { registerCoreSectionEditMcpTools } = require("./coreSectionEditTools");
 const { isMcpWebhookInspectEnabled } = require("../../shared/config/mcpWebhookInspect");
 const accountLimitsService = require("./accountLimits.service");
 const catalogToolsService = require("./catalogTools.service");
@@ -32,6 +34,10 @@ const domainToolsService = require("./domainTools.service");
 const { registerSectionDetailMcpTool } = require("./sectionDetailTools");
 const { isMcpSectionDetailEnabled } = require("../../shared/config/mcpSectionDetail");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
+const {
+  validateMcpToolCallRawInput,
+  mcpJsonRpcRawInputErrorResponse,
+} = require("./mcpRawToolInput");
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
@@ -358,6 +364,10 @@ function registerTools(server, auth) {
 
   if (isMcpSectionCatalogWritesEnabled() && isSiteDraftsEnabled()) {
     registerSectionCatalogMcpTools(server, auth, { ownerId, onlySiteId });
+  }
+
+  if (isMcpCoreSectionEditEnabled() && isSiteDraftsEnabled()) {
+    registerCoreSectionEditMcpTools(server, auth, { ownerId, onlySiteId });
   }
 }
 
@@ -878,6 +888,12 @@ function registerSiteTools(server, auth, ctx) {
 }
 
 async function handleMcp(req, res) {
+  const rawInputError = validateMcpToolCallRawInput(req.body);
+  if (rawInputError) {
+    res.status(200).json(mcpJsonRpcRawInputErrorResponse(req.body, rawInputError));
+    return;
+  }
+
   const server = new McpServer({ name: "findvirtualme", version: "1.0.0" });
   registerTools(server, req.publicApi);
   const transport = new StreamableHTTPServerTransport({
