@@ -1,7 +1,9 @@
 const DomainRoute = require("./DomainRouter.model");
 const axios = require("axios");
 const { createDomainMapping } = require("./DomainRouter.service");
-const { normalizeDomain, getPortfolioMeta } = require("./utils/domainHelpers");
+const { normalizeDomain } = require("./utils/domainHelpers");
+const { resolveOwnedPortfolioMeta } = require("./utils/ownedPortfolioMeta");
+const { isByodOwnedPortfolioAttachEnabled } = require("../../../shared/config/byodOwnedPortfolioAttach");
 const { addDomainToUser } = require("../domain.service");
 const { presentationForStoredDomain } = require("../domainPresentation");
 const { getDomainProviderName } = require("../../../shared/config/domainProvider");
@@ -117,14 +119,16 @@ exports.updateDomainRoute = async (req, res) => {
 
     // Portfolio update — verify ownership and refresh routing fields
     if (portfolioId) {
-      const portfolio = user.portfolios.find((p) => p.portfolioId?.toString() === portfolioId.toString());
+      const portfolio = await resolveOwnedPortfolioMeta(user, portfolioId, {
+        allowOwnedPortfolioLookup: isByodOwnedPortfolioAttachEnabled(),
+      });
       if (!portfolio) {
         return res.status(403).json({
           message: "You do not own this portfolio"
         });
       }
 
-      route.portfolioId = portfolioId;
+      route.portfolioId = portfolio.portfolioId;
       route.portfolioType = portfolio.portfolioType;
     }
 

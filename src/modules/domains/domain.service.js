@@ -7,6 +7,7 @@ const { isCloudflareDomainProvider } = require("../../shared/config/domainProvid
 const { validateCustomDomainHostname } = require("./customDomainHostname");
 const { presentationForStoredDomain } = require("./domainPresentation");
 const { createDomainMapping } = require("./DomainRouter/DomainRouter.service");
+const { isByodOwnedPortfolioAttachEnabled } = require("../../shared/config/byodOwnedPortfolioAttach");
 const DomainRoute = require("./DomainRouter/DomainRouter.model");
 
 const determinePortfolioPath = ({ user, domainConfig }) => {
@@ -447,6 +448,7 @@ const domainService = {
           user: req.user,
           portfolioId: portfolioId || null,
           notes: "BYOD registration",
+          allowOwnedPortfolioLookup: isByodOwnedPortfolioAttachEnabled(),
         });
         console.log(`Domain mapping created for ${domain} and user ${userId}`);
       } catch (error) {

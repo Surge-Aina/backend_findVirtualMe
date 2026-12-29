@@ -1,8 +1,12 @@
 jest.mock("../DomainRouter.model");
 jest.mock("../utils/domainHelpers");
+jest.mock("../utils/ownedPortfolioMeta", () => ({
+  resolveOwnedPortfolioMeta: jest.fn(),
+}));
 
 const DomainRoute = require("../DomainRouter.model");
-const { normalizeDomain, getPortfolioMeta } = require("../utils/domainHelpers");
+const { normalizeDomain } = require("../utils/domainHelpers");
+const { resolveOwnedPortfolioMeta } = require("../utils/ownedPortfolioMeta");
 const { createDomainMapping } = require("../DomainRouter.service");
 
 const mockUser = {
@@ -30,7 +34,7 @@ describe("createDomainMapping", () => {
 
   test("throws 403 if user does not own portfolio", async () => {
     DomainRoute.findOne.mockResolvedValue(null);
-    getPortfolioMeta.mockReturnValue(null); // portfolio not found on user
+    resolveOwnedPortfolioMeta.mockResolvedValue(null);
 
     await expect(
       createDomainMapping({ domain: "example.com", user: mockUser, portfolioId: "port999" })
@@ -52,7 +56,10 @@ describe("createDomainMapping", () => {
   test("creates mapping with portfolioId when user owns it", async () => {
     DomainRoute.findOne.mockResolvedValue(null);
     DomainRoute.create.mockResolvedValue({ domain: "example.com" });
-    getPortfolioMeta.mockReturnValue({ portfolioType: "photographer" });
+    resolveOwnedPortfolioMeta.mockResolvedValue({
+      portfolioId: "port1",
+      portfolioType: "photographer",
+    });
 
     await createDomainMapping({
       domain: "example.com",
