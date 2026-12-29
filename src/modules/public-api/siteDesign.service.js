@@ -9,6 +9,8 @@ const {
   assertMcpOwnedSite,
   ensureMcpDraftAfterValidation,
   recordMcpDraftVersion,
+  maybeSavePreEditVersion,
+  withMcpVersionFields,
 } = require("./mcpDraftWriteHelpers");
 
 /** Keys from frontend PortfolioNavBrand.jsx NAV_BRAND_ICON_OPTIONS */
@@ -257,6 +259,7 @@ async function updateSiteDesign({ auth, siteId, layoutMode, navBrand, onlySiteId
 
   const ctx = buildMcpDraftWriteContext(auth, siteId);
   await ensureMcpDraftAfterValidation(siteId, ctx.draftSource, portfolioDraftService, designErrors);
+  const previousVersionNumber = await maybeSavePreEditVersion(ctx, portfolioDraftService, designErrors);
 
   const saved = await portfolioDraftService.updateDraftPortfolio(siteId, updates);
   if (!saved) {
@@ -266,14 +269,16 @@ async function updateSiteDesign({ auth, siteId, layoutMode, navBrand, onlySiteId
   const versionNumber = await recordMcpDraftVersion(ctx, portfolioDraftService);
   const plain = saved.toObject ? saved.toObject() : saved;
 
-  return {
-    siteId: String(siteId),
-    template,
-    layoutMode: plain.layoutMode || "auto",
-    navBrand: portfolioService.normalizeNavBrand(plain.navBrand),
-    versionNumber,
-    draftOnly: true,
-  };
+  return withMcpVersionFields(
+    {
+      siteId: String(siteId),
+      template,
+      layoutMode: plain.layoutMode || "auto",
+      navBrand: portfolioService.normalizeNavBrand(plain.navBrand),
+      draftOnly: true,
+    },
+    { previousVersionNumber, versionNumber }
+  );
 }
 
 module.exports = {

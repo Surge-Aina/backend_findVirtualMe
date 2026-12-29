@@ -4,6 +4,7 @@ const portfolioDraftService = require("../portfolios/portfolioDraft.service");
 const { pickHeroFields } = require("../portfolios/sectionDataAllowlist");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const { isMcpDesignEditEnabled } = require("../../shared/config/mcpDesignEdit");
+const { maybeSavePreEditVersion, withMcpVersionFields } = require("./mcpDraftWriteHelpers");
 const { isSafeSameSitePath } = require("../site-export/sanitizeUrl");
 
 const HERO_TEXT_FIELDS = new Set([
@@ -48,6 +49,10 @@ function assertDesignEditEnabled() {
     throw new DesignEditError(403, "DRAFTS_REQUIRED", "Site drafts must be enabled for design edits");
   }
 }
+
+const designBackupErrors = {
+  internal: (message) => new DesignEditError(500, "internal_error", message),
+};
 
 function buildMcpWriteContext(auth, siteId) {
   const authType = auth.authType === "oauth" ? "oauth" : "api_key";
@@ -256,6 +261,11 @@ async function updateHeroSection({ auth, siteId, sectionId, fields, onlySiteId }
   }
 
   await ensureDraftReady(ctx.siteId, ctx.draftSource);
+  const previousVersionNumber = await maybeSavePreEditVersion(
+    ctx,
+    portfolioDraftService,
+    designBackupErrors
+  );
 
   const updated = await portfolioDraftService.updateDraftSection(ctx.siteId, sectionId, validated);
   if (!updated) {
@@ -281,7 +291,7 @@ async function updateHeroSection({ auth, siteId, sectionId, fields, onlySiteId }
       envelope.section.data[key] = hero.data[key];
     }
   }
-  return versionNumber != null ? { ...envelope, versionNumber } : envelope;
+  return withMcpVersionFields(envelope, { previousVersionNumber, versionNumber });
 }
 
 async function updateSocialLinks({ auth, siteId, links, onlySiteId }) {
@@ -304,6 +314,11 @@ async function updateSocialLinks({ auth, siteId, links, onlySiteId }) {
   const mergedSocial = { ...socialBase, ...sanitized };
 
   await ensureDraftReady(ctx.siteId, ctx.draftSource);
+  const previousVersionNumber = await maybeSavePreEditVersion(
+    ctx,
+    portfolioDraftService,
+    designBackupErrors
+  );
 
   const draft = await portfolioDraftService.updateDraftPortfolio(ctx.siteId, {
     socialLinks: mergedSocial,
@@ -320,7 +335,7 @@ async function updateSocialLinks({ auth, siteId, links, onlySiteId }) {
     approvalState: draft.approvalState || "pending_owner",
     socialLinks: draft.socialLinks || {},
   };
-  return versionNumber != null ? { ...envelope, versionNumber } : envelope;
+  return withMcpVersionFields(envelope, { previousVersionNumber, versionNumber });
 }
 
 module.exports = {

@@ -15,6 +15,8 @@ const {
   assertMcpOwnedSite,
   ensureMcpDraftAfterValidation,
   recordMcpDraftVersion,
+  maybeSavePreEditVersion,
+  withMcpVersionFields,
 } = require("./mcpDraftWriteHelpers");
 
 class MediaSectionEditError extends Error {
@@ -122,6 +124,11 @@ async function updateSiteMediaSection({ auth, siteId, sectionId, fields, onlySit
   }
 
   await ensureMcpDraftAfterValidation(ctx.siteId, ctx.draftSource, portfolioDraftService, editErrors);
+  const previousVersionNumber = await maybeSavePreEditVersion(
+    ctx,
+    portfolioDraftService,
+    editErrors
+  );
   const updated = await portfolioDraftService.updateDraftSection(ctx.siteId, sectionId, validated);
   if (!updated) {
     throw editErrors.sectionNotFound();
@@ -144,7 +151,7 @@ async function updateSiteMediaSection({ auth, siteId, sectionId, fields, onlySit
       data: saved.data || {},
     }),
   };
-  return versionNumber != null ? { ...envelope, versionNumber } : envelope;
+  return withMcpVersionFields(envelope, { previousVersionNumber, versionNumber });
 }
 
 module.exports = {

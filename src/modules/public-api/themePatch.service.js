@@ -13,6 +13,8 @@ const {
   assertMcpOwnedSite,
   ensureMcpDraftAfterValidation,
   recordMcpDraftVersion,
+  maybeSavePreEditVersion,
+  withMcpVersionFields,
 } = require("./mcpDraftWriteHelpers");
 const {
   assertNoForbiddenKeysDeep,
@@ -211,6 +213,7 @@ async function updateSiteTheme({ auth, siteId, themeId, colors, resetColors, onl
 
   const ctx = buildMcpDraftWriteContext(auth, siteId);
   await ensureMcpDraftAfterValidation(siteId, ctx.draftSource, portfolioDraftService, themeErrors);
+  const previousVersionNumber = await maybeSavePreEditVersion(ctx, portfolioDraftService, themeErrors);
 
   const saved = await portfolioDraftService.updateDraftPortfolio(siteId, updates);
   if (!saved) {
@@ -220,13 +223,15 @@ async function updateSiteTheme({ auth, siteId, themeId, colors, resetColors, onl
   const versionNumber = await recordMcpDraftVersion(ctx, portfolioDraftService);
 
   const plain = saved.toObject ? saved.toObject() : saved;
-  return {
-    siteId: String(siteId),
-    themeId: plain.themeId || current.themeId,
-    themeTokens: normalizeThemeTokenOverrides(plain.themeTokens || {}),
-    versionNumber,
-    draftOnly: true,
-  };
+  return withMcpVersionFields(
+    {
+      siteId: String(siteId),
+      themeId: plain.themeId || current.themeId,
+      themeTokens: normalizeThemeTokenOverrides(plain.themeTokens || {}),
+      draftOnly: true,
+    },
+    { previousVersionNumber, versionNumber }
+  );
 }
 
 module.exports = {

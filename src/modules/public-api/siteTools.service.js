@@ -25,6 +25,8 @@ const { isVersionRevertBackupEnabled } = require("../../shared/config/versionRev
 const { isMcpDraftReadinessEnabled } = require("../../shared/config/mcpDraftReadiness");
 const { isMcpSiteDesignSettingsEnabled } = require("../../shared/config/mcpSiteDesignSettings");
 const { isMcpContentPrevalidationEnabled } = require("../../shared/config/mcpContentPrevalidation");
+const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
+const { withMcpVersionFields } = require("./mcpDraftWriteHelpers");
 const {
   computeDraftReadinessContext,
   slugIsValidForReadiness,
@@ -121,6 +123,16 @@ function extractContentFromSections(sections, template) {
 async function recordMcpWriteVersion(ownerId, siteId, source) {
   if (source !== "mcp") return null;
   return portfolioDraftService.recordWriteVersion(siteId, ownerId, { source: "ai" });
+}
+
+async function maybeSavePreEditForMcpWrite(ownerId, siteId, source) {
+  if (source !== "mcp" || !isMcpPreEditVersionEnabled()) return undefined;
+  try {
+    const previousVersionNumber = await portfolioDraftService.savePreEditVersion(siteId, ownerId);
+    return previousVersionNumber ?? undefined;
+  } catch (_err) {
+    throw new SiteToolsError(500, "internal_error", "Unable to save pre-edit backup");
+  }
 }
 
 async function assertOwnedSite(ownerId, siteId) {
@@ -316,6 +328,8 @@ async function updateSiteContent({ ownerId, siteId, content, source = "api" }) {
     const draft = await PortfolioDraft.findOne({ portfolioId: siteId });
     if (!draft) throw new SiteToolsError(500, "internal_error", "Could not load site draft");
 
+    const previousVersionNumber = await maybeSavePreEditForMcpWrite(ownerId, siteId, source);
+
     for (const key of Object.keys(content)) {
       if (content[key] === undefined) continue;
       if (key === "resumeUrl") {
@@ -365,7 +379,7 @@ async function updateSiteContent({ ownerId, siteId, content, source = "api" }) {
     await draft.save();
     const versionNumber = await recordMcpWriteVersion(ownerId, siteId, source);
     const view = await getSiteContent({ ownerId, siteId });
-    return versionNumber ? { ...view, versionNumber } : view;
+    return withMcpVersionFields(view, { previousVersionNumber, versionNumber });
   }
 
   for (const key of Object.keys(content)) {
@@ -467,6 +481,11 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
     await portfolioDraftService.ensureDraftForSource(siteId, draftSource);
   }
 
+  const previousVersionNumber =
+    source === "mcp" && isSiteDraftsEnabled()
+      ? await maybeSavePreEditForMcpWrite(ownerId, siteId, source)
+      : undefined;
+
   try {
   await portfolioService.updatePortfolio(siteId, settings);
   } catch (err) {
@@ -481,7 +500,7 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
 
   const versionNumber = await recordMcpWriteVersion(ownerId, siteId, source);
   const view = await getSiteContent({ ownerId, siteId });
-  return versionNumber ? { ...view, versionNumber } : view;
+  return withMcpVersionFields(view, { previousVersionNumber, versionNumber });
 }
 
 async function submitForPublish({ ownerId, siteId, source = "api" }) {
