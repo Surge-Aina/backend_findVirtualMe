@@ -1,12 +1,16 @@
 const portfolioService = require("../portfolio.service");
 const { isSiteDraftsEnabled } = require("../../../shared/config/siteDrafts");
+const {
+  errorDetailForLogEmail,
+  errorMessageForLogEmail,
+} = require("../../../shared/logging/logSafeError");
 
 exports.getPublicPortfolios = async () => {
   try {
     const portfolios = await portfolioService.getPublicPortfolios();
     return portfolios;
   } catch (error) {
-    console.log("getPublicPortfolios Error:", error);
+    console.log("getPublicPortfolios Error:", errorDetailForLogEmail(error));
     throw error;
   }
 };
@@ -15,7 +19,7 @@ exports.getMyPortfolio = async (type, id, viewerUserId) => {
   try {
     return portfolioService.getPortfolioForViewer(id, viewerUserId);
   } catch (error) {
-    console.log("getMyPortfolio Error:", error.message);
+    console.log("getMyPortfolio Error:", errorMessageForLogEmail(error));
     throw error;
   }
 };
@@ -43,7 +47,7 @@ exports.togglePublicPortfolio = async (portfolioId) => {
       portfolioType: doc?.template,
     };
   } catch (error) {
-    console.error("togglePublicPortfolio Error:", error.message || "toggle failed");
+    console.error("togglePublicPortfolio Error:", errorMessageForLogEmail(error) || "toggle failed");
     throw error;
   }
 };
@@ -52,7 +56,7 @@ exports.deletePortfolio = async (portfolioId) => {
   try {
     return portfolioService.deletePortfolio(portfolioId);
   } catch (error) {
-    console.error("deletePortfolio Error:", error.message || "delete failed");
+    console.error("deletePortfolio Error:", errorMessageForLogEmail(error) || "delete failed");
     throw error;
   }
 };
