@@ -424,6 +424,20 @@ async function reorderDraftSections(portfolioId, orderedIds) {
   return draft.save();
 }
 
+async function setDraftSectionVisibility(portfolioId, sectionId, visible) {
+  const draft = await ensureDraft(portfolioId);
+  if (!draft) return null;
+
+  const sid = String(sectionId);
+  const section = draft.sections.id(sectionId) || draft.sections.find((s) => sectionIdStr(s) === sid);
+  if (!section) return null;
+
+  section.visible = Boolean(visible);
+  draft.markModified("sections");
+  draft.approvalState = "pending_owner";
+  return draft.save();
+}
+
 async function toggleDraftVisibility(portfolioId) {
   const draft = await ensureDraft(portfolioId);
   if (!draft) return null;
@@ -443,6 +457,16 @@ async function toggleDraftBranding(portfolioId) {
   draft.approvalState = "pending_owner";
   await draft.save();
   return { _id: portfolioId, hideBranding: draft.hideBranding, draft: true };
+}
+
+/** Read-only section list for MCP validation (draft sections when present, else published). */
+async function getSectionsForMcpValidation(portfolioId) {
+  const ownerView = await getOwnerDraft(portfolioId);
+  if (!ownerView) return null;
+  if (ownerView.hasDraft && Array.isArray(ownerView.draft?.sections)) {
+    return ownerView.draft.sections;
+  }
+  return ownerView.published?.sections || [];
 }
 
 async function getOwnerDraft(portfolioId) {
@@ -707,9 +731,11 @@ module.exports = {
   addDraftSection,
   removeDraftSection,
   reorderDraftSections,
+  setDraftSectionVisibility,
   toggleDraftVisibility,
   toggleDraftBranding,
   getOwnerDraft,
+  getSectionsForMcpValidation,
   publishDraft,
   recordWriteVersion,
   listVersions,

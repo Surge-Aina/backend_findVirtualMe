@@ -16,6 +16,8 @@ const { isMcpOnboardingToolsEnabled } = require("../../shared/config/mcpOnboardi
 const { isMcpAccountLimitsEnabled } = require("../../shared/config/mcpAccountLimits");
 const { isMcpCatalogToolsEnabled } = require("../../shared/config/mcpCatalogTools");
 const { isMcpReadinessToolEnabled } = require("../../shared/config/mcpReadinessTool");
+const { isMcpLayoutToolsEnabled } = require("../../shared/config/mcpLayoutTools");
+const { registerLayoutMcpTools } = require("./layoutTools");
 const { isMcpWebhookInspectEnabled } = require("../../shared/config/mcpWebhookInspect");
 const accountLimitsService = require("./accountLimits.service");
 const catalogToolsService = require("./catalogTools.service");
@@ -25,6 +27,7 @@ const { decodeCursor } = require("./cursor");
 const domainToolsService = require("./domainTools.service");
 const { registerSectionDetailMcpTool } = require("./sectionDetailTools");
 const { isMcpSectionDetailEnabled } = require("../../shared/config/mcpSectionDetail");
+const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
@@ -339,6 +342,10 @@ function registerTools(server, auth) {
 
   if (isMcpSectionDetailEnabled()) {
     registerSectionDetailMcpTool(server, auth, { ownerId, onlySiteId });
+  }
+
+  if (isMcpLayoutToolsEnabled() && isSiteDraftsEnabled()) {
+    registerLayoutMcpTools(server, auth, { ownerId, onlySiteId });
   }
 }
 
