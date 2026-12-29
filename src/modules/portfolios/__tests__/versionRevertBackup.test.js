@@ -90,6 +90,26 @@ describe("version revert backup", () => {
       expect(restored.title).toBe("Dashboard Draft To Save");
     });
 
+    it("does not save duplicate backup when revert is a no-op", async () => {
+      const portfolio = await createPrivatePortfolio();
+      await portfolioDraftService.ensureDraft(portfolio._id);
+      const d = await PortfolioDraft.findOne({ portfolioId: portfolio._id });
+      d.title = "Stable";
+      await d.save();
+      await portfolioDraftService.publishDraft(portfolio._id, OWNER_ID);
+      const countAfterPublish = await PortfolioVersion.countDocuments({ portfolioId: portfolio._id });
+
+      const revertResult = await portfolioDraftService.revertVersionToDraft(
+        portfolio._id,
+        1,
+        OWNER_ID
+      );
+      expect(revertResult.previousVersionNumber).toBeUndefined();
+      expect(await PortfolioVersion.countDocuments({ portfolioId: portfolio._id })).toBe(
+        countAfterPublish
+      );
+    });
+
     it("rejects invalid versionNumber before writes", async () => {
       const portfolio = await createPrivatePortfolio();
       await portfolioDraftService.ensureDraft(portfolio._id);

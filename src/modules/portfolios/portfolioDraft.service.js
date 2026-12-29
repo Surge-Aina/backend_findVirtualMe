@@ -209,9 +209,38 @@ function parseStrictRevertVersionNumber(versionNumber) {
   return parsed;
 }
 
+function normalizeVersionSnapshotForCompare(snapshot) {
+  if (!snapshot || typeof snapshot !== "object") return null;
+  const sections = sectionsForVersionSnapshot(
+    (snapshot.sections || []).map((section) => ({
+      _id: section.sectionRef ?? section._id,
+      type: section.type,
+      order: section.order,
+      visible: section.visible,
+      data: section.data,
+    }))
+  );
+  return {
+    title: snapshot.title || "",
+    slug: snapshot.slug || "",
+    visibility: snapshot.visibility || "private",
+    hideBranding: Boolean(snapshot.hideBranding),
+    socialLinks: cloneJson(snapshot.socialLinks),
+    themeId: snapshot.themeId || "",
+    themeTokens: cloneJson(snapshot.themeTokens),
+    layoutMode: snapshot.layoutMode || "auto",
+    pageBannerDefaults: cloneJson(snapshot.pageBannerDefaults),
+    navBrand: cloneJson(snapshot.navBrand),
+    subUserSettings: cloneJson(snapshot.subUserSettings),
+    sections,
+  };
+}
+
 function versionSnapshotsEqual(a, b) {
   if (!a || !b) return false;
-  return JSON.stringify(a) === JSON.stringify(b);
+  const left = normalizeVersionSnapshotForCompare(a);
+  const right = normalizeVersionSnapshotForCompare(b);
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 async function latestStoredVersionSnapshot(portfolioId) {
