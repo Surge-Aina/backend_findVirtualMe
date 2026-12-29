@@ -1,4 +1,5 @@
 const PortfolioEditLog = require("../../../shared/models/portfolioLogs/PortfolioEditLog");
+const { errorDetailForLogExtended } = require("../../../shared/logging/logSafeError");
 
 /**
  * Create a new portfolio edit log entry
@@ -47,7 +48,7 @@ exports.createLog = async (req, res) => {
       log: savedLog
     });
   } catch (error) {
-    console.error('Error creating portfolio edit log:', error);
+    console.error('Error creating portfolio edit log:', errorDetailForLogExtended(error));
     res.status(500).json({
       message: 'Error creating portfolio edit log',
       error: error.message
@@ -71,7 +72,7 @@ exports.getLogsByUserId = async (req, res) => {
       logs
     });
   } catch (error) {
-    console.error('Error fetching logs by user ID:', error);
+    console.error('Error fetching logs by user ID:', errorDetailForLogExtended(error));
     res.status(500).json({
       message: 'Error fetching logs',
       error: error.message
@@ -95,7 +96,7 @@ exports.getLogsByPortfolioId = async (req, res) => {
       logs
     });
   } catch (error) {
-    console.error('Error fetching logs by portfolio ID:', error);
+    console.error('Error fetching logs by portfolio ID:', errorDetailForLogExtended(error));
     res.status(500).json({
       message: 'Error fetching logs',
       error: error.message
@@ -119,7 +120,7 @@ exports.getLogsBySessionId = async (req, res) => {
       logs
     });
   } catch (error) {
-    console.error('Error fetching logs by session ID:', error);
+    console.error('Error fetching logs by session ID:', errorDetailForLogExtended(error));
     res.status(500).json({
       message: 'Error fetching logs',
       error: error.message
@@ -154,7 +155,7 @@ exports.getAllLogs = async (req, res) => {
       logs
     });
   } catch (error) {
-    console.error('Error fetching all logs:', error);
+    console.error('Error fetching all logs:', errorDetailForLogExtended(error));
     res.status(500).json({
       message: 'Error fetching logs',
       error: error.message
