@@ -20,6 +20,11 @@ const samplePortfolio = {
   visibilitySetByOwner: true,
   __v: 2,
   themeTokens: { accent: "#112233" },
+  pageBannerDefaults: {
+    headline: "Welcome",
+    ownerSecret: "banner-internal",
+    nested: { _credential: "creds" },
+  },
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   updatedAt: new Date("2026-01-02T00:00:00.000Z"),
   sections: [
@@ -130,6 +135,9 @@ describe("publicPortfolioPrivacy", () => {
       expect(out.sections[0].data._internalToken).toBeUndefined();
       expect(out.sections[0].data.email).toBe("hello@example.test");
       expect(out.sections[1].data.items).toHaveLength(1);
+      expect(out.pageBannerDefaults.headline).toBe("Welcome");
+      expect(out.pageBannerDefaults.ownerSecret).toBeUndefined();
+      expect(out.pageBannerDefaults.nested._credential).toBeUndefined();
     });
   });
 
@@ -166,6 +174,13 @@ describe("publicPortfolioPrivacy", () => {
       const res = await request(app).get("/api/portfolios/public").query({ "template[evil]": "1" });
       expect(res.status).toBe(400);
       expect(JSON.stringify(res.body)).not.toContain("evil");
+    });
+
+    it("flag on: rejects unknown template string with 400", async () => {
+      process.env[FLAG] = "true";
+      const res = await request(app).get("/api/portfolios/public").query({ template: "not-a-real-template" });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).not.toContain("not-a-real-template");
     });
 
     it("flag on: list is capped at 100 recent portfolios", async () => {
