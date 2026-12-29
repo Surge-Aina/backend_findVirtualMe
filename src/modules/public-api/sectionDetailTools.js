@@ -4,6 +4,7 @@ const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const { componentIdForBlockType } = require("../portfolios/models/componentRegistry");
 const { publicSectionView } = require("../portfolios/component.service");
 const { sanitizeSectionDataAllowlist } = require("../portfolios/sectionDataAllowlist");
+const { scrubPublicSectionData } = require("../../shared/publicDataScrub");
 const { SiteToolsError } = require("./siteTools.service");
 const portfolioService = require("../portfolios/portfolio.service");
 const mongoose = require("mongoose");
@@ -91,7 +92,7 @@ async function getSiteSection({ ownerId, siteId, sectionId, onlySiteId }) {
     if (!view) {
       throw new SiteToolsError(404, "not_found", "Section not found");
     }
-    return { ...base, section: view };
+    return { ...base, section: scrubPublicSectionData(view) };
   }
 
   return { ...base, section: coreSectionPayload(section) };

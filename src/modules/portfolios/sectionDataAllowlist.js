@@ -18,6 +18,8 @@ const MAX_ITEM_ARRAY = 50;
 const MAX_SKILL_ITEMS = 200;
 const MAX_HIGHLIGHTS = 30;
 
+const { scrubPublicSectionData } = require("../../shared/publicDataScrub");
+
 function isForbiddenKey(key) {
   return key === "__proto__" || key === "constructor" || (typeof key === "string" && key.startsWith("$"));
 }
@@ -330,7 +332,7 @@ function sanitizeSectionDataAllowlist(blockType, data) {
     case "contact":
       return sanitizeContactSection(data);
     default:
-      return stripForbiddenDeep(data);
+      return scrubPublicSectionData(stripForbiddenDeep(data));
   }
 }
 

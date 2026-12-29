@@ -6,18 +6,10 @@ const { zipStore } = require("./zipStore");
 
 const EXPORT_ROBOTS_TXT = "User-agent: *\nAllow: /\n";
 
+const { scrubPublicSectionData } = require("../../shared/publicDataScrub");
+
 function stripInternalFromData(data) {
-  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
-  const out = {};
-  for (const [key, value] of Object.entries(data)) {
-    if (key.startsWith("_") || key === "owner" || key === "token" || key === "secret") continue;
-    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-      out[key] = stripInternalFromData(value);
-    } else {
-      out[key] = value;
-    }
-  }
-  return out;
+  return scrubPublicSectionData(data);
 }
 
 function publicExportSections(sections) {
