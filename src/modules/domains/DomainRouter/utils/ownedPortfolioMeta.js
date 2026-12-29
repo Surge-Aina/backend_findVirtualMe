@@ -4,27 +4,43 @@ const { getPortfolioMeta } = require("./domainHelpers");
 const { templateToPortfolioType } = require("../../../../shared/utils/templateToPortfolioType");
 const { isByodOwnedPortfolioAttachEnabled } = require("../../../../shared/config/byodOwnedPortfolioAttach");
 
+function normalizeLegacyPortfolioId(portfolioId) {
+  if (portfolioId == null || portfolioId === "") return null;
+  if (Array.isArray(portfolioId)) {
+    return portfolioId.length > 0 ? portfolioId[0] : null;
+  }
+  return portfolioId;
+}
+
 function isMalformedPortfolioId(portfolioId) {
   if (portfolioId == null || portfolioId === "") return true;
   if (Array.isArray(portfolioId)) return true;
+  if (portfolioId instanceof mongoose.Types.ObjectId) return false;
   if (typeof portfolioId === "object") return true;
   return false;
 }
 
 async function resolveOwnedPortfolioMeta(user, portfolioId, { allowOwnedPortfolioLookup = false } = {}) {
-  if (isMalformedPortfolioId(portfolioId)) {
+  const flagOn = isByodOwnedPortfolioAttachEnabled() && allowOwnedPortfolioLookup;
+
+  if (flagOn && isMalformedPortfolioId(portfolioId)) {
     return null;
   }
 
-  const legacy = getPortfolioMeta(user, portfolioId);
+  const lookupId = flagOn ? portfolioId : normalizeLegacyPortfolioId(portfolioId);
+  if (lookupId == null || lookupId === "") {
+    return null;
+  }
+
+  const legacy = getPortfolioMeta(user, lookupId);
   if (legacy) {
     return {
-      portfolioId: legacy.portfolioId?.toString?.() || String(portfolioId),
+      portfolioId: legacy.portfolioId?.toString?.() || String(lookupId),
       portfolioType: legacy.portfolioType,
     };
   }
 
-  if (!allowOwnedPortfolioLookup || !isByodOwnedPortfolioAttachEnabled()) {
+  if (!flagOn) {
     return null;
   }
 

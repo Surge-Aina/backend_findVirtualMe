@@ -28,6 +28,7 @@ const User = require("../shared/models/User");
 const authHttpRoutes = require("../modules/auth/auth.http.routes");
 const developerKeys = require("../modules/public-api/developerKeys.routes");
 const portfolioRoutes = require("../modules/portfolios/portfolio.routes");
+const publicPortfolioRoutes = require("../modules/portfolios/publicPortfolios/publicPortfolios.routes");
 const domainRoutes = require("../modules/domains/domains.routes");
 const { mountPublicApi } = require("../modules/public-api/mount");
 const { mountMcp } = require("../modules/public-api/mcp");
@@ -39,6 +40,7 @@ app.use(express.json());
 app.use("/api/auth", authHttpRoutes);
 app.use("/api/developer/api-keys", developerKeys);
 app.use("/api/portfolios", portfolioRoutes);
+app.use("/api/portfolios/public", publicPortfolioRoutes);
 mountPublicApi(app);
 mountMcp(app);
 app.use("/api/domains", domainRoutes);
@@ -143,6 +145,43 @@ describe("selfOnboarding MCP lifecycle BYOD attach", () => {
     expect(keyRes.status).toBe(201);
     return { sessionToken, user, apiSecret: keyRes.body.secret, tag };
   }
+
+  it("flag on: create, MCP edit, publish, public read, BYOD attach, and revert", async () => {
+    process.env.FEATURE_BYOD_OWNED_PORTFOLIO_ATTACH_ENABLED = "true";
+    const { sessionToken, user, apiSecret, tag } = await signupCustomer();
+
+    const created = await mcpTool(apiSecret, "create_site", { template: "agent", title: "Lifecycle Site" });
+    expect(created.status).toBe(200);
+    const siteId = parseMcpPayload(created)?.site?.id;
+    expect(siteId).toBeTruthy();
+
+    const edited = await mcpTool(apiSecret, "update_site_content", {
+      siteId,
+      content: { about: "Lifecycle draft body" },
+    });
+    expect(edited.status).toBe(200);
+
+    await mcpTool(apiSecret, "submit_for_publish", { siteId });
+    const published = await mcpTool(apiSecret, "publish_site", { siteId });
+    expect(published.status).toBe(200);
+
+    const portfolio = await Portfolio.findById(siteId).lean();
+    const portfolioType = templateToPortfolioType(portfolio.template);
+    const publicRead = await request(app).get(`/api/portfolios/public/${portfolioType}/${siteId}`);
+    expect(publicRead.status).toBe(200);
+    expect(JSON.stringify(publicRead.body)).toContain("Lifecycle draft body");
+
+    const domainName = `byod-life-${tag}.example.test`;
+    const addDomain = await request(app)
+      .post("/api/domains/custom")
+      .set(sessionHeader(sessionToken))
+      .send({ domain: domainName, portfolioId: siteId });
+    expect(addDomain.status).toBe(200);
+
+    const reverted = await mcpTool(apiSecret, "revert_version", { siteId, versionNumber: 1 });
+    expect(reverted.status).toBe(200);
+    expect(await User.findById(user._id).lean().then((u) => (u.portfolios || []).length)).toBe(0);
+  });
 
   it("flag on: attaches domain to MCP-created portfolio without user.portfolios entry", async () => {
     process.env.FEATURE_BYOD_OWNED_PORTFOLIO_ATTACH_ENABLED = "true";

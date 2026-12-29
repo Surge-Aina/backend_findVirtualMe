@@ -29,6 +29,19 @@ describe("resolveOwnedPortfolioMeta", () => {
     });
   });
 
+  it("flag off: accepts one-element portfolioId arrays and ObjectId instances", async () => {
+    delete process.env.FEATURE_BYOD_OWNED_PORTFOLIO_ATTACH_ENABLED;
+    const portfolioId = new mongoose.Types.ObjectId();
+    const user = {
+      _id: new mongoose.Types.ObjectId(),
+      portfolios: [{ portfolioId, portfolioType: "agent" }],
+    };
+    const fromArray = await resolveOwnedPortfolioMeta(user, [portfolioId]);
+    expect(fromArray?.portfolioType).toBe("agent");
+    const fromObjectId = await resolveOwnedPortfolioMeta(user, portfolioId);
+    expect(fromObjectId?.portfolioId).toBe(String(portfolioId));
+  });
+
   it("flag on: resolves MCP-created portfolio by owner query", async () => {
     process.env.FEATURE_BYOD_OWNED_PORTFOLIO_ATTACH_ENABLED = "true";
     const stamp = nonce();

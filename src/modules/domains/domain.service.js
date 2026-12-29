@@ -431,6 +431,9 @@ const domainService = {
       const userId = req.user?._id || req.user?.id;
 
       if (Array.isArray(portfolioId)) {
+        if (isByodOwnedPortfolioAttachEnabled()) {
+          return res.status(400).json({ error: "portfolioId must be a single portfolio id" });
+        }
         portfolioId = portfolioId[0];
       }
 
