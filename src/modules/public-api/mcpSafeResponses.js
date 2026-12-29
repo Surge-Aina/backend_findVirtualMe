@@ -75,14 +75,35 @@ function legacyToolErrorPayload(err) {
   };
 }
 
-function isPreservedClientMcpError(err) {
-  const status = Number(err?.status);
-  if (!Number.isFinite(status) || status < 400 || status >= 500) {
-    return false;
+function isUnexpectedMcpToolError(err) {
+  if (err === undefined || err === null || typeof err !== "object") {
+    return true;
   }
-  const code = err.code ? String(err.code) : "";
-  if (!code || code === "internal_error") return false;
-  return true;
+
+  const status = Number(err.status);
+  if (Number.isFinite(status)) {
+    if (status >= 500) return true;
+    if (status >= 400 && status < 500) return false;
+  }
+
+  const codeRaw = err.code;
+  if (codeRaw === undefined || codeRaw === null || codeRaw === "") {
+    return true;
+  }
+  if (typeof codeRaw === "number") {
+    return true;
+  }
+
+  const code = String(codeRaw);
+  if (code === "internal_error") {
+    return true;
+  }
+
+  return false;
+}
+
+function isPreservedClientMcpError(err) {
+  return !isUnexpectedMcpToolError(err);
 }
 
 function mcpToolErrorPayload(err) {
@@ -119,5 +140,7 @@ module.exports = {
   scrubMcpVersionPayload,
   scrubMcpDiffPayload,
   mcpToolErrorPayload,
+  isPreservedClientMcpError,
+  isUnexpectedMcpToolError,
   diffPathIsSensitive,
 };
