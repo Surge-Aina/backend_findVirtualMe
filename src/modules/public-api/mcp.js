@@ -25,6 +25,8 @@ const { registerSectionCatalogMcpTools } = require("./sectionCatalogTools");
 const { isMcpCoreSectionEditEnabled } = require("../../shared/config/mcpCoreSectionEdit");
 const { registerCoreSectionEditMcpTools } = require("./coreSectionEditTools");
 const { registerBusinessSectionEditMcpTools } = require("./businessSectionEditTools");
+const { isMcpMediaSectionEditEnabled } = require("../../shared/config/mcpMediaSectionEdit");
+const { registerMediaSectionEditMcpTools } = require("./mediaSectionEditTools");
 const { isMcpThemePatchEnabled } = require("../../shared/config/mcpThemePatch");
 const { registerThemePatchMcpTools } = require("./themePatchTools");
 const { isMcpWebhookInspectEnabled } = require("../../shared/config/mcpWebhookInspect");
@@ -373,6 +375,10 @@ function registerTools(server, auth) {
   }
 
   registerBusinessSectionEditMcpTools(server, auth, { onlySiteId });
+
+  if (isMcpMediaSectionEditEnabled() && isSiteDraftsEnabled()) {
+    registerMediaSectionEditMcpTools(server, auth, { onlySiteId });
+  }
 
   if (isMcpThemePatchEnabled() && isSiteDraftsEnabled()) {
     registerThemePatchMcpTools(server, auth, { ownerId, onlySiteId });
