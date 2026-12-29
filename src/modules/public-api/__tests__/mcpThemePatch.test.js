@@ -49,6 +49,17 @@ function toolCallText(res) {
   return String(root?.result?.content?.[0]?.text ?? "");
 }
 
+async function callMcpBatch(secret, messages) {
+  return request(app).post("/api/mcp").set(mcpHeaders(secret)).send(messages);
+}
+
+function batchEntryText(res, id) {
+  const root = res.body;
+  if (!Array.isArray(root)) return toolCallText(res);
+  const entry = root.find((item) => item.id === id);
+  return String(entry?.result?.content?.[0]?.text ?? "");
+}
+
 describe("MCP theme patch", () => {
   beforeEach(() => {
     resetPublicApiRateLimits();
@@ -137,6 +148,35 @@ describe("MCP theme patch", () => {
     const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
     expect(draft.approvalState).toBe("approved");
     expect(draft.themeTokens.accent).toBe("#111111");
+    expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+  });
+
+  it("rejects JSON-RPC batch with __proto__ in colors without draft or version writes", async () => {
+    const user = await createUser();
+    const site = await Portfolio.create({
+      owner: user._id,
+      slug: `batch-theme-${nonce()}`,
+      title: "BatchTheme",
+      template: "agent",
+      sections: [{ type: "hero", order: 0, data: { title: "Hi" } }],
+    });
+    const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "BatchTheme" });
+    const colors = JSON.parse('{"accent":"#3366ff","__proto__":{"polluted":true}}');
+    const res = await callMcpBatch(key.secret, [
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "update_site_theme",
+          arguments: { siteId: site._id.toString(), colors },
+        },
+      },
+    ]);
+    expect(batchEntryText(res, 2)).toContain("validation_error");
+    expect(JSON.stringify(res.body)).not.toContain("polluted");
+    expect(await PortfolioDraft.findOne({ portfolioId: site._id })).toBeNull();
     expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
   });
 
