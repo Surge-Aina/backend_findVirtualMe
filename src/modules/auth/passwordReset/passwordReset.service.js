@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const bcrypt = require("bcrypt");
 const User = require("../../../shared/models/User");
 const { sendPasswordResetEmail } = require("../../../shared/services/emailService");
+const { errorDetailForLogEmail, errorMessageForLogEmail } = require("../../../shared/logging/logSafeError");
 
 // FORGOT PASSWORD
 exports.forgotPassword = async (email) => {
@@ -45,7 +46,7 @@ exports.forgotPassword = async (email) => {
     sendPasswordResetEmail(user.email, user.name || user.username, resetURL)
       .then(() => console.log(" Reset email sent"))
       .catch((err) =>
-        console.error(" Error sending reset email:", err.message),
+        console.error(" Error sending reset email:", errorMessageForLogEmail(err)),
       );
 
     return {
@@ -53,7 +54,7 @@ exports.forgotPassword = async (email) => {
       message: "If email exists, reset link sent",
     };
   } catch (error) {
-    console.error("Forgot password service error:", error);
+    console.error("Forgot password service error:", errorDetailForLogEmail(error));
     throw error;
   }
 };
@@ -126,7 +127,7 @@ exports.resetPassword = async (token, newPassword) => {
       message: "Password reset successful",
     };
   } catch (error) {
-    console.error(" Reset password service error:", error);
+    console.error(" Reset password service error:", errorDetailForLogEmail(error));
     throw error;
   }
 };

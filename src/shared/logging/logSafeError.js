@@ -4,6 +4,7 @@ const { isSafeErrorLoggingCoreEnabled } = require("../config/safeErrorLoggingCor
 const {
   isSafeErrorLoggingExtendedEnabled,
 } = require("../config/safeErrorLoggingExtended");
+const { isSafeErrorLoggingEmailEnabled } = require("../config/safeErrorLoggingEmail");
 const { safeErrorForLog } = require("./safeError");
 
 /** Second argument for `console.error(prefix, err)` call sites. */
@@ -47,6 +48,19 @@ function logMcpUnexpectedError(err) {
   console.error("mcp_unexpected_error", safeErrorForLog(err));
 }
 
+/** Email delivery, public-portfolio, password-reset log sites. */
+function errorDetailForLogEmail(err) {
+  return isSafeErrorLoggingEmailEnabled() ? safeErrorForLog(err) : err;
+}
+
+/** Matches legacy `error.message` and `error.message || fallback` log sites when flag is off. */
+function errorMessageForLogEmail(err) {
+  if (!isSafeErrorLoggingEmailEnabled()) {
+    return err?.message;
+  }
+  return safeErrorForLog(err).message;
+}
+
 module.exports = {
   errorDetailForLog,
   errorMessageForLog,
@@ -55,4 +69,6 @@ module.exports = {
   errorDetailForLogExtended,
   errorMessageForLogExtended,
   logMcpUnexpectedError,
+  errorDetailForLogEmail,
+  errorMessageForLogEmail,
 };

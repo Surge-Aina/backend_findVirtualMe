@@ -4,6 +4,7 @@ const UnifiedPortfolio = require("../../../modules/portfolios/models/Portfolio")
 const { sendProjectManagerContactEmails } = require('../../../shared/services/emailService');
 const { notifyLeadCaptured, notifyFormSubmitted } = require('../../../modules/public-api/lifecycleEvents');
 const { consentContactFromBody } = require('../../../modules/public-api/leadConsent');
+const { errorDetailForLogEmail, errorMessageForLogEmail } = require('../../../shared/logging/logSafeError');
 
 exports.submitContact = async (req, res) => {
   try {
@@ -96,7 +97,7 @@ exports.submitContact = async (req, res) => {
         console.log('✅ Contact emails sent successfully');
       })
       .catch((error) => {
-        console.error('❌ Error sending contact emails:', error.message);
+        console.error('❌ Error sending contact emails:', errorMessageForLogEmail(error));
         // Don't fail the request if emails fail
       });
     
@@ -108,7 +109,7 @@ exports.submitContact = async (req, res) => {
     });
     
   } catch (error) {
-    console.error('❌ Error submitting contact form:', error);
+    console.error('❌ Error submitting contact form:', errorDetailForLogEmail(error));
     res.status(500).json({ 
       success: false,
       message: 'Server error' 

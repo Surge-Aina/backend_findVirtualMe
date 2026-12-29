@@ -1,4 +1,5 @@
 const nodemailer = require("nodemailer");
+const { errorDetailForLogEmail } = require("../logging/logSafeError");
 
 // Configure transporter
 const transporter = nodemailer.createTransport({
@@ -354,7 +355,7 @@ async function sendQuoteEmails(formData, ownerEmail, businessName) {
     console.log("🎉 All emails sent successfully!");
     return { success: true };
   } catch (error) {
-    console.error("❌ Email sending failed:", error);
+    console.error("❌ Email sending failed:", errorDetailForLogEmail(error));
     throw error;
   }
 }
@@ -496,7 +497,7 @@ async function sendSupportFormEmails(formData) {
 
     return { success: true };
   } catch (error) {
-    console.error("❌ Support form email failed:", error);
+    console.error("❌ Support form email failed:", errorDetailForLogEmail(error));
     throw error;
   }
 }
@@ -685,7 +686,7 @@ async function sendGenericContactEmails(formData, ownerEmail, ownerName) {
 
     return { success: true };
   } catch (error) {
-    console.error("❌ Generic contact email failed:", error);
+    console.error("❌ Generic contact email failed:", errorDetailForLogEmail(error));
     throw error;
   }
 }
@@ -877,7 +878,7 @@ async function sendProjectManagerContactEmails(
 
     return { success: true };
   } catch (error) {
-    console.error("❌ Project manager contact email failed:", error);
+    console.error("❌ Project manager contact email failed:", errorDetailForLogEmail(error));
     throw error;
   }
 }
@@ -1065,7 +1066,7 @@ async function sendDataScientistContactEmails(formData, ownerEmail, ownerName) {
 
     return { success: true };
   } catch (error) {
-    console.error("❌ Data scientist contact email failed:", error);
+    console.error("❌ Data scientist contact email failed:", errorDetailForLogEmail(error));
     throw error;
   }
 }
@@ -1253,7 +1254,7 @@ async function sendPhotographerContactEmails(formData, ownerEmail, ownerName) {
 
     return { success: true };
   } catch (error) {
-    console.error("❌ Photographer contact email failed:", error);
+    console.error("❌ Photographer contact email failed:", errorDetailForLogEmail(error));
     throw error;
   }
 }
