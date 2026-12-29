@@ -29,6 +29,9 @@ const { isMcpMediaSectionEditEnabled } = require("../../shared/config/mcpMediaSe
 const { registerMediaSectionEditMcpTools } = require("./mediaSectionEditTools");
 const { isMcpThemePatchEnabled } = require("../../shared/config/mcpThemePatch");
 const { registerThemePatchMcpTools } = require("./themePatchTools");
+const { isMcpSiteDesignSettingsEnabled } = require("../../shared/config/mcpSiteDesignSettings");
+const { registerSiteDesignMcpTools } = require("./siteDesignTools");
+const { toPublicSite } = require("./siteView");
 const { isMcpWebhookInspectEnabled } = require("../../shared/config/mcpWebhookInspect");
 const accountLimitsService = require("./accountLimits.service");
 const catalogToolsService = require("./catalogTools.service");
@@ -36,6 +39,7 @@ const webhookInspectService = require("./webhookInspect.service");
 const { WebhookError } = require("./webhook.service");
 const { decodeCursor } = require("./cursor");
 const domainToolsService = require("./domainTools.service");
+const portfolioService = require("../portfolios/portfolio.service");
 const { registerSectionDetailMcpTool } = require("./sectionDetailTools");
 const { isMcpSectionDetailEnabled } = require("../../shared/config/mcpSectionDetail");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
@@ -72,6 +76,39 @@ function installedSiteId(auth) {
 
 function toolErrorPayload(err) {
   return mcpToolErrorPayload(err);
+}
+
+function publicSiteUrl(publicSite) {
+  if (!publicSite?.published) return null;
+  if (publicSite.hostname) return `https://${publicSite.hostname}`;
+  const active = (publicSite.domains || []).find((entry) => entry.status === "active");
+  if (active?.domain) return `https://${active.domain}`;
+  return null;
+}
+
+async function enrichPublishSitePayload(ownerId, siteId, data) {
+  const visibility =
+    typeof data?.visibility === "string" ? data.visibility : "private";
+  let slug = typeof data?.slug === "string" ? data.slug.trim() : "";
+  if (!slug) {
+    const loaded = await portfolioService.getPortfolio(siteId);
+    slug = typeof loaded?.slug === "string" ? loaded.slug.trim().toLowerCase() : "";
+  }
+  const portfolio = {
+    _id: siteId,
+    slug,
+    visibility,
+    title: "",
+    template: null,
+  };
+  const domains = (await sitesService.loadDomains(ownerId, [siteId])).get(String(siteId)) || [];
+  const publicSite = toPublicSite(portfolio, domains);
+  return {
+    ...data,
+    url: publicSiteUrl(publicSite),
+    hostname: publicSite.hostname,
+    domains: publicSite.domains,
+  };
 }
 
 function registerTools(server, auth) {
@@ -383,6 +420,8 @@ function registerTools(server, auth) {
   if (isMcpThemePatchEnabled() && isSiteDraftsEnabled()) {
     registerThemePatchMcpTools(server, auth, { ownerId, onlySiteId });
   }
+
+  registerSiteDesignMcpTools(server, auth, { ownerId, onlySiteId });
 }
 
 const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false };
@@ -764,7 +803,10 @@ function registerSiteTools(server, auth, ctx) {
         return { isError: true, content: [{ type: "text", text: "not_found" }] };
       }
       try {
-        const data = await siteTools.publishSite({ ownerId, siteId });
+        let data = await siteTools.publishSite({ ownerId, siteId });
+        if (isMcpSiteDesignSettingsEnabled()) {
+          data = await enrichPublishSitePayload(ownerId, siteId, data);
+        }
         return textResult(data);
       } catch (err) {
         return toolErrorPayload(err);

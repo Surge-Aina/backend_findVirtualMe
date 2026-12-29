@@ -23,6 +23,7 @@ const {
 const { assertFeatureVersionDiffEnabled } = require("../../shared/config/featureVersionDiff");
 const { isVersionRevertBackupEnabled } = require("../../shared/config/versionRevertBackup");
 const { isMcpDraftReadinessEnabled } = require("../../shared/config/mcpDraftReadiness");
+const { isMcpSiteDesignSettingsEnabled } = require("../../shared/config/mcpSiteDesignSettings");
 const {
   computeDraftReadinessContext,
   slugIsValidForReadiness,
@@ -842,20 +843,29 @@ async function publishSite({ ownerId, siteId }) {
   if (isSiteDraftsEnabled()) {
     const result = await portfolioDraftService.publishDraft(siteId, ownerId);
     if (!result) throw new SiteToolsError(404, "not_found", "Site not found");
-    return {
+    const payload = {
       siteId: String(siteId),
       published: true,
       versionNumber: result.versionNumber,
       visibility: result.portfolio.visibility,
     };
+    if (isMcpSiteDesignSettingsEnabled()) {
+      payload.slug =
+        typeof result.portfolio.slug === "string" ? result.portfolio.slug : "";
+    }
+    return payload;
   }
   const updated = await portfolioService.updatePortfolio(siteId, { visibility: "public" });
   if (!updated) throw new SiteToolsError(404, "not_found", "Site not found");
-  return {
+  const payload = {
     siteId: String(siteId),
     published: true,
     visibility: updated.visibility || "public",
   };
+  if (isMcpSiteDesignSettingsEnabled()) {
+    payload.slug = typeof updated.slug === "string" ? updated.slug : "";
+  }
+  return payload;
 }
 
 module.exports = {
