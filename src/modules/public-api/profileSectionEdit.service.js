@@ -223,7 +223,10 @@ async function addSiteProfileSection({ auth, siteId, type, position, fields, onl
     });
   }
 
-  if (fields !== undefined && fields !== null) {
+  if (fields === null) {
+    throw editErrors.validation("fields must be an object", { field: "fields" });
+  }
+  if (fields !== undefined) {
     if (typeof fields !== "object" || Array.isArray(fields)) {
       throw editErrors.validation("fields must be an object", { field: "fields" });
     }

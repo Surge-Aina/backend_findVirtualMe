@@ -264,6 +264,18 @@ describe("MCP profile section edit", () => {
       ).toThrow(SectionDataValidationError);
     });
 
+    it("caps testimonial quote at 512 characters", () => {
+      const ok = validateProfileSectionPatch("testimonials", {
+        items: [{ quote: "q".repeat(512) }],
+      });
+      expect(ok.items[0].quote).toHaveLength(512);
+      expect(() =>
+        validateProfileSectionPatch("testimonials", {
+          items: [{ quote: "q".repeat(513) }],
+        })
+      ).toThrow(SectionDataValidationError);
+    });
+
     it("allows testimonial quote, name, service, and location only", () => {
       const out = validateProfileSectionPatch("testimonials", {
         items: [{ quote: "Great", name: "Pat", service: "Design", location: "TX" }],
@@ -323,6 +335,27 @@ describe("MCP profile section edit", () => {
         fields: [],
       })
     ).rejects.toMatchObject({ code: "validation_error" });
+    expect(await PortfolioDraft.exists({ portfolioId: site._id })).toBeNull();
+  });
+
+  it("rejects explicit null fields on add before draft write", async () => {
+    const user = await createUser();
+    const site = await Portfolio.create({
+      owner: user._id,
+      slug: `add-null-fields-${nonce()}`,
+      title: "Add Null Fields",
+      template: "agent",
+      sections: [{ _id: new mongoose.Types.ObjectId(), type: "languages", order: 0, data: {} }],
+    });
+
+    await expect(
+      profileSectionEditService.addSiteProfileSection({
+        auth: { user: { _id: user._id }, authType: "api_key" },
+        siteId: site._id.toString(),
+        type: "languages",
+        fields: null,
+      })
+    ).rejects.toMatchObject({ code: "validation_error", details: { field: "fields" } });
     expect(await PortfolioDraft.exists({ portfolioId: site._id })).toBeNull();
   });
 

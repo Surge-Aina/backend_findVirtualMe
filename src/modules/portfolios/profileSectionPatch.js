@@ -216,7 +216,7 @@ function validateTestimonialItem(raw, index, blockType) {
   const out = {};
   for (const key of TESTIMONIAL_ITEM_KEYS) {
     if (raw[key] === undefined) continue;
-    const max = key === "quote" ? MAX_CONTENT_STRING : MAX_SHORT_STRING;
+    const max = key === "quote" ? 512 : MAX_SHORT_STRING;
     out[key] = assertStrictString(raw[key], `items[${index}].${key}`, max);
   }
   return out;
