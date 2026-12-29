@@ -45,7 +45,11 @@ function assertNoForbiddenKeysDeep(value, depth = 0) {
   if (!isPlainObject(value)) {
     return;
   }
-  for (const key of Object.keys(value)) {
+  const keys = Reflect.ownKeys(value);
+  for (const key of keys) {
+    if (typeof key !== "string") {
+      reject("Invalid field key", { field: "fields" });
+    }
     if (isForbiddenKey(key)) {
       reject("Invalid field key", { field: "fields" });
     }

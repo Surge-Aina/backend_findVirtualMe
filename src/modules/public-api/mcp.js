@@ -36,6 +36,10 @@ const domainToolsService = require("./domainTools.service");
 const { registerSectionDetailMcpTool } = require("./sectionDetailTools");
 const { isMcpSectionDetailEnabled } = require("../../shared/config/mcpSectionDetail");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
+const {
+  validateMcpToolCallRawInput,
+  mcpJsonRpcToolErrorResponse,
+} = require("./mcpRawToolInput");
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
@@ -890,6 +894,12 @@ function registerSiteTools(server, auth, ctx) {
 }
 
 async function handleMcp(req, res) {
+  const rawInputError = validateMcpToolCallRawInput(req.body);
+  if (rawInputError) {
+    res.status(200).json(mcpJsonRpcToolErrorResponse(req.body, rawInputError));
+    return;
+  }
+
   const server = new McpServer({ name: "findvirtualme", version: "1.0.0" });
   registerTools(server, req.publicApi);
   const transport = new StreamableHTTPServerTransport({

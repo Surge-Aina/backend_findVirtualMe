@@ -1,5 +1,8 @@
 const { isSafeErrorLoggingEnabled } = require("../config/safeErrorLogging");
 const { isSafeErrorLoggingCoreEnabled } = require("../config/safeErrorLoggingCore");
+const {
+  isSafeErrorLoggingExtendedEnabled,
+} = require("../config/safeErrorLoggingExtended");
 const { safeErrorForLog } = require("./safeError");
 
 /** Second argument for `console.error(prefix, err)` call sites. */
@@ -25,9 +28,23 @@ function errorMessageForLogCore(err) {
   return safeErrorForLog(err).message;
 }
 
+/** Healthcare, account-teams, edit-log, project-manager, datascience contact (extended flag). */
+function errorDetailForLogExtended(err) {
+  return isSafeErrorLoggingExtendedEnabled() ? safeErrorForLog(err) : err;
+}
+
+function errorMessageForLogExtended(err) {
+  if (!isSafeErrorLoggingExtendedEnabled()) {
+    return err?.message || err;
+  }
+  return safeErrorForLog(err).message;
+}
+
 module.exports = {
   errorDetailForLog,
   errorMessageForLog,
   errorDetailForLogCore,
   errorMessageForLogCore,
+  errorDetailForLogExtended,
+  errorMessageForLogExtended,
 };
