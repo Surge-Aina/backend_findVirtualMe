@@ -111,8 +111,8 @@ function assertStrictString(value, field, max = MAX_STRING) {
 }
 
 function validateStrictUrl(value, field) {
-  if (value === undefined || value === null || value === "") return "";
-  if (typeof value !== "string") {
+  if (value === undefined || value === "") return "";
+  if (value === null || typeof value !== "string") {
     rejectPatch("URL must be a string", { field });
   }
   const trimmed = value.trim();
