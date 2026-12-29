@@ -1,5 +1,6 @@
 const { assertNoForbiddenKeysDeep, SectionDataValidationError } = require("../portfolios/sectionDataAllowlist");
 const { isMcpBusinessSectionEditEnabled } = require("../../shared/config/mcpBusinessSectionEdit");
+const { isMcpMediaSectionEditEnabled } = require("../../shared/config/mcpMediaSectionEdit");
 
 const RAW_FIELD_CHECKS = {
   update_site_section(args) {
@@ -17,10 +18,18 @@ const RAW_FIELD_CHECKS = {
       assertNoForbiddenKeysDeep(args.fields);
     }
   },
+  update_site_media_section(args) {
+    if (args?.fields != null) {
+      assertNoForbiddenKeysDeep(args.fields);
+    }
+  },
 };
 
 function rawFieldCheckForTool(name) {
   if (name === "update_site_business_section" && !isMcpBusinessSectionEditEnabled()) {
+    return null;
+  }
+  if (name === "update_site_media_section" && !isMcpMediaSectionEditEnabled()) {
     return null;
   }
   return RAW_FIELD_CHECKS[name] || null;
