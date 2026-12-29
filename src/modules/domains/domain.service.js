@@ -9,6 +9,10 @@ const { presentationForStoredDomain } = require("./domainPresentation");
 const { createDomainMapping } = require("./DomainRouter/DomainRouter.service");
 const { isByodOwnedPortfolioAttachEnabled } = require("../../shared/config/byodOwnedPortfolioAttach");
 const DomainRoute = require("./DomainRouter/DomainRouter.model");
+const {
+  errorDetailForLogOnboarding,
+  errorMessageForLogOnboarding,
+} = require("../../shared/logging/logSafeError");
 
 const determinePortfolioPath = ({ user, domainConfig }) => {
   if (!user || !domainConfig) {
@@ -455,7 +459,7 @@ const domainService = {
         });
         console.log(`Domain mapping created for ${domain} and user ${userId}`);
       } catch (error) {
-        console.error("Error creating domain mapping:", error.message);
+        console.error("Error creating domain mapping:", errorMessageForLogOnboarding(error));
         return res.status(error.status || 500).json({
           error: error.message || "Internal server error",
         });
@@ -469,7 +473,10 @@ const domainService = {
         console.log(`Custom domain ${domain} added to ${providerLabel(provider)} project`);
       } catch (vercelErr) {
         const vercelError = parseProviderError(vercelErr);
-        console.error("Hosting provider add domain error:", vercelErr.message);
+        console.error(
+          "Hosting provider add domain error:",
+          errorMessageForLogOnboarding(vercelErr)
+        );
         const statusCode = vercelErr.statusCode || 500;
         const detailMessage =
           typeof vercelError.message === "string"
@@ -482,7 +489,10 @@ const domainService = {
             `Domain mapping for ${domain} and user ${userId} deleted due to hosting provider failure`
           );
         } catch (deleteErr) {
-          console.error("Error deleting domain mapping after hosting provider failure:", deleteErr.message);
+          console.error(
+            "Error deleting domain mapping after hosting provider failure:",
+            errorMessageForLogOnboarding(deleteErr)
+          );
         }
         return res.status(statusCode).json({
           error: `Failed to add domain to ${providerLabel(provider)}`,
@@ -540,7 +550,7 @@ const domainService = {
 
       res.status(200).json(payload);
     } catch (err) {
-      console.error(err);
+      console.error("configureCustomDomain error:", errorDetailForLogOnboarding(err));
       res.status(500).json({ error: err.message });
     }
   },
@@ -567,7 +577,7 @@ const domainService = {
         message: "User domains retrieved successfully",
       });
     } catch (err) {
-      console.error(err);
+      console.error("getMyDomains error:", errorDetailForLogOnboarding(err));
       res.status(500).json({ error: "Internal server error" });
     }
   },
@@ -628,7 +638,7 @@ const domainService = {
         },
       });
     } catch (error) {
-      console.error("Error looking up domain:", error.message);
+      console.error("Error looking up domain:", errorMessageForLogOnboarding(error));
       res.status(500).json({
         error: "Internal server error",
       });

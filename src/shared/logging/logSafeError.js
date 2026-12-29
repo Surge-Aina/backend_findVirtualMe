@@ -5,6 +5,7 @@ const {
   isSafeErrorLoggingExtendedEnabled,
 } = require("../config/safeErrorLoggingExtended");
 const { isSafeErrorLoggingEmailEnabled } = require("../config/safeErrorLoggingEmail");
+const { isOnboardingPrivacyHardeningEnabled } = require("../config/onboardingPrivacyHardening");
 const { safeErrorForLog } = require("./safeError");
 
 /** Second argument for `console.error(prefix, err)` call sites. */
@@ -48,6 +49,18 @@ function logMcpUnexpectedError(err) {
   console.error("mcp_unexpected_error", safeErrorForLog(err));
 }
 
+/** Domain onboarding routes when FEATURE_ONBOARDING_PRIVACY_HARDENING_ENABLED is on. */
+function errorDetailForLogOnboarding(err) {
+  return isOnboardingPrivacyHardeningEnabled() ? safeErrorForLog(err) : err;
+}
+
+function errorMessageForLogOnboarding(err) {
+  if (!isOnboardingPrivacyHardeningEnabled()) {
+    return err?.message;
+  }
+  return safeErrorForLog(err).message;
+}
+
 /** Email delivery, public-portfolio, password-reset log sites. */
 function errorDetailForLogEmail(err) {
   return isSafeErrorLoggingEmailEnabled() ? safeErrorForLog(err) : err;
@@ -69,6 +82,8 @@ module.exports = {
   errorDetailForLogExtended,
   errorMessageForLogExtended,
   logMcpUnexpectedError,
+  errorDetailForLogOnboarding,
+  errorMessageForLogOnboarding,
   errorDetailForLogEmail,
   errorMessageForLogEmail,
 };

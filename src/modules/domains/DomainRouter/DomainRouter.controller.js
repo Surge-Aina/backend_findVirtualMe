@@ -15,6 +15,7 @@ const {
   extractPlatformCustomerSlugFromHostname,
   RESERVED_PLATFORM_LABELS,
 } = require("../../../shared/utils/platformSubdomain");
+const { errorDetailForLogOnboarding } = require("../../../shared/logging/logSafeError");
 // ----------------- CREATE -----------------
 
 // POST /api/domains
@@ -30,7 +31,7 @@ exports.createDomainRoute = async (req, res) => {
 
     res.status(201).json(mapping);
   } catch (err) {
-    console.error("Create domain route error:", err);
+    console.error("Create domain route error:", errorDetailForLogOnboarding(err));
 
     res.status(err.status || 500).json({
       message: err.message || "Server error"
@@ -71,7 +72,7 @@ exports.getMyDomainRoutes = async (req, res) => {
 
     res.json(enriched);
   } catch (err) {
-    console.error("Get domain routes error:", err);
+    console.error("Get domain routes error:", errorDetailForLogOnboarding(err));
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -193,7 +194,7 @@ exports.updateDomainRoute = async (req, res) => {
 
     res.json(route);
   } catch (err) {
-    console.error("Update domain route error:", err);
+    console.error("Update domain route error:", errorDetailForLogOnboarding(err));
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -225,7 +226,7 @@ exports.deleteDomainRoute = async (req, res) => {
       message: "Mapping deleted"
     });
   } catch (err) {
-    console.error("Delete domain route error:", err);
+    console.error("Delete domain route error:", errorDetailForLogOnboarding(err));
     res.status(500).json({ message: "Server error" });
   }
 };
