@@ -18,6 +18,8 @@ const { isMcpCatalogToolsEnabled } = require("../../shared/config/mcpCatalogTool
 const { isMcpReadinessToolEnabled } = require("../../shared/config/mcpReadinessTool");
 const { isMcpLayoutToolsEnabled } = require("../../shared/config/mcpLayoutTools");
 const { registerLayoutMcpTools } = require("./layoutTools");
+const { isMcpDesignEditEnabled } = require("../../shared/config/mcpDesignEdit");
+const { registerDesignEditMcpTools } = require("./designEditTools");
 const { isMcpWebhookInspectEnabled } = require("../../shared/config/mcpWebhookInspect");
 const accountLimitsService = require("./accountLimits.service");
 const catalogToolsService = require("./catalogTools.service");
@@ -346,6 +348,10 @@ function registerTools(server, auth) {
 
   if (isMcpLayoutToolsEnabled() && isSiteDraftsEnabled()) {
     registerLayoutMcpTools(server, auth, { ownerId, onlySiteId });
+  }
+
+  if (isMcpDesignEditEnabled() && isSiteDraftsEnabled()) {
+    registerDesignEditMcpTools(server, auth, { ownerId, onlySiteId });
   }
 }
 

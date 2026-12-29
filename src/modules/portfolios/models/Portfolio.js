@@ -78,6 +78,7 @@ const portfolioSchema = new Schema(
       twitter: { type: String, default: "" },
       instagram: { type: String, default: "" },
       website: { type: String, default: "" },
+      email: { type: String, default: "" },
     },
     /**
      * Owner-controlled toggles that affect what sub-users (portfolio

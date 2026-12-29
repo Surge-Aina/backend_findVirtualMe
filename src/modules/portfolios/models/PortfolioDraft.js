@@ -61,6 +61,7 @@ const portfolioDraftSchema = new Schema(
       twitter: { type: String, default: "" },
       instagram: { type: String, default: "" },
       website: { type: String, default: "" },
+      email: { type: String, default: "" },
     },
     themeId: { type: String, default: "" },
     themeTokens: { type: Schema.Types.Mixed, default: {} },
