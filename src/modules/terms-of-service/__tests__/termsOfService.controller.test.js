@@ -1,3 +1,7 @@
+jest.mock("../../legal/legalPortfolioAuth", () => ({
+  assertLegalWriteForPortfolios: jest.fn().mockResolvedValue({ ok: true }),
+}));
+
 jest.mock("../termsOfService.service", () => ({
   termsOfServiceService: {
     getByOwner: jest.fn(),
@@ -64,7 +68,7 @@ describe("termsOfService.controller", () => {
 
   it("updateTermsOfService 404", async () => {
     mockReq = { params: { id: "x" }, user: { id: "u1" }, body: {} };
-    termsOfServiceService.update.mockResolvedValue(null);
+    termsOfServiceService.getById.mockResolvedValue(null);
 
     await controller.updateTermsOfService(mockReq, mockRes);
 
@@ -73,6 +77,7 @@ describe("termsOfService.controller", () => {
 
   it("deleteTermsOfService success", async () => {
     mockReq = { params: { id: "x" }, user: { id: "u1" } };
+    termsOfServiceService.getById.mockResolvedValue({ portfolios: [] });
     termsOfServiceService.remove.mockResolvedValue({ _id: "x" });
 
     await controller.deleteTermsOfService(mockReq, mockRes);
@@ -109,20 +114,27 @@ describe("termsOfService.controller", () => {
 
   it("getPublicTermsByPortfolio success", async () => {
     mockReq = { query: { portfolioId: "p", type: "t" } };
-    termsOfServiceService.getPublicByPortfolio.mockResolvedValue({ ok: 1 });
+    termsOfServiceService.getPublicByPortfolio.mockResolvedValue({
+      name: "Terms",
+      termsOfServiceText: "Custom terms",
+    });
 
     await controller.getPublicTermsByPortfolio(mockReq, mockRes);
 
-    expect(mockRes.json).toHaveBeenCalledWith({ ok: 1 });
+    expect(mockRes.json).toHaveBeenCalledWith({
+      source: "custom",
+      name: "Terms",
+      termsOfServiceText: "Custom terms",
+    });
   });
 
-  it("getPublicTermsByPortfolio 404", async () => {
+  it("getPublicTermsByPortfolio returns platform when missing", async () => {
     mockReq = { query: { portfolioId: "p", type: "t" } };
     termsOfServiceService.getPublicByPortfolio.mockResolvedValue(null);
 
     await controller.getPublicTermsByPortfolio(mockReq, mockRes);
 
-    expect(mockRes.status).toHaveBeenCalledWith(404);
+    expect(mockRes.json).toHaveBeenCalledWith({ source: "platform" });
   });
 
   it("getPublicTermsByPortfolio 500", async () => {
@@ -145,6 +157,7 @@ describe("termsOfService.controller", () => {
 
   it("updateTermsOfService success", async () => {
     mockReq = { params: { id: "1" }, user: { id: "u1" }, body: {} };
+    termsOfServiceService.getById.mockResolvedValue({ portfolios: [] });
     termsOfServiceService.update.mockResolvedValue({ _id: "1" });
 
     await controller.updateTermsOfService(mockReq, mockRes);
@@ -154,6 +167,7 @@ describe("termsOfService.controller", () => {
 
   it("updateTermsOfService 400", async () => {
     mockReq = { params: { id: "1" }, user: { id: "u1" }, body: {} };
+    termsOfServiceService.getById.mockResolvedValue({ portfolios: [] });
     termsOfServiceService.update.mockRejectedValue(new Error("bad"));
 
     await controller.updateTermsOfService(mockReq, mockRes);
@@ -163,7 +177,7 @@ describe("termsOfService.controller", () => {
 
   it("deleteTermsOfService 404", async () => {
     mockReq = { params: { id: "x" }, user: { id: "u1" } };
-    termsOfServiceService.remove.mockResolvedValue(null);
+    termsOfServiceService.getById.mockResolvedValue(null);
 
     await controller.deleteTermsOfService(mockReq, mockRes);
 
@@ -172,6 +186,7 @@ describe("termsOfService.controller", () => {
 
   it("deleteTermsOfService 500", async () => {
     mockReq = { params: { id: "x" }, user: { id: "u1" } };
+    termsOfServiceService.getById.mockResolvedValue({ portfolios: [] });
     termsOfServiceService.remove.mockRejectedValue(new Error("db"));
 
     await controller.deleteTermsOfService(mockReq, mockRes);

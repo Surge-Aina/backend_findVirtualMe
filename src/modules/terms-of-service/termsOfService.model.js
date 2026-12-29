@@ -27,6 +27,7 @@ const termsOfServiceSchema = new mongoose.Schema(
             "CleaningPortfolio",
             "HealthcarePortfolio",
             "HandymanMainPortfolio",
+            "Portfolio",
           ],
           required: true,
         },

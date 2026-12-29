@@ -9,6 +9,9 @@ const router = express.Router();
 router.get("/public/byPortfolio", controller.getPublicPrivacyPolicyByPortfolio);
 
 // ----- protected routes -----
+router.put("/byPortfolio", auth, controller.upsertPrivacyPolicyByPortfolio);
+router.delete("/byPortfolio", auth, controller.clearPrivacyPolicyByPortfolio);
+
 // Get all privacy policies for authenticated owner
 router.get("/", auth, controller.getMyPrivacyPolicies);
 // Get single privacy policy by id

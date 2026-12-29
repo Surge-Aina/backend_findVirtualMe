@@ -9,6 +9,9 @@ const router = express.Router();
 router.get("/public/byPortfolio", controller.getPublicTermsByPortfolio);
 
 // ----- protected routes -----
+router.put("/byPortfolio", auth, controller.upsertTermsByPortfolio);
+router.delete("/byPortfolio", auth, controller.clearTermsByPortfolio);
+
 router.get("/", auth, controller.getMyTermsOfService);
 router.get("/:id", auth, controller.getTermsOfService);
 router.post("/", auth, controller.createTermsOfService);
