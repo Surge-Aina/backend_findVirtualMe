@@ -847,6 +847,7 @@ async function publishSite({ ownerId, siteId }) {
       published: true,
       versionNumber: result.versionNumber,
       visibility: result.portfolio.visibility,
+      slug: result.portfolio.slug || "",
     };
   }
   const updated = await portfolioService.updatePortfolio(siteId, { visibility: "public" });
