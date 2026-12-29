@@ -13,36 +13,67 @@ const RAW_FIELD_CHECKS = {
   },
 };
 
-/**
- * Validate tool arguments from the JSON-RPC body before the MCP SDK / Zod parses them
- * (Zod record schemas drop `__proto__` and would skip service-layer checks).
- */
-function validateMcpToolCallRawInput(body) {
-  if (body?.method !== "tools/call") return null;
-  const name = body.params?.name;
-  const args = body.params?.arguments;
+function normalizeJsonRpcMessages(body) {
+  if (Array.isArray(body)) {
+    return body.filter((entry) => entry && typeof entry === "object");
+  }
+  if (body && typeof body === "object") {
+    return [body];
+  }
+  return [];
+}
+
+function validationErrorPayload(err) {
+  const message =
+    err instanceof SectionDataValidationError || err?.name === "PortfolioValidationError"
+      ? err.message || "Invalid field key"
+      : "Invalid field key";
+  const payload = { code: "validation_error", message };
+  if (err?.details && typeof err.details === "object") {
+    payload.details = err.details;
+  }
+  return payload;
+}
+
+function validateJsonRpcMessageRawInput(message) {
+  if (message?.method !== "tools/call") return null;
+  const name = message.params?.name;
+  const args = message.params?.arguments;
   const check = RAW_FIELD_CHECKS[name];
   if (!check || args == null) return null;
   try {
     check(args);
   } catch (err) {
-    const message =
-      err instanceof SectionDataValidationError || err?.name === "PortfolioValidationError"
-        ? err.message || "Invalid field key"
-        : "Invalid field key";
-    const payload = { code: "validation_error", message };
-    if (err?.details && typeof err.details === "object") {
-      payload.details = err.details;
-    }
-    return payload;
+    return validationErrorPayload(err);
   }
   return null;
 }
 
-function mcpJsonRpcToolErrorResponse(body, payload) {
+/**
+ * Validate tool arguments from the JSON-RPC body before the MCP SDK / Zod parses them
+ * (Zod record schemas drop `__proto__` and would skip service-layer checks).
+ * Supports single objects and JSON-RPC batch arrays.
+ */
+function validateMcpToolCallRawInput(body) {
+  const messages = normalizeJsonRpcMessages(body);
+  const errors = [];
+  for (const message of messages) {
+    const payload = validateJsonRpcMessageRawInput(message);
+    if (payload) {
+      errors.push({ message, payload });
+    }
+  }
+  if (errors.length === 0) return null;
+  return {
+    batch: Array.isArray(body),
+    errors,
+  };
+}
+
+function mcpJsonRpcToolErrorResponse(message, payload) {
   return {
     jsonrpc: "2.0",
-    id: body?.id ?? null,
+    id: message?.id ?? null,
     result: {
       isError: true,
       content: [{ type: "text", text: JSON.stringify(payload) }],
@@ -50,7 +81,33 @@ function mcpJsonRpcToolErrorResponse(body, payload) {
   };
 }
 
+/**
+ * JSON-RPC error response(s) when raw validation fails. Does not invoke the MCP transport.
+ */
+function mcpJsonRpcRawInputErrorResponse(body, validationResult) {
+  const { errors, batch } = validationResult;
+  if (!batch) {
+    return mcpJsonRpcToolErrorResponse(errors[0].message, errors[0].payload);
+  }
+
+  const messages = normalizeJsonRpcMessages(body);
+  const errorByMessage = new Map(errors.map((entry) => [entry.message, entry.payload]));
+
+  return messages
+    .filter((message) => message.id !== undefined && message.id !== null)
+    .map((message) => {
+      const payload =
+        errorByMessage.get(message) || {
+          code: "validation_error",
+          message: "Invalid field key",
+        };
+      return mcpJsonRpcToolErrorResponse(message, payload);
+    });
+}
+
 module.exports = {
   validateMcpToolCallRawInput,
   mcpJsonRpcToolErrorResponse,
+  mcpJsonRpcRawInputErrorResponse,
+  normalizeJsonRpcMessages,
 };
