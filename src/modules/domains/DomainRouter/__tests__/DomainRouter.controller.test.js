@@ -1,6 +1,9 @@
 jest.mock("../DomainRouter.model");
 jest.mock("../DomainRouter.service");
 jest.mock("../utils/domainHelpers");
+jest.mock("../utils/ownedPortfolioMeta", () => ({
+  resolveOwnedPortfolioMeta: jest.fn(),
+}));
 jest.mock("../../domain.service");
 jest.mock("../../vercel.service", () => ({
   verifyDomain: jest.fn().mockResolvedValue({ verified: true }),
@@ -9,10 +12,11 @@ jest.mock("../../../../shared/models/User");
 jest.mock("../../../portfolios/models/Portfolio", () => ({
   findOne: jest.fn(),
 }));
+const legacyPortfolioId = "507f1f77bcf86cd799439011";
 jest.mock("../../../../shared/middleware/auth", () => (req, res, next) => {
   req.user = {
     _id: "user123",
-    portfolios: [{ portfolioId: "port1", portfolioType: "photographer" }],
+    portfolios: [{ portfolioId: legacyPortfolioId, portfolioType: "photographer" }],
   };
   next();
 });
@@ -24,6 +28,7 @@ const DomainRoute = require("../DomainRouter.model");
 const Portfolio = require("../../../portfolios/models/Portfolio");
 const { createDomainMapping } = require("../DomainRouter.service");
 const { normalizeDomain } = require("../utils/domainHelpers");
+const { resolveOwnedPortfolioMeta } = require("../utils/ownedPortfolioMeta");
 const { addDomainToUser } = require("../../domain.service");
 const User = require("../../../../shared/models/User");
 
@@ -121,7 +126,11 @@ describe("DELETE /api/domains/router/:id", () => {
 describe("PATCH /api/domains/router/:id", () => {
   test("preserves stored DNS metadata when updating portfolio mapping", async () => {
     const routeId = new mongoose.Types.ObjectId();
-    const portfolioId = "port1";
+    const portfolioId = String(legacyPortfolioId);
+    resolveOwnedPortfolioMeta.mockResolvedValue({
+      portfolioId,
+      portfolioType: "photographer",
+    });
     const savedRoute = {
       _id: routeId,
       domain: "example.com",
