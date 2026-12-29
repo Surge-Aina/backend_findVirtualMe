@@ -10,6 +10,10 @@ const accountsService = require("../account-teams/accounts.service");
 const { isSuperAdminUser } = require("../account-teams/superAdmin.service");
 const { logCrossAccountSuperAdminEdit } = require("../account-teams/accountAccess.service");
 const { isValidObjectIdParam } = require("../../shared/validation/objectIdParam");
+const {
+  errorDetailForLogCore,
+  errorMessageForLogCore,
+} = require("../../shared/logging/logSafeError");
 
 function sendPortfolioError(res, err, fallbackMessage) {
   if (err.code === 11000) {
@@ -113,7 +117,7 @@ exports.create = async (req, res) => {
 
     res.status(201).json({ success: true, portfolio });
   } catch (err) {
-    console.error("portfolio.create error:", err);
+    console.error("portfolio.create error:", errorDetailForLogCore(err));
     return sendPortfolioError(res, err, "Failed to create portfolio");
   }
 };
@@ -159,7 +163,7 @@ exports.createAgent = async (req, res) => {
 
     res.status(201).json({ success: true, portfolio });
   } catch (err) {
-    console.error("portfolio.createAgent error:", err);
+    console.error("portfolio.createAgent error:", errorDetailForLogCore(err));
     return sendPortfolioError(res, err, "Failed to create agent portfolio");
   }
 };
@@ -196,7 +200,7 @@ exports.generateAgentFromPrompt = async (req, res) => {
       source: result.source,
     });
   } catch (err) {
-    console.error("portfolio.generateAgentFromPrompt error:", err);
+    console.error("portfolio.generateAgentFromPrompt error:", errorDetailForLogCore(err));
     return sendPortfolioError(res, err, "Failed to generate agent portfolio");
   }
 };
@@ -250,7 +254,7 @@ exports.proposeAgentEdit = async (req, res) => {
       usage: updatedAccess?.usage || access.usage,
     });
   } catch (err) {
-    console.error("portfolio.proposeAgentEdit error:", err);
+    console.error("portfolio.proposeAgentEdit error:", errorDetailForLogCore(err));
     return sendPortfolioError(res, err, "Failed to generate AI edit proposal");
   }
 };
@@ -271,7 +275,7 @@ exports.getById = async (req, res) => {
     if (!portfolio) return res.status(404).json({ error: "Portfolio not found" });
     res.json(portfolio);
   } catch (err) {
-    console.error("portfolio.getById error:", err);
+    console.error("portfolio.getById error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Server error" });
   }
 };
@@ -289,7 +293,7 @@ exports.getBySlug = async (req, res) => {
     if (!portfolio) return res.status(404).json({ error: "Portfolio not found" });
     res.json(portfolio);
   } catch (err) {
-    console.error("portfolio.getBySlug error:", err);
+    console.error("portfolio.getBySlug error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Server error" });
   }
 };
@@ -311,7 +315,7 @@ exports.getMine = async (req, res) => {
     const portfolios = await portfolioService.getUserPortfolios(ownerId);
     res.json({ success: true, portfolios });
   } catch (err) {
-    console.error("portfolio.getMine error:", err);
+    console.error("portfolio.getMine error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Server error" });
   }
 };
@@ -322,7 +326,7 @@ exports.listPublic = async (req, res) => {
     const portfolios = await portfolioService.getPublicPortfolios(template || null);
     res.json({ success: true, portfolios });
   } catch (err) {
-    console.error("portfolio.listPublic error:", err);
+    console.error("portfolio.listPublic error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Server error" });
   }
 };
@@ -344,7 +348,7 @@ exports.listAdmin = async (req, res) => {
     });
     res.json({ success: true, ...result });
   } catch (err) {
-    console.error("portfolio.listAdmin error:", err);
+    console.error("portfolio.listAdmin error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Server error" });
   }
 };
@@ -356,7 +360,7 @@ exports.update = async (req, res) => {
     if (!updated) return res.status(404).json({ error: "Portfolio not found" });
     res.json({ success: true, portfolio: updated });
   } catch (err) {
-    console.error("portfolio.update error:", err);
+    console.error("portfolio.update error:", errorDetailForLogCore(err));
     return sendPortfolioError(res, err, "Failed to update portfolio");
   }
 };
@@ -373,7 +377,7 @@ exports.updateSection = async (req, res) => {
     if (!updated) return res.status(404).json({ error: "Portfolio or section not found" });
     res.json({ success: true, portfolio: updated });
   } catch (err) {
-    console.error("portfolio.updateSection error:", err);
+    console.error("portfolio.updateSection error:", errorDetailForLogCore(err));
     return sendPortfolioError(res, err, "Failed to update section");
   }
 };
@@ -391,7 +395,7 @@ exports.addSection = async (req, res) => {
     if (!updated) return res.status(404).json({ error: "Portfolio not found" });
     res.json({ success: true, portfolio: updated });
   } catch (err) {
-    console.error("portfolio.addSection error:", err);
+    console.error("portfolio.addSection error:", errorDetailForLogCore(err));
     return sendPortfolioError(res, err, "Failed to add section");
   }
 };
@@ -404,7 +408,7 @@ exports.removeSection = async (req, res) => {
     if (!updated) return res.status(404).json({ error: "Portfolio not found" });
     res.json({ success: true, portfolio: updated });
   } catch (err) {
-    console.error("portfolio.removeSection error:", err);
+    console.error("portfolio.removeSection error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Failed to remove section" });
   }
 };
@@ -421,7 +425,7 @@ exports.reorderSections = async (req, res) => {
     if (!updated) return res.status(404).json({ error: "Portfolio not found" });
     res.json({ success: true, portfolio: updated });
   } catch (err) {
-    console.error("portfolio.reorderSections error:", err);
+    console.error("portfolio.reorderSections error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Failed to reorder sections" });
   }
 };
@@ -433,7 +437,7 @@ exports.toggleVisibility = async (req, res) => {
     if (!result) return res.status(404).json({ error: "Portfolio not found" });
     res.json({ success: true, ...result });
   } catch (err) {
-    console.error("portfolio.toggleVisibility error:", err);
+    console.error("portfolio.toggleVisibility error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Failed to toggle visibility" });
   }
 };
@@ -445,7 +449,7 @@ exports.toggleBranding = async (req, res) => {
     if (!result) return res.status(404).json({ error: "Portfolio not found" });
     res.json({ success: true, ...result });
   } catch (err) {
-    console.error("portfolio.toggleBranding error:", err);
+    console.error("portfolio.toggleBranding error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Failed to toggle branding" });
   }
 };
@@ -457,7 +461,7 @@ exports.remove = async (req, res) => {
     if (!result) return res.status(404).json({ error: "Portfolio not found" });
     res.json({ success: true, message: "Portfolio deleted" });
   } catch (err) {
-    console.error("portfolio.remove error:", err);
+    console.error("portfolio.remove error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Failed to delete portfolio" });
   }
 };
@@ -492,7 +496,7 @@ exports.publishDraft = async (req, res) => {
       portfolio: result.portfolio,
     });
   } catch (err) {
-    console.error("portfolio.publishDraft error:", err?.message || err);
+    console.error("portfolio.publishDraft error:", errorMessageForLogCore(err));
     return sendPortfolioError(res, err, "Failed to publish draft");
   }
 };
@@ -535,7 +539,7 @@ exports.getVersionDiff = async (req, res) => {
       const status = err.status || 404;
       return res.status(status).json({ error: err.message, code: err.code || "error" });
     }
-    console.error("portfolio.getVersionDiff error", err?.message || err);
+    console.error("portfolio.getVersionDiff error", errorMessageForLogCore(err));
     res.status(500).json({ error: "Failed to compute version diff" });
   }
 };
@@ -597,7 +601,7 @@ exports.getBlockTypes = async (req, res) => {
 
     res.json(BLOCK_TYPES);
   } catch (err) {
-    console.error("portfolio.getBlockTypes error:", err);
+    console.error("portfolio.getBlockTypes error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Server error" });
   }
 };

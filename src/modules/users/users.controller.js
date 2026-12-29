@@ -15,6 +15,7 @@ const { assertPortfolioOwner } = require("../portfolios/portfolio.service");
 const { templateToPortfolioType } = require("../../shared/utils/templateToPortfolioType");
 const subscriptionAccess = require("../payments/subscription-access.service");
 const { compedHasPaidPlan, isCompedUser } = require("../../shared/utils/compedAccount");
+const { errorDetailForLogCore } = require("../../shared/logging/logSafeError");
 
 const SELF_UPDATE_FIELDS = [
   "firstName",
@@ -168,7 +169,7 @@ exports.addUser = async (req, res) => {
       user: serializeUser(onboardingUser, { includeEmail: true }),
     });
   } catch (error) {
-    console.error("AddUser error:", error);
+    console.error("AddUser error:", errorDetailForLogCore(error));
     res.status(500).json({ message: error.message });
   }
 };
@@ -290,7 +291,7 @@ exports.getHasSubscription = async (req, res) => {
 
     res.status(200).json({ hasSubscription: true });
   } catch (error) {
-    console.error("Error in getHasSubscription:", error);
+    console.error("Error in getHasSubscription:", errorDetailForLogCore(error));
     res.status(500).json({
       message: "Error checking hasSubscription",
       error: error.message,
@@ -314,7 +315,7 @@ exports.getAiEditAccess = async (req, res) => {
       usage: access.usage,
     });
   } catch (error) {
-    console.error("Error in getAiEditAccess:", error);
+    console.error("Error in getAiEditAccess:", errorDetailForLogCore(error));
     res.status(500).json({
       message: "Error checking AI edit access",
       error: error.message,
@@ -352,7 +353,7 @@ exports.updateUser = async (req, res) => {
       user: serializeUser(user, { includeEmail: true }),
     });
   } catch (error) {
-    console.error("Update user error in users.controller.js:", error);
+    console.error("Update user error in users.controller.js:", errorDetailForLogCore(error));
     res.status(500).json({ message: error.message });
   }
 };
@@ -373,7 +374,7 @@ exports.updateAppTheme = async (req, res) => {
     if (!user) return res.status(404).json({ message: "User not found" });
     res.status(200).json({ user: normalizeUserAppTheme(user) });
   } catch (error) {
-    console.error("updateAppTheme error:", error);
+    console.error("updateAppTheme error:", errorDetailForLogCore(error));
     res.status(500).json({ message: error.message });
   }
 };
@@ -424,7 +425,7 @@ exports.changePassword = async (req, res) => {
 
     res.json({ message: "Password updated successfully" });
   } catch (err) {
-    console.error("Change password error:", err);
+    console.error("Change password error:", errorDetailForLogCore(err));
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -435,7 +436,7 @@ exports.deleteUser = async (req, res) => {
     if (!user) return res.status(404).json({ message: "User not found" });
     res.status(200).json({ message: "User deleted successfully" });
   } catch (error) {
-    console.error("deleteUser error in users.controller.js:", error);
+    console.error("deleteUser error in users.controller.js:", errorDetailForLogCore(error));
     res.status(500).json({ message: error.message });
   }
 };
@@ -454,7 +455,7 @@ exports.getMe = async (req, res) => {
       portfolioIds,
     });
   } catch (error) {
-    console.error("Error in getMe:", error);
+    console.error("Error in getMe:", errorDetailForLogCore(error));
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -487,7 +488,7 @@ exports.addPortfolioID = async (req, res) => {
       user: serializeUser(user, { includeEmail: true }),
     });
   } catch (error) {
-    console.error("addPortfolioID error in users.controller.js:", error);
+    console.error("addPortfolioID error in users.controller.js:", errorDetailForLogCore(error));
     res.status(500).json({ message: error.message });
   }
 };
