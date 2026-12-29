@@ -29,6 +29,9 @@ const { stripForbiddenKeysOnly } = require("./sectionDataAllowlist");
 const { isSectionUrlValidationEnabled } = require("../../shared/config/sectionUrlValidation");
 const { assertDashboardSectionUrls } = require("./sectionUrlValidation.service");
 const { redactPublicPortfolioDocument } = require("../../shared/publicTestimonials");
+const { isPortfolioDefaultSlugEnabled } = require("../../shared/config/portfolioDefaultSlug");
+const { assertPublicSlug } = require("../public-api/siteSettingsValidation");
+const { buildDefaultSlugCandidates } = require("./defaultPortfolioSlug");
 
 const MAX_PORTFOLIO_SECTIONS = 24;
 const MAX_SECTION_DATA_BYTES = 50 * 1024;
@@ -359,6 +362,57 @@ function normalizeSections(sections, options = {}) {
     });
 }
 
+function assertExplicitPortfolioSlug(slug) {
+  try {
+    return assertPublicSlug(slug);
+  } catch (err) {
+    throw new PortfolioValidationError(err.message, {
+      code: err.code || "INVALID_SLUG",
+    });
+  }
+}
+
+function isDuplicateSlugError(err) {
+  if (err?.code !== 11000) return false;
+  const keys = Object.keys(err.keyPattern || {});
+  return keys.length === 1 && keys[0] === "slug";
+}
+
+function buildPortfolioCreateDocument(ownerId, template, overrides, sections, slug) {
+  return new Portfolio({
+    owner: ownerId,
+    template,
+    title: overrides.title || "",
+    businessName: overrides.businessName || "",
+    slug: slug || undefined,
+    visibility: overrides.visibility || "private",
+    hideBranding: overrides.hideBranding || false,
+    socialLinks: overrides.socialLinks || {},
+    sections,
+    createdBy: overrides.createdBy || "user",
+    generationModel: overrides.generationModel || "",
+    generationVersion: overrides.generationVersion || "",
+    generationPromptHash: overrides.generationPromptHash || "",
+    themeId: normalizeThemeId(overrides.themeId, template),
+    themeTokens: normalizeThemeTokens(overrides.themeTokens),
+    layoutMode: normalizeLayoutMode(overrides.layoutMode, template),
+    pageBannerDefaults: normalizePageBannerDefaults(overrides.pageBannerDefaults),
+    navBrand: normalizeNavBrand(overrides.navBrand),
+  });
+}
+
+async function finalizePortfolioCreate(ownerId, saved) {
+  await planLimits.assertPortfolioCountWithinLimit(ownerId, saved._id);
+  try {
+    await attachPortfolioToOwnerWorkspace(saved._id, ownerId);
+    const linked = await Portfolio.findById(saved._id);
+    return linked || saved;
+  } catch (provisionErr) {
+    logProvisionFailure(ownerId, saved._id, provisionErr);
+    return saved;
+  }
+}
+
 // ─── Create ──────────────────────────────────────────────────────────────────
 
 async function createPortfolio(ownerId, template, overrides = {}) {
@@ -374,37 +428,50 @@ async function createPortfolio(ownerId, template, overrides = {}) {
     allowEmpty: true,
   });
 
-  const doc = new Portfolio({
-    owner: ownerId,
-    template,
-    title: overrides.title || "",
-    businessName: overrides.businessName || "",
-    slug: overrides.slug || undefined,
-    visibility: overrides.visibility || "private",
-    hideBranding: overrides.hideBranding || false,
-    socialLinks: overrides.socialLinks || {},
-    sections,
-    createdBy: overrides.createdBy || "user",
-    generationModel: overrides.generationModel || "",
-    generationVersion: overrides.generationVersion || "",
-    generationPromptHash: overrides.generationPromptHash || "",
-    themeId: normalizeThemeId(overrides.themeId, template),
-    themeTokens: normalizeThemeTokens(overrides.themeTokens),
-    layoutMode: normalizeLayoutMode(overrides.layoutMode, template),
-    pageBannerDefaults: normalizePageBannerDefaults(overrides.pageBannerDefaults),
-    navBrand: normalizeNavBrand(overrides.navBrand),
-  });
-
-  const saved = await doc.save();
-  await planLimits.assertPortfolioCountWithinLimit(ownerId, saved._id);
-  try {
-    await attachPortfolioToOwnerWorkspace(saved._id, ownerId);
-    const linked = await Portfolio.findById(saved._id);
-    return linked || saved;
-  } catch (provisionErr) {
-    logProvisionFailure(ownerId, saved._id, provisionErr);
-    return saved;
+  if (!isPortfolioDefaultSlugEnabled()) {
+    const doc = buildPortfolioCreateDocument(ownerId, template, overrides, sections, overrides.slug || undefined);
+    const saved = await doc.save();
+    return finalizePortfolioCreate(ownerId, saved);
   }
+
+  let explicitSlug;
+  const hasExplicitSlug =
+    overrides.slug !== undefined && overrides.slug !== null && overrides.slug !== "";
+
+  if (hasExplicitSlug) {
+    if (typeof overrides.slug !== "string") {
+      throw new PortfolioValidationError("slug must be a string", {
+        code: "INVALID_PORTFOLIO_INPUT",
+        details: { field: "slug" },
+      });
+    }
+    explicitSlug = assertExplicitPortfolioSlug(overrides.slug);
+  }
+
+  const slugCandidates = hasExplicitSlug
+    ? [explicitSlug]
+    : await buildDefaultSlugCandidates({
+        title: overrides.title || "",
+        businessName: overrides.businessName || "",
+      });
+
+  let lastError;
+  for (let attempt = 0; attempt < slugCandidates.length; attempt += 1) {
+    const slug = slugCandidates[attempt];
+    const doc = buildPortfolioCreateDocument(ownerId, template, overrides, sections, slug);
+    try {
+      const saved = await doc.save();
+      return finalizePortfolioCreate(ownerId, saved);
+    } catch (err) {
+      lastError = err;
+      const canRetryGenerated =
+        !hasExplicitSlug && isDuplicateSlugError(err) && attempt < slugCandidates.length - 1;
+      if (!canRetryGenerated) {
+        throw err;
+      }
+    }
+  }
+  throw lastError;
 }
 
 async function createAgentPortfolio(ownerId, payload = {}) {
