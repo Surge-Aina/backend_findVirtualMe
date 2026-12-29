@@ -1,3 +1,14 @@
+const mongoose = require("mongoose");
+
+function shouldPreserveScrubValue(value) {
+  if (value instanceof Date) return true;
+  if (value instanceof mongoose.Types.ObjectId) return true;
+  if (value != null && typeof value === "object" && value._bsontype === "ObjectId") {
+    return true;
+  }
+  return false;
+}
+
 function isSensitivePublicDataKey(key) {
   if (typeof key !== "string") return false;
   if (key === "__v") return true;
@@ -19,6 +30,9 @@ function isSensitivePublicDataKey(key) {
 function scrubPublicSectionData(value, depth = 0) {
   const MAX_DEPTH = 32;
   if (depth > MAX_DEPTH) return null;
+  if (shouldPreserveScrubValue(value)) {
+    return value;
+  }
   if (Array.isArray(value)) {
     return value.map((entry) => scrubPublicSectionData(entry, depth + 1));
   }

@@ -14,6 +14,10 @@ const {
   errorDetailForLogCore,
   errorMessageForLogCore,
 } = require("../../shared/logging/logSafeError");
+const {
+  assertPublicListQuery,
+  PublicPortfolioQueryError,
+} = require("./publicPortfolioPrivacy");
 
 function sendPortfolioError(res, err, fallbackMessage) {
   if (err.code === 11000) {
@@ -322,7 +326,15 @@ exports.getMine = async (req, res) => {
 
 exports.listPublic = async (req, res) => {
   try {
-    const { template } = req.query;
+    let template;
+    try {
+      template = assertPublicListQuery(req.query);
+    } catch (err) {
+      if (err instanceof PublicPortfolioQueryError) {
+        return res.status(400).json({ error: "Invalid request" });
+      }
+      throw err;
+    }
     const portfolios = await portfolioService.getPublicPortfolios(template || null);
     res.json({ success: true, portfolios });
   } catch (err) {
