@@ -51,12 +51,13 @@ const PROCESS_PATCH_KEYS = new Set(["sectionTitle", "steps"]);
 const PROCESS_STEP_KEYS = new Set(["number", "title", "description"]);
 
 const TESTIMONIALS_PATCH_KEYS = new Set(["sectionTitle", "items"]);
-const TESTIMONIAL_ITEM_KEYS = new Set(["name", "role", "quote", "rating", "image", "imageUrl"]);
+const TESTIMONIAL_ITEM_KEYS = new Set(["quote", "name", "service", "location"]);
 
 const CASE_STUDY_LONG_FIELDS = new Set(["challenge", "solution", "outcome"]);
 const CASE_STUDY_LINK_KEYS = new Set(["link"]);
 const CERT_URL_KEYS = new Set(["url"]);
-const TESTIMONIAL_URL_KEYS = new Set(["image", "imageUrl"]);
+
+const PROCESS_DESCRIPTION_MAX = 512;
 
 function assertOptionalInteger(value, field, min, max) {
   if (value === undefined || value === null) return undefined;
@@ -162,15 +163,30 @@ function validateLanguagesPatch(fields) {
   return out;
 }
 
+function assertProcessStepNumber(value, field) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "number") {
+    if (!Number.isInteger(value) || value < 0 || value > 99) {
+      rejectPatch(`${field} must be an integer between 0 and 99`, { field });
+    }
+    return value;
+  }
+  if (typeof value === "string") {
+    return assertStrictString(value, field, MAX_SHORT_STRING);
+  }
+  rejectPatch(`${field} must be a number or string`, { field });
+  return undefined;
+}
+
 function validateProcessStep(raw, index, blockType) {
   assertObjectKeys(raw, PROCESS_STEP_KEYS, `steps[${index}]`, blockType);
   const out = {};
   if (raw.number !== undefined) {
-    out.number = assertOptionalInteger(raw.number, `steps[${index}].number`, 1, 99);
+    out.number = assertProcessStepNumber(raw.number, `steps[${index}].number`);
   }
   for (const key of ["title", "description"]) {
     if (raw[key] === undefined) continue;
-    const max = key === "description" ? MAX_CONTENT_STRING : MAX_SHORT_STRING;
+    const max = key === "description" ? PROCESS_DESCRIPTION_MAX : MAX_SHORT_STRING;
     out[key] = assertStrictString(raw[key], `steps[${index}].${key}`, max);
   }
   return out;
@@ -200,13 +216,8 @@ function validateTestimonialItem(raw, index, blockType) {
   const out = {};
   for (const key of TESTIMONIAL_ITEM_KEYS) {
     if (raw[key] === undefined) continue;
-    if (key === "rating") {
-      out.rating = assertOptionalInteger(raw.rating, `items[${index}].rating`, 1, 5);
-    } else if (TESTIMONIAL_URL_KEYS.has(key)) {
-      out[key] = assertHttpOrSameSitePath(raw[key], `items[${index}].${key}`);
-    } else {
-      out[key] = assertStrictString(raw[key], `items[${index}].${key}`, MAX_SHORT_STRING);
-    }
+    const max = key === "quote" ? MAX_CONTENT_STRING : MAX_SHORT_STRING;
+    out[key] = assertStrictString(raw[key], `items[${index}].${key}`, max);
   }
   return out;
 }

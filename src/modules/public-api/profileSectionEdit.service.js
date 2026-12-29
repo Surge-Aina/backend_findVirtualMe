@@ -223,7 +223,13 @@ async function addSiteProfileSection({ auth, siteId, type, position, fields, onl
     });
   }
 
-  const initialFields = fields && typeof fields === "object" && !Array.isArray(fields) ? fields : {};
+  if (fields !== undefined && fields !== null) {
+    if (typeof fields !== "object" || Array.isArray(fields)) {
+      throw editErrors.validation("fields must be an object", { field: "fields" });
+    }
+  }
+  const initialFields =
+    fields && typeof fields === "object" && !Array.isArray(fields) ? fields : {};
   try {
     assertNoForbiddenKeysDeep(initialFields);
   } catch (err) {

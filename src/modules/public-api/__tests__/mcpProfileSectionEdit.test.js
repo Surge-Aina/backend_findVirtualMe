@@ -206,7 +206,7 @@ describe("MCP profile section edit", () => {
       siteId: site._id.toString(),
       sectionId: sectionIds.testimonials.toString(),
       fields: {
-        items: [{ name: "Visible", quote: "Updated quote", role: "CEO" }],
+        items: [{ name: "Visible", quote: "Updated quote", service: "Consulting", location: "Austin" }],
       },
     });
     const testimonialPayload = JSON.parse(toolCallText(testimonialRes));
@@ -263,6 +263,67 @@ describe("MCP profile section edit", () => {
         validateProfileSectionPatch("languages", { sectionTitle: "Ok", extra: "nope" })
       ).toThrow(SectionDataValidationError);
     });
+
+    it("allows testimonial quote, name, service, and location only", () => {
+      const out = validateProfileSectionPatch("testimonials", {
+        items: [{ quote: "Great", name: "Pat", service: "Design", location: "TX" }],
+      });
+      expect(out.items[0]).toEqual({
+        quote: "Great",
+        name: "Pat",
+        service: "Design",
+        location: "TX",
+      });
+      expect(() =>
+        validateProfileSectionPatch("testimonials", {
+          items: [{ quote: "X", name: "Y", role: "CEO" }],
+        })
+      ).toThrow(SectionDataValidationError);
+    });
+
+    it("accepts process step number 0 and short string numbers", () => {
+      const zero = validateProfileSectionPatch("process", {
+        steps: [{ number: 0, title: "Start", description: "Kickoff" }],
+      });
+      expect(zero.steps[0].number).toBe(0);
+      const asString = validateProfileSectionPatch("process", {
+        steps: [{ number: "1", title: "Plan", description: "Outline" }],
+      });
+      expect(asString.steps[0].number).toBe("1");
+    });
+
+    it("caps process step description at 512 characters", () => {
+      const ok = validateProfileSectionPatch("process", {
+        steps: [{ title: "S", description: "d".repeat(512) }],
+      });
+      expect(ok.steps[0].description).toHaveLength(512);
+      expect(() =>
+        validateProfileSectionPatch("process", {
+          steps: [{ title: "S", description: "d".repeat(513) }],
+        })
+      ).toThrow(SectionDataValidationError);
+    });
+  });
+
+  it("rejects invalid fields on add before draft write", async () => {
+    const user = await createUser();
+    const site = await Portfolio.create({
+      owner: user._id,
+      slug: `add-fields-${nonce()}`,
+      title: "Add Fields",
+      template: "agent",
+      sections: [{ _id: new mongoose.Types.ObjectId(), type: "languages", order: 0, data: {} }],
+    });
+
+    await expect(
+      profileSectionEditService.addSiteProfileSection({
+        auth: { user: { _id: user._id }, authType: "api_key" },
+        siteId: site._id.toString(),
+        type: "languages",
+        fields: [],
+      })
+    ).rejects.toMatchObject({ code: "validation_error" });
+    expect(await PortfolioDraft.exists({ portfolioId: site._id })).toBeNull();
   });
 
   it("rejects unsafe URLs and forbidden keys before draft write", async () => {
