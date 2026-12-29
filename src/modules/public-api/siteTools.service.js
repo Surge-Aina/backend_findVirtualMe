@@ -370,12 +370,21 @@ async function updateSiteContent({ ownerId, siteId, content, source = "api" }) {
   }
 
   if (draftsEnabled) {
+    const publishedSectionsDoc = await Portfolio.findById(siteId).select("sections").lean();
+    const existingDraftLean = await PortfolioDraft.findOne({ portfolioId: siteId }).lean();
+    const sectionsForApplyValidation =
+      existingDraftLean?.sections ?? publishedSectionsDoc?.sections ?? [];
+
+    if (!isMcpContentPrevalidationEnabled()) {
+      const validationDraft = {
+        sections: JSON.parse(JSON.stringify(sectionsForApplyValidation)),
+      };
+      applyContentKeysToDraft(validationDraft, content, portfolio.template);
+    }
+
     await portfolioDraftService.ensureDraftForSource(siteId, draftSource);
     const draft = await PortfolioDraft.findOne({ portfolioId: siteId });
     if (!draft) throw new SiteToolsError(500, "internal_error", "Could not load site draft");
-
-    const validationDraft = { sections: JSON.parse(JSON.stringify(draft.sections || [])) };
-    applyContentKeysToDraft(validationDraft, content, portfolio.template);
 
     const previousVersionNumber = await maybeSavePreEditForMcpWrite(ownerId, siteId, source);
 

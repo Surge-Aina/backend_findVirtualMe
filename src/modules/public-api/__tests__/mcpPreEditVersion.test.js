@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const Portfolio = require("../../portfolios/models/Portfolio");
+const PortfolioDraft = require("../../portfolios/models/PortfolioDraft");
 const PortfolioVersion = require("../../portfolios/models/PortfolioVersion");
 const portfolioDraftService = require("../../portfolios/portfolioDraft.service");
 const { updateSiteSection } = require("../coreSectionEdit.service");
@@ -163,6 +164,25 @@ describe("MCP pre-edit version", () => {
       expect(await PortfolioVersion.countDocuments({ portfolioId: portfolio._id })).toBe(
         countBefore
       );
+    });
+
+    it("does not create or change a draft when site content validation fails", async () => {
+      const portfolio = await createAgentSite();
+      const publishedBefore = await Portfolio.findById(portfolio._id).select("sections").lean();
+      const draftCountBefore = await PortfolioDraft.countDocuments({ portfolioId: portfolio._id });
+      await expect(
+        updateSiteContent({
+          ownerId: OWNER_ID,
+          siteId: portfolio._id,
+          source: "mcp",
+          content: { resumeUrl: "javascript:alert(1)" },
+        })
+      ).rejects.toThrow();
+      expect(await PortfolioDraft.countDocuments({ portfolioId: portfolio._id })).toBe(
+        draftCountBefore
+      );
+      const publishedAfter = await Portfolio.findById(portfolio._id).select("sections").lean();
+      expect(publishedAfter.sections).toEqual(publishedBefore.sections);
     });
   });
 });
