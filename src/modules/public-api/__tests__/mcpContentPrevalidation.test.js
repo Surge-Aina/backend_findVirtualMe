@@ -259,6 +259,55 @@ describe("MCP content prevalidation", () => {
       expect(draft).toBeNull();
     });
 
+    it.each([
+      ["draft disabled", "false"],
+      ["draft enabled", "true"],
+    ])("does not persist any field when a later key fails (%s)", async (_label, draftsEnabled) => {
+      process.env.SITE_DRAFTS_ENABLED = draftsEnabled;
+
+      const user = await createUser();
+      const site = await Portfolio.create({
+        owner: user._id,
+        slug: `cpv-atomic-${nonce()}`,
+        title: "Atomic",
+        template: "agent",
+        sections: [{ type: "hero", order: 0, data: { description: "Published baseline" } }],
+      });
+      await PortfolioDraft.create({
+        portfolioId: site._id,
+        sections: [{ type: "hero", order: 0, data: { description: "Stale draft only" } }],
+        approvalState: "approved",
+        source: "api",
+        title: site.title,
+        slug: site.slug,
+      });
+      const key = await createKey({ userId: user._id, scopes: ["sites:write"], name: "CpvAtomic" });
+
+      const res = await callTool(key.secret, "update_site_content", {
+        siteId: site._id.toString(),
+        content: {
+          about: "Would apply first without atomic validation",
+          experience: { items: [{ title: "Should fail on agent template" }] },
+        },
+      });
+      expect(res.status).toBe(200);
+      const payload = toolCallPayload(res);
+      expect(payload.code).toBe("validation_error");
+      expect(payload.message).toMatch(/experience is not supported|experience section is missing/i);
+
+      const published = await Portfolio.findById(site._id).lean();
+      expect(published.sections[0].data.description).toBe("Published baseline");
+
+      const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
+      if (draftsEnabled === "true") {
+        expect(draft).not.toBeNull();
+        const hero = draft.sections.find((s) => s.type === "hero");
+        expect(hero.data.description).toBe("Stale draft only");
+      } else {
+        expect(draft.sections[0].data.description).toBe("Stale draft only");
+      }
+    });
+
     it("rejects invalid template keys before persisting draft changes", async () => {
       const user = await createUser();
       const site = await Portfolio.create({
