@@ -24,10 +24,11 @@ function computeDraftReadinessContext(portfolio, draft) {
     }
   }
 
-  const wasPrivate = visibility !== "public";
+  const portfolioVisibility = portfolio.visibility || "private";
+  const portfolioWasPrivate = portfolioVisibility !== "public";
   const firstPublishWillMakePublic =
     Boolean(draft) &&
-    wasPrivate &&
+    portfolioWasPrivate &&
     hadNoPublishedVersion &&
     !visibilitySetByOwner;
 
