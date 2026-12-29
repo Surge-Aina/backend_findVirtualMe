@@ -2,6 +2,35 @@ const express = require("express");
 const router = express.Router();
 const geoip = require("geoip-lite");
 const LocationPing = require("../../shared/models/LocationPing");
+const { createRateLimiter, clientIp } = require("../../shared/middleware/rateLimit");
+const { isPublicIntakeHardeningEnabled } = require("../../shared/config/publicIntakeHardening");
+const {
+  PublicIntakeValidationError,
+  normalizeTelemetryPageInput,
+} = require("../../shared/validation/publicIntake.validation");
+const { safeErrorForLog } = require("../../shared/logging/safeError");
+
+const telemetryVisitIpLimit = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 120,
+  name: "telemetry_visit_ip",
+  keyFn: clientIp,
+});
+
+function telemetryVisitRateLimit(req, res, next) {
+  if (!isPublicIntakeHardeningEnabled()) {
+    return next();
+  }
+  return telemetryVisitIpLimit(req, res, next);
+}
+
+function logTelemetryError(label, err) {
+  if (isPublicIntakeHardeningEnabled()) {
+    console.error(label, safeErrorForLog(err));
+    return;
+  }
+  console.error(label, err);
+}
 
 const fetch =
   global.fetch ||
@@ -37,8 +66,20 @@ async function lookupCityFallback(ip, base) {
   return base;
 }
 
-router.post("/visit", async (req, res) => {
+router.post("/visit", telemetryVisitRateLimit, async (req, res) => {
   try {
+    let page = req.body?.page || req.path;
+    if (isPublicIntakeHardeningEnabled()) {
+      try {
+        page = normalizeTelemetryPageInput(req.body?.page);
+      } catch (err) {
+        if (err instanceof PublicIntakeValidationError) {
+          return res.status(400).json({ error: err.message });
+        }
+        throw err;
+      }
+    }
+
     const ip = getClientIp(req);
 
     const g = ip ? geoip.lookup(ip) : null;
@@ -55,7 +96,7 @@ router.post("/visit", async (req, res) => {
       city: geo.city,
       region: geo.region,
       country: geo.country,
-      page: req.body?.page || req.path,
+      page,
       ts: new Date(),
     });
 
@@ -68,7 +109,7 @@ router.post("/visit", async (req, res) => {
       ts: doc.ts,
     });
   } catch (e) {
-    console.error("[telemetry] visit error:", e);
+    logTelemetryError("[telemetry] visit error:", e);
     return res.status(500).json({ error: "server error" });
   }
 });
@@ -85,9 +126,10 @@ router.get("/stats/city-7d", async (_req, res) => {
     ]);
     res.json(rows);
   } catch (e) {
-    console.error("[telemetry] stats error:", e);
+    logTelemetryError("[telemetry] stats error:", e);
     res.status(500).json({ error: "server error" });
   }
 });
 
 module.exports = router;
+module.exports.telemetryVisitIpLimit = telemetryVisitIpLimit;

@@ -27,6 +27,8 @@ const webhookInspectService = require("./webhookInspect.service");
 const { WebhookError } = require("./webhook.service");
 const { decodeCursor } = require("./cursor");
 const domainToolsService = require("./domainTools.service");
+const { registerSectionDetailMcpTool } = require("./sectionDetailTools");
+const { isMcpSectionDetailEnabled } = require("../../shared/config/mcpSectionDetail");
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
@@ -337,6 +339,10 @@ function registerTools(server, auth) {
 
   if (isMcpReadinessToolEnabled()) {
     registerReadinessTools(server, auth, { ownerId, onlySiteId });
+  }
+
+  if (isMcpSectionDetailEnabled()) {
+    registerSectionDetailMcpTool(server, auth, { ownerId, onlySiteId });
   }
 
   if (isMcpLayoutToolsEnabled()) {
