@@ -3,6 +3,7 @@ const DataScientistPortfolio = require('../models/DataScientistPortfolio');
 const { sendDataScientistContactEmails } = require('../../../shared/services/emailService');
 const { notifyLeadCaptured, notifyFormSubmitted } = require('../../../modules/public-api/lifecycleEvents');
 const { consentContactFromBody } = require('../../../modules/public-api/leadConsent');
+const { errorDetailForLogExtended } = require('../../../shared/logging/logSafeError');
 
 exports.submitContact = async (req, res) => {
   try {
@@ -93,7 +94,7 @@ exports.submitContact = async (req, res) => {
     });
     
   } catch (error) {
-    console.error('❌ Error submitting contact form:', error);
+    console.error('❌ Error submitting contact form:', errorDetailForLogExtended(error));
     res.status(500).json({ 
       success: false,
       message: 'Server error' 

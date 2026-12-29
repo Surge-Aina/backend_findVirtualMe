@@ -12,6 +12,7 @@ function isMongoObjectIdString(value) {
 }
 const User = require("../../../shared/models/User");
 const verifyToken = require("../../../shared/middleware/auth");
+const { errorDetailForLogExtended } = require("../../../shared/logging/logSafeError");
 
 // ==========================================
 // PUBLIC ROUTES (No Auth Required)
@@ -47,7 +48,7 @@ router.get("/practice/:id", async (req, res) => {
 
     res.json(userData);
   } catch (error) {
-    console.error("Error fetching practice data:", error);
+    console.error("Error fetching practice data:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Server error" });
   }
 });
@@ -66,7 +67,7 @@ router.get("/subdomain/:subdomain", async (req, res) => {
 
     res.json(userData);
   } catch (error) {
-    console.error("Error fetching practice by subdomain:", error);
+    console.error("Error fetching practice by subdomain:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Server error" });
   }
 });
@@ -80,7 +81,7 @@ router.get("/public/all", async (req, res) => {
       portfolios: portfolios.map(p => ({ ...p, portfolioType: 'Healthcare' }))
     });
   } catch (error) {
-    console.error("Error fetching public portfolios:", error);
+    console.error("Error fetching public portfolios:", errorDetailForLogExtended(error));
     res.status(500).json({ success: false, error: "Failed to fetch public portfolios" });
   }
 });
@@ -95,7 +96,7 @@ router.get("/demo", async (req, res) => {
 
     res.json(demoData);
   } catch (error) {
-    console.error("Error fetching demo data:", error);
+    console.error("Error fetching demo data:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Server error" });
   }
 });
@@ -117,7 +118,7 @@ router.get("/publicPortfolios/Healthcare/:id", async (req, res) => {
 
     res.json({ ...portfolio.toObject(), portfolioType: 'Healthcare' });
   } catch (error) {
-    console.error("Error fetching portfolio:", error);
+    console.error("Error fetching portfolio:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Server error" });
   }
 });
@@ -205,7 +206,7 @@ router.post("/create", verifyToken, async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Error creating healthcare portfolio:", error);
+    console.error("Error creating healthcare portfolio:", errorDetailForLogExtended(error));
     if (error.code === 11000) {
       return res.status(400).json({ error: "Portfolio identifier conflict. Please try again." });
     }
@@ -223,7 +224,7 @@ router.get("/my-portfolios", verifyToken, async (req, res) => {
       portfolios: portfolios.map(p => ({ ...p, portfolioType: 'Healthcare' }))
     });
   } catch (error) {
-    console.error("Error fetching user portfolios:", error);
+    console.error("Error fetching user portfolios:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Failed to fetch portfolios" });
   }
 });
@@ -242,7 +243,7 @@ router.get("/admin/data/:id", verifyToken, async (req, res) => {
 
     res.json(userData);
   } catch (error) {
-    console.error("Error fetching admin data:", error);
+    console.error("Error fetching admin data:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Failed to fetch admin data" });
   }
 });
@@ -259,7 +260,7 @@ router.get("/admin/data", verifyToken, async (req, res) => {
 
     res.json(userData);
   } catch (error) {
-    console.error("Error fetching admin data:", error);
+    console.error("Error fetching admin data:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Failed to fetch admin data" });
   }
 });
@@ -284,7 +285,7 @@ router.post("/admin/data/:id", verifyToken, async (req, res) => {
 
     res.json({ success: true, data: updated });
   } catch (error) {
-    console.error("Error saving admin data:", error);
+    console.error("Error saving admin data:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Failed to save data" });
   }
 });
@@ -311,7 +312,7 @@ router.post("/admin/data", verifyToken, async (req, res) => {
 
     res.json({ success: true, data: updated });
   } catch (error) {
-    console.error("Error saving admin data:", error);
+    console.error("Error saving admin data:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Failed to save data" });
   }
 });
@@ -343,7 +344,7 @@ router.post("/admin/subdomain/:id", verifyToken, async (req, res) => {
 
     res.json({ success: true, subdomain: subdomain.toLowerCase() });
   } catch (error) {
-    console.error("Error updating subdomain:", error);
+    console.error("Error updating subdomain:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Failed to update subdomain" });
   }
 });
@@ -366,7 +367,7 @@ router.post("/admin/toggle-public/:id", verifyToken, async (req, res) => {
 
     res.json({ success: true, isPublic: updated.isPublic });
   } catch (error) {
-    console.error("Error toggling public status:", error);
+    console.error("Error toggling public status:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Failed to update public status" });
   }
 });
@@ -384,7 +385,7 @@ router.delete("/admin/delete/:id", verifyToken, async (req, res) => {
 
     res.json({ success: true, message: "Portfolio deleted successfully" });
   } catch (error) {
-    console.error("Error deleting portfolio:", error);
+    console.error("Error deleting portfolio:", errorDetailForLogExtended(error));
     res.status(500).json({ error: "Failed to delete portfolio" });
   }
 });
