@@ -7,6 +7,10 @@ const {
 } = require("./publicPortfolios.service");
 const User = require("../../../shared/models/User");
 const portfolioService = require("../portfolio.service");
+const {
+  errorDetailForLogEmail,
+  errorMessageForLogEmail,
+} = require("../../../shared/logging/logSafeError");
 
 async function assertCanMutatePortfolio(req, portfolioId) {
   if (req.user?.role === "admin") return null;
@@ -22,7 +26,7 @@ exports.getPublicPortfolios = async (req, res) => {
     const portfolios = await getPublicPortfolios();
     res.json({ success: true, portfolios });
   } catch (err) {
-    console.error("getPublicPortfoliosController Error:", err);
+    console.error("getPublicPortfoliosController Error:", errorDetailForLogEmail(err));
     res.status(500).json({ success: false, error: "Error getting public portfolios" });
   }
 };
@@ -43,7 +47,7 @@ exports.getPortfolio = async (req, res) => {
 
     res.json(result);
   } catch (err) {
-    console.log("getPortfolio error: ", err.message);
+    console.log("getPortfolio error: ", errorMessageForLogEmail(err));
     res.status(500).json({ success: false, error: "Error getting my portfolio" });
   }
 };
@@ -64,7 +68,7 @@ exports.togglePublicPortfolio = async (req, res) => {
 
     res.json({ success: true, portfolio: result });
   } catch (err) {
-    console.error("togglePublicPortfolioController Error:", err);
+    console.error("togglePublicPortfolioController Error:", errorDetailForLogEmail(err));
     res.status(500).json({ success: false, error: "Error toggling public portfolio" });
   }
 };
@@ -91,7 +95,7 @@ exports.deletePortfolio = async (req, res) => {
 
     res.json({ success: true, portfolio: result });
   } catch (err) {
-    console.error("deletePortfolio Error:", err);
+    console.error("deletePortfolio Error:", errorDetailForLogEmail(err));
     res.status(500).json({ success: false, error: "Error deleting portfolio" });
   }
 };
