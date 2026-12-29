@@ -1,13 +1,14 @@
 const express = require("express");
 const router = express.Router();
 const ctrl = require("./portfolio.controller");
+const { publicPortfolioListRateLimit } = require("./publicPortfolioPrivacy");
 const componentCtrl = require("./component.controller");
 const auth = require("../../shared/middleware/auth");
 const optionalAuth = require("../../shared/middleware/optionalAuth");
 const roleCheck = require("../../shared/middleware/roleCheck");
 
 // Public (static paths before param routes)
-router.get("/public", ctrl.listPublic);
+router.get("/public", publicPortfolioListRateLimit, ctrl.listPublic);
 router.get("/block-types", ctrl.getBlockTypes);
 router.get("/components", auth, componentCtrl.listComponents);
 router.get("/slug/:slug", optionalAuth, ctrl.getBySlug);

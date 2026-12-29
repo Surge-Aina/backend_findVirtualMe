@@ -28,7 +28,11 @@ const {
 const { stripForbiddenKeysOnly } = require("./sectionDataAllowlist");
 const { isSectionUrlValidationEnabled } = require("../../shared/config/sectionUrlValidation");
 const { assertDashboardSectionUrls } = require("./sectionUrlValidation.service");
-const { redactPublicPortfolioDocument } = require("../../shared/publicTestimonials");
+const {
+  redactPublicPortfolioDocument,
+  PUBLIC_PORTFOLIO_LIST_MAX,
+} = require("./publicPortfolioPrivacy");
+const { isPublicPortfolioPrivacyEnabled } = require("../../shared/config/publicPortfolioPrivacy");
 const { isPortfolioDefaultSlugEnabled } = require("../../shared/config/portfolioDefaultSlug");
 const { assertPublicSlug } = require("../public-api/siteSettingsValidation");
 const { buildDefaultSlugCandidates } = require("./defaultPortfolioSlug");
@@ -646,7 +650,11 @@ async function listPortfoliosForAdmin({ page = 1, limit = 50 } = {}) {
 async function getPublicPortfolios(template) {
   const filter = { visibility: "public" };
   if (template) filter.template = template;
-  const rows = await Portfolio.find(filter).sort({ updatedAt: -1 }).lean();
+  let query = Portfolio.find(filter).sort({ updatedAt: -1 });
+  if (isPublicPortfolioPrivacyEnabled()) {
+    query = query.limit(PUBLIC_PORTFOLIO_LIST_MAX);
+  }
+  const rows = await query.lean();
   return rows.map((row) => redactPublicPortfolioDocument(row));
 }
 
