@@ -27,6 +27,8 @@ const { isMcpSiteDesignSettingsEnabled } = require("../../shared/config/mcpSiteD
 const { isMcpContentPrevalidationEnabled } = require("../../shared/config/mcpContentPrevalidation");
 const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
 const { isSitePublishStateEnabled } = require("../../shared/config/sitePublishState");
+const { isPortfolioEditPrevalidationEnabled } = require("../../shared/config/portfolioEditPrevalidation");
+const { applyPortfolioSettingsValidation } = require("../portfolios/portfolioSettingsValidation");
 const { withMcpVersionFields } = require("./mcpDraftWriteHelpers");
 const {
   computeDraftReadinessContext,
@@ -43,6 +45,22 @@ class SiteToolsError extends Error {
     this.code = code;
     this.details = details;
   }
+}
+
+function siteToolsErrorFromPortfolioValidation(err) {
+  if (err.code === "DUPLICATE_SLUG" || err.code === "conflict") {
+    return new SiteToolsError(409, "conflict", err.message || "slug already in use", {
+      field: "slug",
+      ...(err.details || {}),
+    });
+  }
+  if (err.code === "RESERVED_SLUG" || err.code === "INVALID_SLUG") {
+    return new SiteToolsError(400, "validation_error", err.message, {
+      field: "slug",
+      code: err.code,
+    });
+  }
+  return new SiteToolsError(err.status || 400, "validation_error", err.message, err.details || {});
 }
 
 const CONTENT_KEYS = [
@@ -452,7 +470,7 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
     throw new SiteToolsError(400, "validation_error", "Unknown settings keys", { fields: unknown });
   }
 
-  if (settings.slug !== undefined) {
+  if (!isPortfolioEditPrevalidationEnabled() && settings.slug !== undefined) {
     try {
       settings.slug = assertPublicSlug(settings.slug);
     } catch (err) {
@@ -494,6 +512,21 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
     });
   }
 
+  if (isPortfolioEditPrevalidationEnabled()) {
+    try {
+      const validated = await portfolioDraftService.validatePortfolioMutationInMemory(siteId, settings, {
+        mcp: source === "mcp",
+      });
+      for (const key of Object.keys(settings)) delete settings[key];
+      Object.assign(settings, validated);
+    } catch (err) {
+      if (err?.name === "PortfolioValidationError") {
+        throw siteToolsErrorFromPortfolioValidation(err);
+      }
+      throw err;
+    }
+  }
+
   const draftSource = source === "mcp" ? "ai" : "api";
   if (isSiteDraftsEnabled()) {
     await portfolioDraftService.ensureDraftForSource(siteId, draftSource);
@@ -505,9 +538,12 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
       : undefined;
 
   try {
-    await portfolioService.updatePortfolio(siteId, settings);
+    await portfolioService.updatePortfolio(siteId, settings, { mcp: source === "mcp" });
   } catch (err) {
     if (err?.name === "PortfolioValidationError") {
+      if (isPortfolioEditPrevalidationEnabled()) {
+        throw siteToolsErrorFromPortfolioValidation(err);
+      }
       throw new SiteToolsError(400, "validation_error", err.message, err.details || {});
     }
     if (err?.code === 11000) {
