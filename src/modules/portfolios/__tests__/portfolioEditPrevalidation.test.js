@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const User = require("../../../shared/models/User");
 const Portfolio = require("../models/Portfolio");
 const PortfolioDraft = require("../models/PortfolioDraft");
@@ -107,7 +108,10 @@ describe("portfolio edit prevalidation", () => {
       await site.save();
       const publishedBefore = await Portfolio.findById(site._id).select("slug").lean();
 
-      await portfolioService.updatePortfolio(site._id, { title: "Renamed" });
+      await portfolioService.updatePortfolio(site._id, {
+        slug: publishedBefore.slug,
+        title: "Renamed",
+      });
 
       const draft = await PortfolioDraft.findOne({ portfolioId: site._id });
       expect(draft.title).toBe("Renamed");
@@ -138,6 +142,84 @@ describe("portfolio edit prevalidation", () => {
         code: "INVALID_SECTION_ORDER",
       });
       expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+
+    it("rejects unknown section ids before creating a draft", async () => {
+      const owner = await createOwner();
+      const site = await createPortfolio(owner._id);
+      const bogusId = new mongoose.Types.ObjectId();
+
+      await expect(
+        portfolioService.updateSection(site._id, bogusId, { headline: "x" })
+      ).rejects.toMatchObject({ code: "INVALID_SECTION_ID" });
+      expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+
+    it("rejects a 25th section before creating a draft", async () => {
+      const owner = await createOwner();
+      const site = await createPortfolio(owner._id);
+      for (let i = 0; i < 24; i += 1) {
+        site.sections.push({
+          type: "summary",
+          order: i,
+          data: { headline: `S${i}` },
+          visible: true,
+        });
+      }
+      await site.save();
+      expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
+
+      await expect(
+        portfolioService.addSection(site._id, "summary", { headline: "overflow" })
+      ).rejects.toMatchObject({ code: "SECTION_LIMIT_EXCEEDED" });
+      expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+
+    it("stamps MCP draft source ai on successful site settings writes", async () => {
+      const owner = await createOwner();
+      const site = await createPortfolio(owner._id);
+
+      await updateSiteSettings({
+        ownerId: owner._id,
+        siteId: site._id,
+        source: "mcp",
+        settings: { title: "MCP adjusted title" },
+      });
+
+      const draft = await PortfolioDraft.findOne({ portfolioId: site._id });
+      expect(draft).toBeTruthy();
+      expect(draft.source).toBe("ai");
+      expect(draft.title).toBe("MCP adjusted title");
+    });
+
+    it("stamps API draft source api on successful site settings writes", async () => {
+      const owner = await createOwner();
+      const site = await createPortfolio(owner._id);
+
+      await updateSiteSettings({
+        ownerId: owner._id,
+        siteId: site._id,
+        source: "api",
+        settings: { title: "API adjusted title" },
+      });
+
+      const draft = await PortfolioDraft.findOne({ portfolioId: site._id });
+      expect(draft).toBeTruthy();
+      expect(draft.source).toBe("api");
+    });
+
+    it("maps MCP validation errors to validation_error responses", async () => {
+      const owner = await createOwner();
+      const site = await createPortfolio(owner._id);
+
+      await expect(
+        updateSiteSettings({
+          ownerId: owner._id,
+          siteId: site._id,
+          source: "mcp",
+          settings: { title: 999 },
+        })
+      ).rejects.toMatchObject({ status: 400, code: "validation_error" });
     });
 
     it("rejects invalid section reorder with INVALID_SECTION_ORDER", async () => {

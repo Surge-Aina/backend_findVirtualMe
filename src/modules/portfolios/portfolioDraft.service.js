@@ -12,6 +12,7 @@ const {
   applyPortfolioSettingsValidation,
   assertFullSectionReorder,
   findSection,
+  portfolioValidationError,
 } = require("./portfolioSettingsValidation");
 const MAX_VERSIONS_PER_SITE = 20;
 
@@ -569,7 +570,9 @@ async function updateDraftSection(portfolioId, sectionId, data) {
   if (isPortfolioEditPrevalidationEnabled()) {
     const baselineSections = await getBaselineSectionList(portfolioId);
     const baselineSection = findSection(baselineSections, sectionId);
-    if (!baselineSection) return null;
+    if (!baselineSection) {
+      throw portfolioValidationError("Section not found", { code: "INVALID_SECTION_ID" });
+    }
     ps().validateSectionData(baselineSection.type, data);
   }
 
@@ -592,9 +595,21 @@ async function addDraftSection(portfolioId, blockType, data, order, options = {}
     const baselineSections = await getBaselineSectionList(portfolioId);
     const previewOrder =
       order === undefined || order === null
-        ? baselineSections.reduce((max, s) => Math.max(max, s.order), -1) + 1
+        ? baselineSections.reduce((max, s) => Math.max(max, s.order ?? 0), -1) + 1
         : order;
-    ps().prepareSection(
+    if (baselineSections.length >= ps().MAX_PORTFOLIO_SECTIONS) {
+      throw portfolioValidationError(
+        `sections exceed the maximum of ${ps().MAX_PORTFOLIO_SECTIONS}`,
+        {
+          code: "SECTION_LIMIT_EXCEEDED",
+          details: {
+            maxSections: ps().MAX_PORTFOLIO_SECTIONS,
+            received: baselineSections.length + 1,
+          },
+        }
+      );
+    }
+    const previewSection = ps().prepareSection(
       { type: blockType, order: previewOrder, data, visible: true },
       previewOrder,
       {
@@ -602,6 +617,24 @@ async function addDraftSection(portfolioId, blockType, data, order, options = {}
         requestedCapability: options.requestedCapability,
       }
     );
+    const previewSections = [
+      ...baselineSections.map((s) => ({
+        type: s.type,
+        order: s.order,
+        data: s.data,
+        visible: s.visible,
+      })),
+      {
+        type: previewSection.type,
+        order: previewSection.order,
+        data: previewSection.data,
+        visible: previewSection.visible,
+      },
+    ];
+    ps().normalizeSections(previewSections, {
+      template: portfolio.template,
+      allowEmpty: true,
+    });
   }
 
   const draft = await ensureDraft(portfolioId);

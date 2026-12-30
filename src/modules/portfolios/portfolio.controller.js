@@ -2,11 +2,8 @@ const portfolioService = require("./portfolio.service");
 const portfolioDraftService = require("./portfolioDraft.service");
 const portfolioVersionDiff = require("./portfolioVersionDiff.service");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
-<<<<<<< HEAD
 const { isSitePublishStateEnabled } = require("../../shared/config/sitePublishState");
-=======
 const { isPortfolioEditPrevalidationEnabled } = require("../../shared/config/portfolioEditPrevalidation");
->>>>>>> e1bebff (feat(w15-2): validate portfolio settings before draft writes)
 const agentPortfolioGenerator = require("./agentPortfolioGenerator.service");
 const subscriptionAccess = require("../payments/subscription-access.service");
 const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");

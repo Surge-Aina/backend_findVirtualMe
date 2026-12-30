@@ -47,6 +47,23 @@ class SiteToolsError extends Error {
   }
 }
 
+function siteToolsErrorFromPortfolioValidation(err) {
+  if (err.code === "DUPLICATE_SLUG" || err.code === "conflict") {
+    return new SiteToolsError(409, "conflict", "slug already in use", {
+      field: "slug",
+      ...(err.details || {}),
+    });
+  }
+  if (err.code === "INVALID_SLUG") {
+    return new SiteToolsError(400, "validation_error", err.message, {
+      field: "slug",
+      code: err.code,
+      ...(err.details || {}),
+    });
+  }
+  return new SiteToolsError(err.status || 400, "validation_error", err.message, err.details || {});
+}
+
 const CONTENT_KEYS = [
   "summary",
   "about",
@@ -497,24 +514,31 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
   }
 
   if (isPortfolioEditPrevalidationEnabled()) {
-    const baseline = await portfolioDraftService.getBaselinePortfolioDoc(siteId);
-    const validated = await applyPortfolioSettingsValidation(siteId, settings, baseline, {
-      mcp: source === "mcp",
-    });
-    for (const key of Object.keys(settings)) delete settings[key];
-    Object.assign(settings, validated);
-    const publishedTemplate = await Portfolio.findById(siteId).select("template").lean();
-    if (publishedTemplate?.template) {
-      await portfolioDraftService.validateMutationBeforeDraft(
-        siteId,
-        settings,
-        publishedTemplate.template
-      );
+    try {
+      const baseline = await portfolioDraftService.getBaselinePortfolioDoc(siteId);
+      const validated = await applyPortfolioSettingsValidation(siteId, settings, baseline, {
+        mcp: source === "mcp",
+      });
+      for (const key of Object.keys(settings)) delete settings[key];
+      Object.assign(settings, validated);
+      const publishedTemplate = await Portfolio.findById(siteId).select("template").lean();
+      if (publishedTemplate?.template) {
+        await portfolioDraftService.validateMutationBeforeDraft(
+          siteId,
+          settings,
+          publishedTemplate.template
+        );
+      }
+    } catch (err) {
+      if (err?.name === "PortfolioValidationError") {
+        throw siteToolsErrorFromPortfolioValidation(err);
+      }
+      throw err;
     }
   }
 
   const draftSource = source === "mcp" ? "ai" : "api";
-  if (isSiteDraftsEnabled() && !isPortfolioEditPrevalidationEnabled()) {
+  if (isSiteDraftsEnabled()) {
     await portfolioDraftService.ensureDraftForSource(siteId, draftSource);
   }
 
@@ -527,9 +551,7 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
     await portfolioService.updatePortfolio(siteId, settings, { mcp: source === "mcp" });
   } catch (err) {
     if (isPortfolioEditPrevalidationEnabled() && err?.name === "PortfolioValidationError") {
-      const code = err.code === "DUPLICATE_SLUG" || err.code === "INVALID_SLUG" ? err.code : err.code || "validation_error";
-      const status = err.status || (err.code === "DUPLICATE_SLUG" || err.code === "conflict" ? 409 : 400);
-      throw new SiteToolsError(status, code, err.message, err.details || {});
+      throw siteToolsErrorFromPortfolioValidation(err);
     }
     if (err?.code === 11000) {
       throw new SiteToolsError(409, "conflict", "slug already in use", { field: "slug" });
