@@ -14,6 +14,7 @@ const {
   findUserDomainByHostname,
 } = require("./DomainRouter/utils/domainHelpers");
 const { isByodReadStatusHardeningEnabled } = require("../../shared/config/byodReadStatusHardening");
+const { isByodVerifyRouteSyncEnabled } = require("../../shared/config/byodVerifyRouteSync");
 const DomainRoute = require("./DomainRouter/DomainRouter.model");
 const crypto = require("crypto");
 const { isOnboardingPrivacyHardeningEnabled } = require("../../shared/config/onboardingPrivacyHardening");
@@ -871,6 +872,14 @@ const domainService = {
 
       // Already active
       if (domainRecord.status === "active") {
+        if (isByodVerifyRouteSyncEnabled()) {
+          await DomainRoute.syncAfterDnsVerification({
+            userId: user._id,
+            domain: storedDomainName,
+            portfolioId: domainRecord.portfolioId,
+            verified: true,
+          });
+        }
         return res.status(200).json({ message: "Domain is already active" });
       }
 
@@ -901,9 +910,27 @@ const domainService = {
           );
         }
 
+        if (isByodVerifyRouteSyncEnabled()) {
+          await DomainRoute.syncAfterDnsVerification({
+            userId: user._id,
+            domain: storedDomainName,
+            portfolioId: domainRecord.portfolioId,
+            verified: true,
+          });
+        }
+
         return res.status(200).json({
           message: "Domain verified and activated",
           domain: isByodCanonicalDomainEnabled() ? storedDomainName : domainName,
+        });
+      }
+
+      if (isByodVerifyRouteSyncEnabled()) {
+        await DomainRoute.syncAfterDnsVerification({
+          userId: user._id,
+          domain: storedDomainName,
+          portfolioId: domainRecord.portfolioId,
+          verified: false,
         });
       }
 

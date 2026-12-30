@@ -1,4 +1,6 @@
 const mongoose = require("mongoose");
+const { normalizeDomain } = require("./utils/domainHelpers");
+const { isByodVerifyRouteSyncEnabled } = require("../../../shared/config/byodVerifyRouteSync");
 
 const DomainRouteSchema = new mongoose.Schema(
   {
@@ -65,6 +67,50 @@ DomainRouteSchema.pre("save", function (next) {
 DomainRouteSchema.index({ userId: 1 });
 DomainRouteSchema.index({ portfolioId: 1 });
 DomainRouteSchema.index({ isActive: 1 });
+
+/**
+ * Align DomainRoute routing state with a DNS verification outcome for the same user + hostname.
+ */
+DomainRouteSchema.statics.syncAfterDnsVerification = async function syncAfterDnsVerification({
+  userId,
+  domain,
+  portfolioId,
+  portfolioType,
+  verified,
+  preserveInactive = false,
+}) {
+  if (!isByodVerifyRouteSyncEnabled()) {
+    return null;
+  }
+
+  const normalized = normalizeDomain(domain);
+  if (!userId || !normalized) {
+    return null;
+  }
+
+  const route = await this.findOne({ userId, domain: normalized });
+  if (!route) {
+    return null;
+  }
+
+  if (verified === true) {
+    if (!preserveInactive) {
+      route.isActive = true;
+    }
+    if (portfolioId && !route.portfolioId) {
+      route.portfolioId = portfolioId;
+      if (portfolioType) {
+        route.portfolioType = portfolioType;
+      }
+    }
+  } else {
+    route.isActive = false;
+  }
+
+  route.updatedBy = userId;
+  await route.save();
+  return route;
+};
 
 const DomainRoute = mongoose.model("DomainRoute", DomainRouteSchema);
 

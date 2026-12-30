@@ -11,6 +11,7 @@ const { isByodCanonicalDomainEnabled } = require("../../../shared/config/byodCan
 const { resolveOwnedPortfolioMeta } = require("./utils/ownedPortfolioMeta");
 const { isByodOwnedPortfolioAttachEnabled } = require("../../../shared/config/byodOwnedPortfolioAttach");
 const { isDomainRouteWriteHardeningEnabled } = require("../../../shared/config/domainRouteWriteHardening");
+const { isByodVerifyRouteSyncEnabled } = require("../../../shared/config/byodVerifyRouteSync");
 const { validateCustomDomainHostname } = require("../customDomainHostname");
 const { getHostingDomainProvider } = require("../domainProvider");
 const { addDomainToUser } = require("../domain.service");
@@ -286,7 +287,16 @@ exports.updateDomainRoute = async (req, res) => {
         const verified = await verifyProvider.verifyDomain(route.domain);
         dnsConfigured = verified.verified === true;
         status = dnsConfigured ? "active" : hostnameChanged ? "pending" : "pending_verification";
-        if (hardened && dnsConfigured && !requestedDeactivate) {
+        if (isByodVerifyRouteSyncEnabled()) {
+          await DomainRoute.syncAfterDnsVerification({
+            userId,
+            domain: route.domain,
+            portfolioId: route.portfolioId,
+            portfolioType: route.portfolioType,
+            verified: dnsConfigured,
+            preserveInactive: requestedDeactivate,
+          });
+        } else if (hardened && dnsConfigured && !requestedDeactivate) {
           route.isActive = true;
           await route.save();
         }
