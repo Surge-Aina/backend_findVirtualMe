@@ -61,6 +61,15 @@ function errorMessageForLogOnboarding(err) {
   return safeErrorForLog(err).message;
 }
 
+/** Auth username-login paths when FEATURE_AUTH_USERNAME_LOGIN_ENABLED is on (always scrubbed). */
+function errorDetailForLogAuthUsernameLogin(err) {
+  const safe = safeErrorForLog(err);
+  if (typeof safe.message === "string") {
+    safe.message = safe.message.replace(/token=\S+/gi, "token=[REDACTED]");
+  }
+  return safe;
+}
+
 /** Email delivery, public-portfolio, password-reset log sites. */
 function errorDetailForLogEmail(err) {
   return isSafeErrorLoggingEmailEnabled() ? safeErrorForLog(err) : err;
@@ -86,4 +95,5 @@ module.exports = {
   errorMessageForLogOnboarding,
   errorDetailForLogEmail,
   errorMessageForLogEmail,
+  errorDetailForLogAuthUsernameLogin,
 };
