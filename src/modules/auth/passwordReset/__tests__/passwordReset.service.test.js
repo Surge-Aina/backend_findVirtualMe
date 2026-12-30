@@ -7,15 +7,16 @@ jest.mock("../../../../shared/services/emailService", () => ({
   sendPasswordResetEmail: jest.fn().mockResolvedValue(),
 }));
 
-const User = require("../../../../shared/models/User");
-const { sendPasswordResetEmail } = require("../../../../shared/services/emailService");
-const bcrypt = require("bcrypt");
 const crypto = require("crypto");
 
 const FLAG = "FEATURE_PASSWORD_RESET_HARDENING_ENABLED";
 
 describe("passwordReset.service", () => {
   let savedFlag;
+  let User;
+  let sendPasswordResetEmail;
+  let passwordResetService;
+  let bcrypt;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -23,6 +24,10 @@ describe("passwordReset.service", () => {
     delete process.env[FLAG];
     process.env.FRONTEND_URL = "http://localhost:5173";
     jest.resetModules();
+    User = require("../../../../shared/models/User");
+    ({ sendPasswordResetEmail } = require("../../../../shared/services/emailService"));
+    bcrypt = require("bcrypt");
+    passwordResetService = require("../passwordReset.service");
   });
 
   afterEach(() => {
@@ -30,12 +35,17 @@ describe("passwordReset.service", () => {
     else process.env[FLAG] = savedFlag;
   });
 
-  function loadService() {
-    return require("../passwordReset.service");
+  function reloadWithFlag(flagValue) {
+    if (flagValue === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = flagValue;
+    jest.resetModules();
+    User = require("../../../../shared/models/User");
+    ({ sendPasswordResetEmail } = require("../../../../shared/services/emailService"));
+    bcrypt = require("bcrypt");
+    passwordResetService = require("../passwordReset.service");
   }
 
   it("forgotPassword requires email", async () => {
-    const passwordResetService = loadService();
     const r = await passwordResetService.forgotPassword("");
     expect(r.success).toBe(false);
     expect(r.message).toBe("Email is required");
@@ -43,7 +53,6 @@ describe("passwordReset.service", () => {
   });
 
   it("forgotPassword returns generic message when user missing", async () => {
-    const passwordResetService = loadService();
     User.findOne.mockResolvedValue(null);
 
     const r = await passwordResetService.forgotPassword("x@y.com");
@@ -53,7 +62,6 @@ describe("passwordReset.service", () => {
   });
 
   it("forgotPassword sends email when user exists", async () => {
-    const passwordResetService = loadService();
     const user = {
       email: "a@b.com",
       name: "n",
@@ -71,13 +79,11 @@ describe("passwordReset.service", () => {
   });
 
   it("resetPassword requires token and password", async () => {
-    const passwordResetService = loadService();
     const r = await passwordResetService.resetPassword("", "x");
     expect(r.success).toBe(false);
   });
 
   it("resetPassword invalid token", async () => {
-    const passwordResetService = loadService();
     User.findOne.mockResolvedValue(null);
 
     const r = await passwordResetService.resetPassword("tok", "Aa1!aaaaaa");
@@ -86,7 +92,6 @@ describe("passwordReset.service", () => {
   });
 
   it("resetPassword rejects same password", async () => {
-    const passwordResetService = loadService();
     User.findOne.mockResolvedValue({
       password: "hashed",
       save: jest.fn(),
@@ -100,7 +105,6 @@ describe("passwordReset.service", () => {
   });
 
   it("resetPassword rejects weak password", async () => {
-    const passwordResetService = loadService();
     User.findOne.mockResolvedValue({
       password: "hashed",
       save: jest.fn(),
@@ -113,7 +117,6 @@ describe("passwordReset.service", () => {
   });
 
   it("resetPassword succeeds", async () => {
-    const passwordResetService = loadService();
     const user = {
       password: "oldhash",
       save: jest.fn().mockResolvedValue(),
@@ -137,19 +140,16 @@ describe("passwordReset.service", () => {
     ["TRUE", "TRUE"],
   ])("flag off parity (%s)", (_label, flagValue) => {
     beforeEach(() => {
-      if (flagValue === undefined) delete process.env[FLAG];
-      else process.env[FLAG] = flagValue;
+      reloadWithFlag(flagValue);
     });
 
     it("forgotPassword rejects invalid email before query", async () => {
-      const passwordResetService = loadService();
       const r = await passwordResetService.forgotPassword("");
       expect(r).toEqual({ success: false, message: "Email is required" });
       expect(User.findOne).not.toHaveBeenCalled();
     });
 
     it("stores reset token via user.save", async () => {
-      const passwordResetService = loadService();
       const user = {
         _id: "uid",
         email: "a@b.com",
@@ -167,18 +167,16 @@ describe("passwordReset.service", () => {
 
   describe("flag on", () => {
     beforeEach(() => {
-      process.env[FLAG] = "true";
+      reloadWithFlag("true");
     });
 
     it("forgotPassword rejects invalid email shape before query", async () => {
-      const passwordResetService = loadService();
       const r = await passwordResetService.forgotPassword("not-an-email");
       expect(r).toEqual({ success: false, message: "Email is required" });
       expect(User.findOne).not.toHaveBeenCalled();
     });
 
     it("stores reset token fields via targeted findOneAndUpdate by _id", async () => {
-      const passwordResetService = loadService();
       const user = {
         _id: "user123",
         email: "a@b.com",
@@ -206,7 +204,6 @@ describe("passwordReset.service", () => {
     });
 
     it("resetPassword rejects non-string password with strength message before compare", async () => {
-      const passwordResetService = loadService();
       User.findOne.mockResolvedValue({
         _id: "u1",
         password: "hashed",
@@ -220,25 +217,24 @@ describe("passwordReset.service", () => {
       expect(bcrypt.compare).not.toHaveBeenCalled();
     });
 
-    it("hashResetToken coerces token with String when hardening on", () => {
-      const passwordResetService = loadService();
+    it("hashResetToken coerces token with String when hardening on", async () => {
       const raw = { toString: () => "abc" };
       const flagged = crypto
         .createHash("sha256")
         .update(String(raw))
         .digest("hex");
       User.findOne.mockResolvedValue(null);
-      return passwordResetService.resetPassword(raw, "Aa1!aaaaaa").then(() => {
-        expect(User.findOne).toHaveBeenCalledWith(
-          expect.objectContaining({ resetPasswordToken: flagged }),
-        );
-      });
+
+      await passwordResetService.resetPassword(raw, "Aa1!aaaaaa");
+
+      expect(User.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ resetPasswordToken: flagged }),
+      );
     });
   });
 
   describe("flag off hashResetToken", () => {
     it("passes token to crypto without String coercion", async () => {
-      const passwordResetService = loadService();
       const token = "fixedtoken";
       const expected = crypto.createHash("sha256").update(token).digest("hex");
       User.findOne.mockResolvedValue(null);
