@@ -189,6 +189,11 @@ async function revokeKey({ userId, keyId }) {
     return presentKey(doc);
   }
 
+  assertUserId(userId);
+  if (!mongoose.isValidObjectId(keyId)) {
+    throw new ApiKeyError(404, "not_found", "API key not found");
+  }
+
   const updated = await ApiKey.findOneAndUpdate(
     { _id: keyId, userId, revokedAt: null },
     { $set: { revokedAt: new Date() } },

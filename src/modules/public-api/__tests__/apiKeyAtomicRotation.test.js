@@ -90,6 +90,17 @@ describe("API key atomic rotation", () => {
       expect(await ApiKey.countDocuments({ userId: owner._id, revokedAt: null })).toBe(0);
     });
 
+    it("returns not_found for malformed key ids before revoke query", async () => {
+      const owner = await createOwner();
+      await expect(
+        revokeKey({ userId: owner._id, keyId: "not-a-valid-object-id" })
+      ).rejects.toMatchObject({
+        status: 404,
+        code: "not_found",
+        message: "API key not found",
+      });
+    });
+
     it("preserves name and scopes on the replacement", async () => {
       const owner = await createOwner();
       const created = await createKey({
@@ -111,6 +122,17 @@ describe("API key atomic rotation", () => {
     beforeEach(() => {
       if (value === undefined) delete process.env[FLAG];
       else process.env[FLAG] = value;
+    });
+
+    it("returns not_found when revoking a malformed key id", async () => {
+      const owner = await createOwner();
+      await expect(
+        revokeKey({ userId: owner._id, keyId: "bad-id-value" })
+      ).rejects.toMatchObject({
+        status: 404,
+        code: "not_found",
+        message: "API key not found",
+      });
     });
 
     it("rotates keys with the legacy flow", async () => {
