@@ -2,6 +2,7 @@ const portfolioService = require("./portfolio.service");
 const portfolioDraftService = require("./portfolioDraft.service");
 const portfolioVersionDiff = require("./portfolioVersionDiff.service");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
+const { isSitePublishStateEnabled } = require("../../shared/config/sitePublishState");
 const agentPortfolioGenerator = require("./agentPortfolioGenerator.service");
 const subscriptionAccess = require("../payments/subscription-access.service");
 const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
@@ -519,8 +520,21 @@ exports.listVersions = async (req, res) => {
     if (!isSiteDraftsEnabled()) {
       return res.status(404).json({ error: "Site drafts are not enabled", code: "DRAFTS_DISABLED" });
     }
-    const versions = await portfolioDraftService.listVersions(req.params.id);
-    res.json({ success: true, versions });
+    const siteId = req.params.id;
+    const versions = await portfolioDraftService.listVersions(siteId);
+    const payload = { success: true, versions };
+    if (isSitePublishStateEnabled()) {
+      const state = await portfolioDraftService.getSitePublishState(siteId);
+      payload.versions = versions.map((version) => ({
+        ...version,
+        isPublished:
+          state.publishedVersionNumber != null &&
+          version.versionNumber === state.publishedVersionNumber,
+      }));
+      payload.publishedVersionNumber = state.publishedVersionNumber;
+      payload.hasUnpublishedChanges = state.hasUnpublishedChanges;
+    }
+    res.json(payload);
   } catch (err) {
     console.error("portfolio.listVersions error");
     res.status(500).json({ error: "Failed to list versions" });
