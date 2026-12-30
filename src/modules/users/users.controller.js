@@ -15,7 +15,12 @@ const { assertPortfolioOwner } = require("../portfolios/portfolio.service");
 const { templateToPortfolioType } = require("../../shared/utils/templateToPortfolioType");
 const subscriptionAccess = require("../payments/subscription-access.service");
 const { compedHasPaidPlan, isCompedUser } = require("../../shared/utils/compedAccount");
-const { errorDetailForLogCore } = require("../../shared/logging/logSafeError");
+const { isOnboardingAccountValidationEnabled } = require("../../shared/config/onboardingAccountValidation");
+const { validateOnboardingAddUserPayload } = require("./onboardingAccountValidation");
+const {
+  errorDetailForLogCore,
+  errorDetailForLogUnconditional,
+} = require("../../shared/logging/logSafeError");
 
 const SELF_UPDATE_FIELDS = [
   "firstName",
@@ -96,7 +101,96 @@ const stripeSecretkey =
     : process.env.STRIPE_SECRET_KEY_TEST;
 const stripe = new Stripe(stripeSecretkey);
 
+async function persistOnboardingUser(req, res, data) {
+  const userInfo = data.userInfo;
+  const email = userInfo.email;
+  if (!email) {
+    return res.status(400).json({ message: "Email is required" });
+  }
+  const username = userInfo.username;
+  if (!username) {
+    return res.status(400).json({ message: "Username is required" });
+  }
+
+  const hashedPassword = await bcrypt.hash(userInfo.password, 10);
+
+  const userObj = {
+    firstName: userInfo.firstName,
+    lastName: userInfo.lastName,
+    username: username,
+    email: userInfo.email,
+    phone: userInfo.phone,
+    location: userInfo.location,
+    bio: userInfo.bio,
+    businessName: userInfo.businessName,
+    tagline: userInfo.tagline,
+    password: hashedPassword,
+    goal: data.goal,
+    industry: data.industry,
+    experienceLevel: data.experience,
+    skills: data.skills,
+    role: "customer",
+  };
+
+  let onboardingUser;
+  try {
+    onboardingUser = new User(userObj);
+    await onboardingUser.save();
+
+    const sessionId = onboardingSessionId(data.sessionId || req.body.sessionId);
+    if (sessionId) {
+      try {
+        await Portfolio.updateMany(
+          {
+            sessionId,
+            email: { $regex: /@onboarding\.invalid$/i },
+            $or: [{ userId: null }, { userId: { $exists: false } }],
+          },
+          {
+            $set: {
+              email: onboardingUser.email,
+              userId: onboardingUser._id,
+              sessionId: null,
+            },
+          },
+        );
+      } catch (claimErr) {
+        console.error("Onboarding portfolio claim failed");
+      }
+    }
+  } catch (error) {
+    if (error.code === 11000) {
+      return res
+        .status(400)
+        .json({ message: "Email or username already exists (onboarding)" });
+    }
+    throw error;
+  }
+  return res.status(201).json({
+    user: serializeUser(onboardingUser, { includeEmail: true }),
+  });
+}
+
 exports.addUser = async (req, res) => {
+  if (isOnboardingAccountValidationEnabled()) {
+    try {
+      const validation = validateOnboardingAddUserPayload(req.body);
+      if (!validation.ok) {
+        return res.status(validation.status).json(validation.body);
+      }
+      return await persistOnboardingUser(req, res, validation.data);
+    } catch (error) {
+      if (error?.name === "ValidationError") {
+        return res.status(400).json({
+          error: "validation_error",
+          message: "Invalid user data",
+        });
+      }
+      console.error("add_user_error", errorDetailForLogUnconditional(error));
+      return res.status(500).json({ error: "internal_error" });
+    }
+  }
+
   const { data } = req.body;
   try {
     if (!data) {
@@ -110,64 +204,7 @@ exports.addUser = async (req, res) => {
     if (!username) {
       return res.status(400).json({ message: "Username is required" });
     }
-
-    const hashedPassword = await bcrypt.hash(data.userInfo.password, 10);
-
-    const userObj = {
-      firstName: data.userInfo.firstName,
-      lastName: data.userInfo.lastName,
-      username: username,
-      email: data.userInfo.email,
-      phone: data.userInfo.phone,
-      location: data.userInfo.location,
-      bio: data.userInfo.bio,
-      businessName: data.userInfo.businessName,
-      tagline: data.userInfo.tagline,
-      password: hashedPassword,
-      goal: data.goal,
-      industry: data.industry,
-      experienceLevel: data.experience,
-      skills: data.skills,
-      role: "customer",
-    };
-
-    let onboardingUser;
-    try {
-      onboardingUser = new User(userObj);
-      await onboardingUser.save();
-
-      const sessionId = onboardingSessionId(data.sessionId || req.body.sessionId);
-      if (sessionId) {
-        try {
-          await Portfolio.updateMany(
-            {
-              sessionId,
-              email: { $regex: /@onboarding\.invalid$/i },
-              $or: [{ userId: null }, { userId: { $exists: false } }],
-            },
-            {
-              $set: {
-                email: onboardingUser.email,
-                userId: onboardingUser._id,
-                sessionId: null,
-              },
-            },
-          );
-        } catch (claimErr) {
-          console.error("Onboarding portfolio claim failed");
-        }
-      }
-    } catch (error) {
-      if (error.code === 11000) {
-        return res
-          .status(400)
-          .json({ message: "Email or username already exists (onboarding)" });
-      }
-      throw error;
-    }
-    res.status(201).json({
-      user: serializeUser(onboardingUser, { includeEmail: true }),
-    });
+    return await persistOnboardingUser(req, res, data);
   } catch (error) {
     console.error("AddUser error:", errorDetailForLogCore(error));
     res.status(500).json({ message: error.message });
