@@ -56,6 +56,30 @@ async function stampLegacyLayoutMode(siteId) {
   );
 }
 
+async function versionSnapshotForSite(siteId) {
+  const site = await Portfolio.findById(siteId).lean();
+  return {
+    title: site.title || "",
+    slug: site.slug || "",
+    visibility: site.visibility || "private",
+    hideBranding: Boolean(site.hideBranding),
+    socialLinks: site.socialLinks || {},
+    themeId: site.themeId || "",
+    themeTokens: site.themeTokens || {},
+    layoutMode: site.layoutMode || "auto",
+    pageBannerDefaults: site.pageBannerDefaults || {},
+    navBrand: site.navBrand || {},
+    subUserSettings: site.subUserSettings || {},
+    sections: (site.sections || []).map((s, index) => ({
+      sectionRef: String(s._id),
+      type: s.type,
+      order: s.order ?? index,
+      visible: s.visible !== false,
+      data: s.data ?? {},
+    })),
+  };
+}
+
 function legacySectionFrom(site) {
   const s = site.sections[0];
   return {
@@ -155,6 +179,74 @@ describe("portfolio legacy section compat", () => {
         if (savedPreEdit === undefined) delete process.env[PRE_EDIT];
         else process.env[PRE_EDIT] = savedPreEdit;
       }
+    });
+
+    it("still validates version metadata and snapshot fields when layoutMode is legacy-layout", async () => {
+      const owner = await createOwner();
+      const site = await createLegacyPortfolio(owner._id);
+      await stampLegacyLayoutMode(site._id);
+      const baseSnap = await versionSnapshotForSite(site._id);
+
+      await expect(
+        portfolioDraftService.insertVersionRecord(site._id, null, { source: "ai" }, baseSnap)
+      ).rejects.toBeTruthy();
+      await expect(
+        portfolioDraftService.insertVersionRecord(site._id, owner._id, { source: "bogus" }, baseSnap)
+      ).rejects.toBeTruthy();
+      await expect(
+        portfolioDraftService.recordWriteVersion(site._id, null, { source: "ai" })
+      ).rejects.toBeTruthy();
+
+      const badVisibility = { ...baseSnap, visibility: "secret" };
+      await expect(
+        portfolioDraftService.insertVersionRecord(site._id, owner._id, { source: "ai" }, badVisibility)
+      ).rejects.toBeTruthy();
+
+      const badSection = {
+        ...baseSnap,
+        sections: [{ sectionRef: "", type: "", order: 0, visible: true, data: {} }],
+      };
+      await expect(
+        portfolioDraftService.insertVersionRecord(site._id, owner._id, { source: "ai" }, badSection)
+      ).rejects.toBeTruthy();
+
+      const wrongLegacyLayout = { ...baseSnap, layoutMode: "other-legacy-layout" };
+      await expect(
+        portfolioDraftService.insertVersionRecord(
+          site._id,
+          owner._id,
+          { source: "ai" },
+          wrongLegacyLayout
+        )
+      ).rejects.toBeTruthy();
+
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+
+      const versionNumber = await portfolioDraftService.insertVersionRecord(
+        site._id,
+        owner._id,
+        { source: "ai" },
+        baseSnap
+      );
+      expect(versionNumber).toBe(1);
+      const saved = await PortfolioVersion.findOne({ portfolioId: site._id }).lean();
+      expect(saved.snapshot.layoutMode).toBe("legacy-layout");
+      expect(saved.publishedBy.toString()).toBe(owner._id.toString());
+    });
+
+    it("rejects the same invalid version snapshot when layoutMode is auto", async () => {
+      const owner = await createOwner();
+      const site = await createLegacyPortfolio(owner._id);
+      const baseSnap = await versionSnapshotForSite(site._id);
+      expect(baseSnap.layoutMode).toBe("auto");
+
+      const badVisibility = { ...baseSnap, visibility: "secret" };
+      await expect(
+        portfolioDraftService.insertVersionRecord(site._id, owner._id, { source: "ai" }, badVisibility)
+      ).rejects.toBeTruthy();
+      await expect(
+        portfolioDraftService.insertVersionRecord(site._id, null, { source: "ai" }, baseSnap)
+      ).rejects.toBeTruthy();
     });
 
     it("MCP title-only update with legacy layoutMode succeeds when a draft already exists", async () => {

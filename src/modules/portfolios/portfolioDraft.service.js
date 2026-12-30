@@ -56,13 +56,6 @@ function legacyCompatDraftSaveOptions() {
   return isPortfolioLegacySectionCompatEnabled() ? { validateModifiedOnly: true } : undefined;
 }
 
-function legacyCompatVersionSaveOptions(versionSnapshot) {
-  if (isPortfolioLegacySectionCompatEnabled() && isLegacyStoredLayoutMode(versionSnapshot?.layoutMode)) {
-    return { validateBeforeSave: false };
-  }
-  return undefined;
-}
-
 function sectionIdStr(section) {
   return section?._id?.toString?.() || "";
 }
@@ -461,7 +454,6 @@ function legacySectionsFromVersionSnapshotForDraft(snapshotSections) {
 }
 
 async function insertVersionRecord(portfolioId, ownerId, draft, versionSnapshot) {
-  const versionSaveOpts = legacyCompatVersionSaveOptions(versionSnapshot);
   for (let attempt = 0; attempt < MAX_PUBLISH_VERSION_RETRIES; attempt += 1) {
     const versionNumber = await getNextVersionNumber(portfolioId);
     try {
@@ -473,7 +465,7 @@ async function insertVersionRecord(portfolioId, ownerId, draft, versionSnapshot)
         source: draft.source || "owner",
         snapshot: versionSnapshot,
       });
-      await versionDoc.save(versionSaveOpts);
+      await savePortfolioVersionRecord(versionDoc, portfolioId, versionSnapshot);
       return versionNumber;
     } catch (err) {
       if (err.code === 11000 && attempt < MAX_PUBLISH_VERSION_RETRIES - 1) {
@@ -489,6 +481,56 @@ async function getBaselinePortfolioDoc(portfolioId) {
   const draft = await PortfolioDraft.findOne({ portfolioId }).lean();
   if (draft) return draft;
   return Portfolio.findById(portfolioId).lean();
+}
+
+function versionValidateErrorPaths(syncError) {
+  return syncError?.errors ? Object.keys(syncError.errors) : [];
+}
+
+function isSnapshotLayoutModeEnumValidationError(syncError) {
+  const err = syncError?.errors?.["snapshot.layoutMode"];
+  return Boolean(err && err.kind === "enum");
+}
+
+async function mayIgnoreLegacySnapshotLayoutModeEnum(portfolioId, versionSnapshot, syncError) {
+  if (!isPortfolioLegacySectionCompatEnabled() || !syncError) {
+    return false;
+  }
+  if (!isSnapshotLayoutModeEnumValidationError(syncError)) {
+    return false;
+  }
+  const otherPaths = versionValidateErrorPaths(syncError).filter(
+    (path) => path !== "snapshot.layoutMode"
+  );
+  if (otherPaths.length > 0) {
+    return false;
+  }
+  const baseline = await getBaselinePortfolioDoc(portfolioId);
+  const storedLayout =
+    baseline?.layoutMode !== undefined && baseline?.layoutMode !== null && baseline?.layoutMode !== ""
+      ? String(baseline.layoutMode).trim()
+      : "";
+  const snapLayout =
+    versionSnapshot?.layoutMode !== undefined && versionSnapshot?.layoutMode !== null
+      ? String(versionSnapshot.layoutMode).trim()
+      : "";
+  if (!isLegacyStoredLayoutMode(storedLayout) || storedLayout !== snapLayout) {
+    return false;
+  }
+  return true;
+}
+
+async function savePortfolioVersionRecord(versionDoc, portfolioId, versionSnapshot) {
+  const syncError = versionDoc.validateSync();
+  if (!syncError) {
+    await versionDoc.save();
+    return;
+  }
+  if (await mayIgnoreLegacySnapshotLayoutModeEnum(portfolioId, versionSnapshot, syncError)) {
+    await versionDoc.save({ validateBeforeSave: false });
+    return;
+  }
+  throw syncError;
 }
 
 async function getBaselineSectionList(portfolioId) {
