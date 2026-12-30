@@ -1,5 +1,5 @@
 const passwordResetService = require("./passwordReset.service");
-const { errorDetailForLogEmail } = require("../../../shared/logging/logSafeError");
+const { errorDetailForLogPasswordReset } = require("../../../shared/logging/logSafeError");
 
 // FORGOT PASSWORD
 exports.forgotPassword = async (req, res) => {
@@ -10,7 +10,7 @@ exports.forgotPassword = async (req, res) => {
 
     return res.status(200).json(result);
   } catch (error) {
-    console.error(" Forgot password controller error:", errorDetailForLogEmail(error));
+    console.error(" Forgot password controller error:", errorDetailForLogPasswordReset(error));
 
     return res.status(500).json({
       success: false,
@@ -34,7 +34,7 @@ exports.resetPassword = async (req, res) => {
 
     return res.status(200).json(result);
   } catch (error) {
-    console.error(" Reset password controller error:", errorDetailForLogEmail(error));
+    console.error(" Reset password controller error:", errorDetailForLogPasswordReset(error));
 
     return res.status(500).json({
       success: false,
