@@ -13,6 +13,7 @@ const {
   normalizeDomain,
   findUserDomainByHostname,
 } = require("./DomainRouter/utils/domainHelpers");
+const { isByodReadStatusHardeningEnabled } = require("../../shared/config/byodReadStatusHardening");
 const DomainRoute = require("./DomainRouter/DomainRouter.model");
 const crypto = require("crypto");
 const { isOnboardingPrivacyHardeningEnabled } = require("../../shared/config/onboardingPrivacyHardening");
@@ -60,6 +61,75 @@ const determinePortfolioPath = ({ user, domainConfig }) => {
       return null;
   }
 };
+
+function determinePortfolioPathHardened({ user, domainConfig }) {
+  if (!user || !domainConfig) {
+    return null;
+  }
+
+  const portfolioId = domainConfig.portfolioId;
+  if (!portfolioId) {
+    return null;
+  }
+
+  const rawIndustry =
+    domainConfig.industry || user.industry || domainConfig.portfolioType || "";
+  const industry = typeof rawIndustry === "string" ? rawIndustry.toLowerCase() : "";
+  const username = user.username;
+
+  switch (industry) {
+    case "handyman":
+      return `/portfolios/handyman/${portfolioId}`;
+    case "photographer":
+      return `/portfolios/photographer/${portfolioId}`;
+    case "local_vendor":
+    case "local-vendor":
+    case "vendor":
+      if (username) {
+        return `/portfolios/vendor/${username}/${portfolioId}`;
+      }
+      return `/portfolios/localVendor`;
+    case "project-manager":
+      if (username) {
+        return `/portfolios/project-manager/${username}/${portfolioId}`;
+      }
+      break;
+    default:
+      break;
+  }
+  return null;
+}
+
+function sanitizeLookupHostname(input) {
+  return String(input || "")
+    .replace(/[^a-zA-Z0-9.-]/g, "")
+    .toLowerCase();
+}
+
+function selectActiveDomainConfig(user, requestedHostname) {
+  const cleaned = sanitizeLookupHostname(requestedHostname);
+  const apex = normalizeDomain(cleaned);
+  if (!apex || !user?.domains) return null;
+
+  const hostVariants = new Set([apex, `www.${apex}`]);
+  const actives = user.domains.filter(
+    (entry) =>
+      entry?.status === "active" &&
+      hostVariants.has(String(entry.domain || "").toLowerCase())
+  );
+  if (actives.length === 0) return null;
+
+  const exact = actives.find((entry) => String(entry.domain).toLowerCase() === cleaned);
+  if (exact) return exact;
+
+  if (cleaned.startsWith("www.")) {
+    const wwwEntry = actives.find((entry) => String(entry.domain).toLowerCase() === `www.${apex}`);
+    if (wwwEntry) return wwwEntry;
+  }
+
+  const apexEntry = actives.find((entry) => String(entry.domain).toLowerCase() === apex);
+  return apexEntry || actives[0];
+}
 
 const parseVercelErrorResponse = (error) => {
   if (!error) {
@@ -662,10 +732,64 @@ const domainService = {
         console.log(`Looking up portfolio for domain: ${domain}`);
       }
 
-      // Find user with this domain
+      if (!isByodReadStatusHardeningEnabled()) {
+        const user = await User.findOne({
+          "domains.domain": domain,
+          "domains.status": "active",
+        });
+
+        if (!user) {
+          return res.status(404).json({
+            error: "Domain not found",
+            message: "No portfolio found for this domain",
+          });
+        }
+
+        const domainConfig = user.domains.find((d) => d.domain === domain);
+
+        const portfolioPath = determinePortfolioPath({
+          user,
+          domainConfig:
+            typeof domainConfig?.toObject === "function"
+              ? domainConfig.toObject()
+              : domainConfig,
+        });
+
+        if (isOnboardingPrivacyHardeningEnabled()) {
+          console.log(`Found domain mapping user_ref=${onboardingPrivacyRef(user._id)}`);
+        } else {
+          console.log(`Found domain for user ID: ${user._id}`);
+        }
+
+        return res.json({
+          success: true,
+          domain: domain,
+          portfolioId: domainConfig.portfolioId,
+          portfolioPath,
+          user: {
+            username: user.username,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            industry: user.industry,
+          },
+        });
+      }
+
+      const apex = normalizeDomain(domain);
+      if (!apex) {
+        return res.status(400).json({
+          error: "Invalid domain format",
+          message: "Domain contains invalid characters",
+        });
+      }
+
       const user = await User.findOne({
-        "domains.domain": domain,
-        "domains.status": "active",
+        domains: {
+          $elemMatch: {
+            domain: { $in: [apex, `www.${apex}`] },
+            status: "active",
+          },
+        },
       });
 
       if (!user) {
@@ -675,16 +799,18 @@ const domainService = {
         });
       }
 
-      // Get the domain configuration
-      const domainConfig = user.domains.find((d) => d.domain === domain);
+      const domainConfig = selectActiveDomainConfig(user, domain);
+      if (!domainConfig) {
+        return res.status(404).json({
+          error: "Domain not found",
+          message: "No portfolio found for this domain",
+        });
+      }
 
-      const portfolioPath = determinePortfolioPath({
-        user,
-        domainConfig:
-          typeof domainConfig?.toObject === "function"
-            ? domainConfig.toObject()
-            : domainConfig,
-      });
+      const plainConfig =
+        typeof domainConfig?.toObject === "function" ? domainConfig.toObject() : domainConfig;
+
+      const portfolioPath = determinePortfolioPathHardened({ user, domainConfig: plainConfig });
 
       if (isOnboardingPrivacyHardeningEnabled()) {
         console.log(`Found domain mapping user_ref=${onboardingPrivacyRef(user._id)}`);
@@ -692,17 +818,13 @@ const domainService = {
         console.log(`Found domain for user ID: ${user._id}`);
       }
 
-      res.json({
+      return res.json({
         success: true,
         domain: domain,
-        portfolioId: domainConfig.portfolioId,
+        portfolioId: plainConfig.portfolioId,
         portfolioPath,
         user: {
-          // Only return what's needed for portfolio display
           username: user.username,
-          firstName: user.firstName,
-          lastName: user.lastName,
-          industry: user.industry,
         },
       });
     } catch (error) {
