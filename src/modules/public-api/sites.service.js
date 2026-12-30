@@ -6,6 +6,8 @@ const { normalizeDomain } = require("../domains/DomainRouter/utils/domainHelpers
 const { encodeCursor } = require("./cursor");
 const { toPublicSite } = require("./siteView");
 const { buildBusinessProfile } = require("./businessProfile");
+const { isByodReadStatusHardeningEnabled } = require("../../shared/config/byodReadStatusHardening");
+const { routeOnlySiteDomainStatus } = require("../domains/routeOnlyDomainPresentation");
 
 const SITE_FIELDS = "title template slug visibility";
 const PROFILE_FIELDS = "title template slug visibility sections themeTokens pageBannerDefaults updatedAt";
@@ -42,10 +44,17 @@ async function loadDomains(ownerId, portfolioIds) {
     .select("domain portfolioId isActive")
     .lean();
 
+  const userDomains = user?.domains || [];
+
   for (const route of routes) {
     const list = map.get(String(route.portfolioId));
     if (!list) continue;
-    pushDomain(list, route.domain, route.isActive ? "active" : "inactive");
+    if (isByodReadStatusHardeningEnabled()) {
+      const routeOnly = routeOnlySiteDomainStatus(route, userDomains);
+      pushDomain(list, route.domain, routeOnly ? routeOnly.status : route.isActive ? "active" : "inactive");
+    } else {
+      pushDomain(list, route.domain, route.isActive ? "active" : "inactive");
+    }
   }
 
   return map;
