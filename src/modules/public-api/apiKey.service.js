@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const ApiKey = require("./apiKey.model");
 const User = require("../../shared/models/User");
 const { isPublicApiScope } = require("./scopes");
+const { isApiKeyAtomicRotationEnabled } = require("../../shared/config/apiKeyAtomicRotation");
 
 const KEY_PREFIX = "fvm_";
 const PREFIX_LENGTH = 12;
@@ -117,7 +118,7 @@ function assertUserId(userId) {
   }
 }
 
-async function insertKey({ userId, name, scopes }) {
+async function insertKey({ userId, name, scopes, revokedAt = null }) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const generated = generateSecret();
     try {
@@ -127,6 +128,7 @@ async function insertKey({ userId, name, scopes }) {
         scopes,
         prefix: generated.prefix,
         keyHash: hashKey(generated.secret),
+        revokedAt,
       });
       return { doc, secret: generated.secret };
     } catch (err) {
@@ -178,34 +180,109 @@ async function findOwnedKey(userId, keyId) {
 }
 
 async function revokeKey({ userId, keyId }) {
-  const doc = await findOwnedKey(userId, keyId);
-  if (!doc.revokedAt) {
-    doc.revokedAt = new Date();
-    await doc.save();
+  if (!isApiKeyAtomicRotationEnabled()) {
+    const doc = await findOwnedKey(userId, keyId);
+    if (!doc.revokedAt) {
+      doc.revokedAt = new Date();
+      await doc.save();
+    }
+    return presentKey(doc);
   }
-  return presentKey(doc);
+
+  const updated = await ApiKey.findOneAndUpdate(
+    { _id: keyId, userId, revokedAt: null },
+    { $set: { revokedAt: new Date() } },
+    { new: true }
+  );
+  if (!updated) {
+    const doc = await findOwnedKey(userId, keyId);
+    return presentKey(doc);
+  }
+  return presentKey(updated);
+}
+
+async function assertActiveKeyCapacity(userId, replacingId) {
+  const countFilter = { userId, revokedAt: null };
+  if (replacingId) countFilter._id = { $ne: replacingId };
+  const activeCount = await ApiKey.countDocuments(countFilter);
+  if (activeCount >= readMaxActiveKeys()) {
+    throw new ApiKeyError(
+      409,
+      "key_limit",
+      "Active API key limit reached for this account"
+    );
+  }
 }
 
 async function rotateKey({ userId, keyId }) {
+  if (!isApiKeyAtomicRotationEnabled()) {
+    const existing = await findOwnedKey(userId, keyId);
+    if (existing.revokedAt) {
+      throw new ApiKeyError(409, "key_revoked", "Revoked API keys cannot be rotated");
+    }
+
+    const created = await createKey({
+      userId,
+      name: existing.name,
+      scopes: existing.scopes,
+      replacingId: existing._id,
+    });
+
+    existing.revokedAt = new Date();
+    existing.replacedBy = created.apiKey.id;
+    await existing.save();
+
+    return {
+      apiKey: created.apiKey,
+      secret: created.secret,
+      revokedKeyId: existing._id.toString(),
+    };
+  }
+
   const existing = await findOwnedKey(userId, keyId);
   if (existing.revokedAt) {
     throw new ApiKeyError(409, "key_revoked", "Revoked API keys cannot be rotated");
   }
 
-  const created = await createKey({
+  const normalizedName = normalizeName(existing.name);
+  const normalizedScopes = normalizeScopes(existing.scopes);
+  await assertActiveKeyCapacity(userId, existing._id);
+
+  const pending = await insertKey({
     userId,
-    name: existing.name,
-    scopes: existing.scopes,
-    replacingId: existing._id,
+    name: normalizedName,
+    scopes: normalizedScopes,
+    revokedAt: new Date(),
   });
 
-  existing.revokedAt = new Date();
-  existing.replacedBy = created.apiKey.id;
-  await existing.save();
+  const claimed = await ApiKey.findOneAndUpdate(
+    { _id: existing._id, userId, revokedAt: null },
+    { $set: { revokedAt: new Date(), replacedBy: pending.doc._id } },
+    { new: true }
+  );
+
+  if (!claimed) {
+    await ApiKey.deleteOne({ _id: pending.doc._id });
+    const current = await ApiKey.findOne({ _id: existing._id, userId }).lean();
+    if (current?.replacedBy) {
+      throw new ApiKeyError(409, "key_rotation_conflict", "API key rotation conflict");
+    }
+    throw new ApiKeyError(409, "key_revoked", "Revoked API keys cannot be rotated");
+  }
+
+  const activated = await ApiKey.findOneAndUpdate(
+    { _id: pending.doc._id, userId, revokedAt: { $ne: null } },
+    { $set: { revokedAt: null } },
+    { new: true }
+  );
+
+  if (!activated) {
+    throw new ApiKeyError(500, "internal_error", "Internal server error");
+  }
 
   return {
-    apiKey: created.apiKey,
-    secret: created.secret,
+    apiKey: presentKey(activated),
+    secret: pending.secret,
     revokedKeyId: existing._id.toString(),
   };
 }
