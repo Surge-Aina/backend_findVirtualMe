@@ -19,7 +19,7 @@ const { isOnboardingAccountValidationEnabled } = require("../../shared/config/on
 const { validateOnboardingAddUserPayload } = require("./onboardingAccountValidation");
 const {
   errorDetailForLogCore,
-  errorDetailForLogOnboardingAccount,
+  errorDetailForLogUnconditional,
 } = require("../../shared/logging/logSafeError");
 
 const SELF_UPDATE_FIELDS = [
@@ -101,106 +101,111 @@ const stripeSecretkey =
     : process.env.STRIPE_SECRET_KEY_TEST;
 const stripe = new Stripe(stripeSecretkey);
 
-exports.addUser = async (req, res) => {
-  const onboardingValidationEnabled = isOnboardingAccountValidationEnabled();
-  const { data: rawData } = req.body || {};
+async function persistOnboardingUser(req, res, data) {
+  const userInfo = data.userInfo;
+  const email = userInfo.email;
+  if (!email) {
+    return res.status(400).json({ message: "Email is required" });
+  }
+  const username = userInfo.username;
+  if (!username) {
+    return res.status(400).json({ message: "Username is required" });
+  }
+
+  const hashedPassword = await bcrypt.hash(userInfo.password, 10);
+
+  const userObj = {
+    firstName: userInfo.firstName,
+    lastName: userInfo.lastName,
+    username: username,
+    email: userInfo.email,
+    phone: userInfo.phone,
+    location: userInfo.location,
+    bio: userInfo.bio,
+    businessName: userInfo.businessName,
+    tagline: userInfo.tagline,
+    password: hashedPassword,
+    goal: data.goal,
+    industry: data.industry,
+    experienceLevel: data.experience,
+    skills: data.skills,
+    role: "customer",
+  };
+
+  let onboardingUser;
   try {
-    let data = rawData;
-    if (onboardingValidationEnabled) {
+    onboardingUser = new User(userObj);
+    await onboardingUser.save();
+
+    const sessionId = onboardingSessionId(data.sessionId || req.body.sessionId);
+    if (sessionId) {
+      try {
+        await Portfolio.updateMany(
+          {
+            sessionId,
+            email: { $regex: /@onboarding\.invalid$/i },
+            $or: [{ userId: null }, { userId: { $exists: false } }],
+          },
+          {
+            $set: {
+              email: onboardingUser.email,
+              userId: onboardingUser._id,
+              sessionId: null,
+            },
+          },
+        );
+      } catch (claimErr) {
+        console.error("Onboarding portfolio claim failed");
+      }
+    }
+  } catch (error) {
+    if (error.code === 11000) {
+      return res
+        .status(400)
+        .json({ message: "Email or username already exists (onboarding)" });
+    }
+    throw error;
+  }
+  return res.status(201).json({
+    user: serializeUser(onboardingUser, { includeEmail: true }),
+  });
+}
+
+exports.addUser = async (req, res) => {
+  if (isOnboardingAccountValidationEnabled()) {
+    try {
       const validation = validateOnboardingAddUserPayload(req.body);
       if (!validation.ok) {
         return res.status(validation.status).json(validation.body);
       }
-      data = validation.data;
-    } else if (!data) {
-      return res.status(400).json({ message: "Data not sent" });
-    }
-
-    const userInfo = data.userInfo || {};
-    const email = userInfo.email;
-    if (!email) {
-      return res.status(400).json({ message: "Email is required" });
-    }
-    const username = userInfo.username;
-    if (!username) {
-      return res.status(400).json({ message: "Username is required" });
-    }
-
-    const hashedPassword = await bcrypt.hash(userInfo.password, 10);
-
-    const userObj = {
-      firstName: userInfo.firstName,
-      lastName: userInfo.lastName,
-      username: username,
-      email: userInfo.email,
-      phone: userInfo.phone,
-      location: userInfo.location,
-      bio: userInfo.bio,
-      businessName: userInfo.businessName,
-      tagline: userInfo.tagline,
-      password: hashedPassword,
-      goal: data.goal,
-      industry: data.industry,
-      experienceLevel: data.experience,
-      skills: data.skills,
-      role: "customer",
-    };
-
-    let onboardingUser;
-    try {
-      onboardingUser = new User(userObj);
-      await onboardingUser.save();
-
-      const sessionId = onboardingSessionId(data.sessionId || req.body.sessionId);
-      if (sessionId) {
-        try {
-          await Portfolio.updateMany(
-            {
-              sessionId,
-              email: { $regex: /@onboarding\.invalid$/i },
-              $or: [{ userId: null }, { userId: { $exists: false } }],
-            },
-            {
-              $set: {
-                email: onboardingUser.email,
-                userId: onboardingUser._id,
-                sessionId: null,
-              },
-            },
-          );
-        } catch (claimErr) {
-          console.error("Onboarding portfolio claim failed");
-        }
-      }
+      return await persistOnboardingUser(req, res, validation.data);
     } catch (error) {
-      if (error.code === 11000) {
-        if (onboardingValidationEnabled) {
-          const field = error.keyPattern?.username ? "username" : "email";
-          return res.status(409).json({
-            error: "conflict",
-            message: field === "username" ? "Username already in use" : "Email already in use",
-          });
-        }
-        return res
-          .status(400)
-          .json({ message: "Email or username already exists (onboarding)" });
-      }
-      throw error;
-    }
-    res.status(201).json({
-      user: serializeUser(onboardingUser, { includeEmail: true }),
-    });
-  } catch (error) {
-    if (onboardingValidationEnabled) {
       if (error?.name === "ValidationError") {
         return res.status(400).json({
           error: "validation_error",
           message: "Invalid user data",
         });
       }
-      console.error("add_user_error", errorDetailForLogOnboardingAccount(error));
+      console.error("add_user_error", errorDetailForLogUnconditional(error));
       return res.status(500).json({ error: "internal_error" });
     }
+  }
+
+  const { data } = req.body;
+  try {
+    if (!data) {
+      return res.status(400).json({ message: "Data not sent" });
+    }
+    const email = data.userInfo.email;
+    if (!email) {
+      return res.status(400).json({ message: "Email is required" });
+    }
+    const username = data.userInfo.username;
+    if (!username) {
+      return res.status(400).json({ message: "Username is required" });
+    }
+    return await persistOnboardingUser(req, res, data);
+  } catch (error) {
     console.error("AddUser error:", errorDetailForLogCore(error));
     res.status(500).json({ message: error.message });
   }

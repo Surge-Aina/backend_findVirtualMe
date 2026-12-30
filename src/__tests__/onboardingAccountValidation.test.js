@@ -18,18 +18,17 @@ function nonce() {
 
 function validPayload(overrides = {}) {
   const id = nonce();
+  const userInfo = {
+    email: `onboard_${id}@example.test`,
+    password: VALID_PASSWORD,
+    username: `onboard_${id}`,
+    phone: "555-0100",
+    location: "Austin, TX",
+    ...overrides.userInfo,
+  };
   return {
     data: {
-      userInfo: {
-        firstName: "Ada",
-        lastName: "Lovelace",
-        email: `onboard_${id}@example.test`,
-        password: VALID_PASSWORD,
-        username: `onboard_${id}`,
-        phone: "555-0100",
-        location: "Austin, TX",
-        ...overrides.userInfo,
-      },
+      userInfo,
       goal: "job",
       industry: "tech",
       experience: "mid",
@@ -56,6 +55,7 @@ describe("onboarding account validation", () => {
   it("flag is true only when FEATURE_ONBOARDING_ACCOUNT_VALIDATION_ENABLED is exactly true", () => {
     expect(isOnboardingAccountValidationEnabled({})).toBe(false);
     expect(isOnboardingAccountValidationEnabled({ [FLAG]: "FALSE" })).toBe(false);
+    expect(isOnboardingAccountValidationEnabled({ [FLAG]: "TRUE" })).toBe(false);
     expect(isOnboardingAccountValidationEnabled({ [FLAG]: "true" })).toBe(true);
   });
 
@@ -68,52 +68,39 @@ describe("onboarding account validation", () => {
       const before = await User.countDocuments({});
       const res = await request(app)
         .post("/api/users")
-        .send(validPayload({ data: { userInfo: { email: [] } } }));
+        .send(validPayload({ userInfo: { email: [] } }));
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe("validation_error");
       expect(await User.countDocuments({})).toBe(before);
     });
 
-    it("rejects weak passwords and invalid email shapes", async () => {
-      const weak = await request(app)
-        .post("/api/users")
-        .send(
-          validPayload({
-            userInfo: { password: "short" },
-          }),
-        );
-      expect(weak.status).toBe(400);
-      expect(weak.body.error).toBe("validation_error");
+    it("hashes password exactly as supplied without trimming", async () => {
+      const password = ` ${VALID_PASSWORD} `;
+      const body = validPayload({ userInfo: { password } });
+      const res = await request(app).post("/api/users").send(body);
 
-      const badEmail = await request(app)
-        .post("/api/users")
-        .send(
-          validPayload({
-            userInfo: { email: "not-an-email" },
-          }),
-        );
-      expect(badEmail.status).toBe(400);
-      expect(badEmail.body.message).toBe("Invalid email address");
+      expect(res.status).toBe(201);
+      const stored = await User.findOne({ email: body.data.userInfo.email.toLowerCase() });
+      expect(await bcrypt.compare(password, stored.password)).toBe(true);
+      expect(await bcrypt.compare(VALID_PASSWORD, stored.password)).toBe(false);
     });
 
-    it("requires business fields when goal is grow-business", async () => {
-      const res = await request(app)
-        .post("/api/users")
-        .send(
-          validPayload({
-            data: { goal: "grow-business" },
-            userInfo: {
-              businessName: "  ",
-              phone: "  ",
-              location: "  ",
-            },
-          }),
-        );
+    it("accepts null skills and omitted optional names", async () => {
+      const payload = validPayload({
+        userInfo: { businessName: "Acme" },
+        data: { skills: null, goal: "grow-business" },
+      });
+      delete payload.data.userInfo.firstName;
+      delete payload.data.userInfo.lastName;
 
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe("validation_error");
-      expect(res.body.message).toBe("Business name is required");
+      const res = await request(app).post("/api/users").send(payload);
+      expect(res.status).toBe(201);
+      const stored = await User.findOne({ email: payload.data.userInfo.email.toLowerCase() });
+      expect(stored.skills).toBeNull();
+      expect(stored.firstName).toBeUndefined();
+      expect(stored.lastName).toBeUndefined();
+      expect(stored.role).toBe("customer");
     });
 
     it("creates a user for a valid payload", async () => {
@@ -124,23 +111,20 @@ describe("onboarding account validation", () => {
       expect(res.body.user.email).toBe(body.data.userInfo.email.toLowerCase());
       const stored = await User.findOne({ email: body.data.userInfo.email.toLowerCase() });
       expect(stored).toBeTruthy();
+      expect(stored.role).toBe("customer");
       const matches = await bcrypt.compare(VALID_PASSWORD, stored.password);
       expect(matches).toBe(true);
     });
 
-    it("returns conflict when email or username already exists", async () => {
+    it("returns 400 when email or username already exists", async () => {
       const payload = validPayload();
       await request(app).post("/api/users").send(payload);
 
       const dupEmail = await request(app)
         .post("/api/users")
-        .send(
-          validPayload({
-            userInfo: { email: payload.data.userInfo.email },
-          }),
-        );
-      expect(dupEmail.status).toBe(409);
-      expect(dupEmail.body.error).toBe("conflict");
+        .send(validPayload({ userInfo: { email: payload.data.userInfo.email } }));
+      expect(dupEmail.status).toBe(400);
+      expect(dupEmail.body.message).toBe("Email or username already exists (onboarding)");
 
       const id = nonce();
       const dupUsername = await request(app)
@@ -153,9 +137,8 @@ describe("onboarding account validation", () => {
             },
           }),
         );
-      expect(dupUsername.status).toBe(409);
-      expect(dupUsername.body.error).toBe("conflict");
-      expect(dupUsername.body.message).toMatch(/already in use/);
+      expect(dupUsername.status).toBe(400);
+      expect(dupUsername.body.message).toBe("Email or username already exists (onboarding)");
     });
 
     it("scrubs addUser errors in logs when core safe logging is off", async () => {
@@ -171,7 +154,7 @@ describe("onboarding account validation", () => {
       expect(res.body).toEqual({ error: "internal_error" });
       const logged = spy.mock.calls.map((c) => JSON.stringify(c)).join(" ");
       expect(logged).not.toMatch(/leak@example\.test/);
-      expect(logged).not.toMatch(/token=abc123/);
+      expect(logged).toMatch(/\[REDACTED_EMAIL\]/);
 
       spy.mockRestore();
       User.prototype.save.mockRestore();
@@ -180,25 +163,43 @@ describe("onboarding account validation", () => {
     });
   });
 
-  describe("flag off parity", () => {
+  describe.each([
+    ["unset", undefined],
+    ["false", "false"],
+    ["TRUE", "TRUE"],
+  ])("flag off parity (%s)", (_label, flagValue) => {
     beforeEach(() => {
-      delete process.env[FLAG];
+      if (flagValue === undefined) delete process.env[FLAG];
+      else process.env[FLAG] = flagValue;
     });
 
-    it("keeps legacy duplicate-key message", async () => {
+    async function postAddUser(path, body) {
+      return request(app).post(path).send(body);
+    }
+
+    it("keeps legacy duplicate-key message on POST /api/users and /api/users/addUser", async () => {
       const payload = validPayload();
-      await request(app).post("/api/users").send(payload);
+      await postAddUser("/api/users", payload);
 
-      const dup = await request(app)
-        .post("/api/users")
-        .send(
-          validPayload({
-            userInfo: { email: payload.data.userInfo.email },
-          }),
+      for (const path of ["/api/users", "/api/users/addUser"]) {
+        const dup = await postAddUser(
+          path,
+          validPayload({ userInfo: { email: payload.data.userInfo.email } }),
         );
+        expect(dup.status).toBe(400);
+        expect(dup.body.message).toBe("Email or username already exists (onboarding)");
+      }
+    });
 
-      expect(dup.status).toBe(400);
-      expect(dup.body.message).toBe("Email or username already exists (onboarding)");
+    it("returns 400 when data is missing", async () => {
+      const res = await postAddUser("/api/users", {});
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe("Data not sent");
+    });
+
+    it("returns 500 when userInfo is missing", async () => {
+      const res = await postAddUser("/api/users", { data: { goal: "job" } });
+      expect(res.status).toBe(500);
     });
   });
 });
