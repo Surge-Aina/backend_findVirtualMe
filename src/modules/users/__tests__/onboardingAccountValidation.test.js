@@ -1,9 +1,9 @@
 const express = require("express");
 const request = require("supertest");
 const bcrypt = require("bcrypt");
-const User = require("../shared/models/User");
-const { isOnboardingAccountValidationEnabled } = require("../shared/config/onboardingAccountValidation");
-const userRoutes = require("../modules/users/users.routes");
+const User = require("../../../shared/models/User");
+const { isOnboardingAccountValidationEnabled } = require("../../../shared/config/onboardingAccountValidation");
+const userRoutes = require("../users.routes");
 
 const FLAG = "FEATURE_ONBOARDING_ACCOUNT_VALIDATION_ENABLED";
 const VALID_PASSWORD = "Synthetic1!";
@@ -75,6 +75,45 @@ describe("onboarding account validation", () => {
       expect(await User.countDocuments({})).toBe(before);
     });
 
+    it("rejects whitespace-only email before hashing", async () => {
+      const hashSpy = jest.spyOn(bcrypt, "hash");
+      const res = await request(app)
+        .post("/api/users")
+        .send(validPayload({ userInfo: { email: "   " } }));
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("validation_error");
+      expect(hashSpy).not.toHaveBeenCalled();
+      hashSpy.mockRestore();
+    });
+
+    it("rejects whitespace-only username before hashing", async () => {
+      const hashSpy = jest.spyOn(bcrypt, "hash");
+      const res = await request(app)
+        .post("/api/users")
+        .send(validPayload({ userInfo: { username: "   " } }));
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("validation_error");
+      expect(hashSpy).not.toHaveBeenCalled();
+      hashSpy.mockRestore();
+    });
+
+    it("trims padded email and username on success", async () => {
+      const id = nonce();
+      const body = validPayload({
+        userInfo: {
+          email: `  padded_${id}@example.test  `,
+          username: `  user_${id}  `,
+        },
+      });
+      const res = await request(app).post("/api/users").send(body);
+
+      expect(res.status).toBe(201);
+      const stored = await User.findOne({ email: `padded_${id}@example.test` });
+      expect(stored.username).toBe(`user_${id}`);
+    });
+
     it("hashes password exactly as supplied without trimming", async () => {
       const password = ` ${VALID_PASSWORD} `;
       const body = validPayload({ userInfo: { password } });
@@ -135,7 +174,7 @@ describe("onboarding account validation", () => {
               username: payload.data.userInfo.username,
               email: `other_${id}@example.test`,
             },
-          }),
+          })
         );
       expect(dupUsername.status).toBe(400);
       expect(dupUsername.body.message).toBe("Email or username already exists (onboarding)");
@@ -184,7 +223,7 @@ describe("onboarding account validation", () => {
       for (const path of ["/api/users", "/api/users/addUser"]) {
         const dup = await postAddUser(
           path,
-          validPayload({ userInfo: { email: payload.data.userInfo.email } }),
+          validPayload({ userInfo: { email: payload.data.userInfo.email } })
         );
         expect(dup.status).toBe(400);
         expect(dup.body.message).toBe("Email or username already exists (onboarding)");

@@ -12,6 +12,17 @@ function requireNonEmptyString(value, label) {
   return { ok: true, value };
 }
 
+function requireTrimmedNonEmptyString(value, label) {
+  if (typeof value !== "string") {
+    return validationFailure(`${label} is required`);
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return validationFailure(`${label} is required`);
+  }
+  return { ok: true, value: trimmed };
+}
+
 function optionalStringOrNull(value) {
   if (value === undefined) {
     return { ok: true, omit: true };
@@ -63,9 +74,9 @@ function validateOnboardingAddUserPayload(reqBody) {
     return validationFailure("userInfo is required");
   }
 
-  const emailParsed = requireNonEmptyString(userInfo.email, "Email");
+  const emailParsed = requireTrimmedNonEmptyString(userInfo.email, "Email");
   if (!emailParsed.ok) return emailParsed;
-  const usernameParsed = requireNonEmptyString(userInfo.username, "Username");
+  const usernameParsed = requireTrimmedNonEmptyString(userInfo.username, "Username");
   if (!usernameParsed.ok) return usernameParsed;
 
   if (typeof userInfo.password !== "string" || userInfo.password.length === 0) {
