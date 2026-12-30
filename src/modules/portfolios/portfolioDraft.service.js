@@ -11,6 +11,7 @@ const { isPortfolioEditPrevalidationEnabled } = require("../../shared/config/por
 const {
   applyPortfolioSettingsValidation,
   assertFullSectionReorder,
+  assertSectionIdsInSectionsUpdate,
   findSection,
   portfolioValidationError,
 } = require("./portfolioSettingsValidation");
@@ -512,6 +513,51 @@ async function buildSanitizedUpdate(portfolioId, updates, template) {
   return sanitized;
 }
 
+function validatePreviewForDraftWrite(preview, template, baseline) {
+  const baselineSections = baseline?.sections || [];
+
+  if (preview.sections !== undefined) {
+    assertSectionIdsInSectionsUpdate(preview.sections, baselineSections);
+    preview.sections = ps().normalizeSections(preview.sections, {
+      template,
+      allowEmpty: true,
+    });
+    assertSectionIdsInSectionsUpdate(preview.sections, baselineSections);
+  }
+
+  const sectionCount = (preview.sections ?? baselineSections).length;
+  const maxSections = ps().MAX_PORTFOLIO_SECTIONS;
+  if (sectionCount > maxSections) {
+    throw portfolioValidationError(`sections exceed the maximum of ${maxSections}`, {
+      code: "SECTION_LIMIT_EXCEEDED",
+      details: { maxSections, received: sectionCount },
+    });
+  }
+
+  const probe = new PortfolioDraft({
+    portfolioId: preview._id || preview.portfolioId || new mongoose.Types.ObjectId(),
+    title: preview.title ?? "",
+    slug: preview.slug ?? "",
+    visibility: preview.visibility ?? "private",
+    hideBranding: Boolean(preview.hideBranding),
+    socialLinks: preview.socialLinks ?? {},
+    themeId: preview.themeId ?? "",
+    themeTokens: preview.themeTokens ?? {},
+    layoutMode: preview.layoutMode ?? "auto",
+    pageBannerDefaults: preview.pageBannerDefaults ?? {},
+    navBrand: preview.navBrand ?? {},
+    subUserSettings: preview.subUserSettings ?? {},
+    sections: preview.sections ?? baselineSections,
+  });
+  const syncError = probe.validateSync();
+  if (syncError) {
+    throw portfolioValidationError(syncError.message, {
+      code: "INVALID_PORTFOLIO_INPUT",
+      details: { validation: syncError.errors },
+    });
+  }
+}
+
 async function validatePortfolioMutationInMemory(portfolioId, updates, options = {}) {
   const published = await Portfolio.findById(portfolioId).select("template").lean();
   if (!published) {
@@ -533,6 +579,7 @@ async function validatePortfolioMutationInMemory(portfolioId, updates, options =
   if (sanitized.sections !== undefined) {
     preview.sections = sanitized.sections;
   }
+  validatePreviewForDraftWrite(preview, published.template, baseline);
   return mutationUpdates;
 }
 
@@ -723,6 +770,11 @@ async function reorderDraftSections(portfolioId, orderedIds) {
 }
 
 async function setDraftSectionVisibility(portfolioId, sectionId, visible) {
+  if (isPortfolioEditPrevalidationEnabled()) {
+    const baselineSections = await getBaselineSectionList(portfolioId);
+    if (!findSection(baselineSections, sectionId)) return null;
+  }
+
   const draft = await ensureDraft(portfolioId);
   if (!draft) return null;
 

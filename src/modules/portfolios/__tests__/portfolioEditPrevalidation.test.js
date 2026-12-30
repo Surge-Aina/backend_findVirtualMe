@@ -223,7 +223,7 @@ describe("portfolio edit prevalidation", () => {
       ).rejects.toMatchObject({ status: 400, code: "validation_error" });
     });
 
-    it("includes slug field and reason for reserved MCP slug updates", async () => {
+    it("includes slug field and RESERVED_SLUG code for reserved MCP slug updates", async () => {
       const owner = await createOwner();
       const site = await createPortfolio(owner._id);
 
@@ -237,9 +237,68 @@ describe("portfolio edit prevalidation", () => {
       ).rejects.toMatchObject({
         status: 400,
         code: "validation_error",
-        details: { field: "slug", reason: "reserved" },
+        details: { field: "slug", code: "RESERVED_SLUG" },
       });
       expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+
+    it("returns 409 conflict when public API settings use a taken slug", async () => {
+      const owner = await createOwner();
+      const site = await createPortfolio(owner._id);
+      const takenSlug = `taken-${nonce()}`;
+      await createPortfolio(owner._id);
+      const other = await Portfolio.findOne({ slug: { $ne: site.slug } })
+        .sort({ createdAt: -1 })
+        .lean();
+      await Portfolio.updateOne({ _id: other._id }, { $set: { slug: takenSlug } });
+
+      await expect(
+        updateSiteSettings({
+          ownerId: owner._id,
+          siteId: site._id,
+          source: "api",
+          settings: { slug: takenSlug },
+        })
+      ).rejects.toMatchObject({ status: 409, code: "conflict", details: { field: "slug" } });
+      expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+
+    it("rejects portfolio sections with unknown section ids before any draft write", async () => {
+      const owner = await createOwner();
+      const site = await createPortfolio(owner._id);
+      const section = site.sections.create({ type: "summary", order: 0, data: {}, visible: true });
+      site.sections.push(section);
+      await site.save();
+      const bogusId = new mongoose.Types.ObjectId();
+
+      const draftsBefore = await PortfolioDraft.countDocuments({ portfolioId: site._id });
+      const versionsBefore = await PortfolioVersion.countDocuments({ portfolioId: site._id });
+
+      await expect(
+        portfolioService.updatePortfolio(site._id, {
+          sections: [
+            { _id: bogusId, type: "summary", order: 0, data: { headline: "x" }, visible: true },
+          ],
+        })
+      ).rejects.toMatchObject({ code: "INVALID_SECTION_ID" });
+
+      expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(draftsBefore);
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(versionsBefore);
+    });
+
+    it("rejects reorder with unknown section ids before any draft write", async () => {
+      const owner = await createOwner();
+      const site = await createPortfolio(owner._id);
+      const section = site.sections.create({ type: "summary", order: 0, data: {}, visible: true });
+      site.sections.push(section);
+      await site.save();
+      const unknownId = new mongoose.Types.ObjectId().toString();
+
+      await expect(portfolioService.reorderSections(site._id, [unknownId])).rejects.toMatchObject({
+        code: "INVALID_SECTION_ID",
+      });
+      expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
     });
 
     it("rejects invalid section reorder with INVALID_SECTION_ORDER", async () => {

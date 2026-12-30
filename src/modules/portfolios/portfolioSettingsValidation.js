@@ -2,6 +2,10 @@ const mongoose = require("mongoose");
 const Portfolio = require("./models/Portfolio");
 const { assertPublicSlug } = require("../public-api/siteSettingsValidation");
 
+function portfolioService() {
+  return require("./portfolio.service");
+}
+
 function designEditModule() {
   return require("../public-api/designEdit.service");
 }
@@ -202,8 +206,30 @@ function assertFullSectionReorder(orderedIds, sections) {
   const expectedSet = new Set(expected);
   for (const id of received) {
     if (!expectedSet.has(id)) {
-      throw portfolioValidationError("Invalid section order", { code: "INVALID_SECTION_ORDER" });
+      throw portfolioValidationError("Section not found", { code: "INVALID_SECTION_ID" });
     }
+  }
+}
+
+function assertSectionIdsInSectionsUpdate(sections, baselineSections) {
+  if (!Array.isArray(sections)) return;
+  const baselineIds = new Set((baselineSections || []).map((s) => sectionIdStr(s)).filter(Boolean));
+  for (const section of sections) {
+    const id = sectionIdStr(section);
+    if (!id) continue;
+    if (!mongoose.isValidObjectId(id)) {
+      throw portfolioValidationError("Section not found", { code: "INVALID_SECTION_ID" });
+    }
+    if (!baselineIds.has(id)) {
+      throw portfolioValidationError("Section not found", { code: "INVALID_SECTION_ID" });
+    }
+  }
+  const maxSections = portfolioService().MAX_PORTFOLIO_SECTIONS;
+  if (sections.length > maxSections) {
+    throw portfolioValidationError(`sections exceed the maximum of ${maxSections}`, {
+      code: "SECTION_LIMIT_EXCEEDED",
+      details: { maxSections, received: sections.length },
+    });
   }
 }
 
@@ -215,6 +241,7 @@ function findSection(sections, sectionId) {
 module.exports = {
   applyPortfolioSettingsValidation,
   assertFullSectionReorder,
+  assertSectionIdsInSectionsUpdate,
   findSection,
   portfolioValidationError,
   sectionIdStr,

@@ -49,7 +49,7 @@ class SiteToolsError extends Error {
 
 function siteToolsErrorFromPortfolioValidation(err) {
   if (err.code === "DUPLICATE_SLUG" || err.code === "conflict") {
-    return new SiteToolsError(err.status || 409, "conflict", err.message || "slug already in use", {
+    return new SiteToolsError(409, "conflict", err.message || "slug already in use", {
       field: "slug",
       ...(err.details || {}),
     });
@@ -57,8 +57,7 @@ function siteToolsErrorFromPortfolioValidation(err) {
   if (err.code === "RESERVED_SLUG" || err.code === "INVALID_SLUG") {
     return new SiteToolsError(400, "validation_error", err.message, {
       field: "slug",
-      ...(err.code === "RESERVED_SLUG" ? { reason: "reserved" } : {}),
-      ...(err.details || {}),
+      code: err.code,
     });
   }
   return new SiteToolsError(err.status || 400, "validation_error", err.message, err.details || {});
