@@ -6,6 +6,8 @@ const { getDefaultSections } = require("../portfolios/models/templateDefaults");
 const { getBlockTypesForTemplate } = require("../portfolios/models/blockTypes");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const { isMcpSectionCatalogWritesEnabled } = require("../../shared/config/mcpSectionCatalogWrites");
+const { isMcpAddSectionPrevalidationFixEnabled } = require("../../shared/config/mcpAddSectionPrevalidationFix");
+const { isPortfolioEditPrevalidationEnabled } = require("../../shared/config/portfolioEditPrevalidation");
 const {
   buildMcpDraftWriteContext,
   assertMcpOwnedSite,
@@ -51,6 +53,39 @@ const catalogErrors = {
     new SectionCatalogToolsError(400, "validation_error", message, details),
   internal: (message) => new SectionCatalogToolsError(500, "internal_error", message),
 };
+
+function mapPortfolioValidationToCatalog(err) {
+  if (err?.name === "PortfolioValidationError") {
+    throw catalogErrors.validation(err.message || "Invalid sections", {
+      field: "sections",
+      code: err.code,
+      ...(err.details && typeof err.details === "object" ? err.details : {}),
+    });
+  }
+  throw err;
+}
+
+async function prevalidateMcpAddSectionsUpdate(siteId, sections, newSectionId) {
+  if (!isMcpAddSectionPrevalidationFixEnabled() || !isPortfolioEditPrevalidationEnabled()) {
+    return;
+  }
+  try {
+    await portfolioDraftService.validatePortfolioMutationInMemory(
+      siteId,
+      { sections },
+      { allowedNewSectionId: newSectionId, mcp: true }
+    );
+  } catch (err) {
+    mapPortfolioValidationToCatalog(err);
+  }
+}
+
+function addSectionDraftUpdateOptions(newSectionId) {
+  if (!isMcpAddSectionPrevalidationFixEnabled()) {
+    return {};
+  }
+  return { allowedNewSectionId: newSectionId };
+}
 
 function assertCatalogToolingEnabled() {
   if (!isMcpSectionCatalogWritesEnabled()) {
@@ -179,15 +214,18 @@ async function addSiteSection({ auth, siteId, type, position, onlySiteId }) {
     throw catalogErrors.validation(err.message || "Invalid sections", { field: "sections" });
   }
 
+  await prevalidateMcpAddSectionsUpdate(ctx.siteId, normalized, newSectionId);
   await ensureMcpDraftAfterValidation(ctx.siteId, ctx.draftSource, portfolioDraftService, catalogErrors);
   const previousVersionNumber = await maybeSavePreEditVersion(
     ctx,
     portfolioDraftService,
     catalogErrors
   );
-  const updated = await portfolioDraftService.updateDraftPortfolio(ctx.siteId, {
-    sections: normalized,
-  });
+  const updated = await portfolioDraftService.updateDraftPortfolio(
+    ctx.siteId,
+    { sections: normalized },
+    addSectionDraftUpdateOptions(newSectionId)
+  );
   if (!updated) {
     throw catalogErrors.notFound();
   }

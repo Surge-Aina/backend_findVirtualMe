@@ -18,6 +18,8 @@ const {
 } = require("../../shared/publicTestimonials");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const { isMcpProfileSectionEditEnabled } = require("../../shared/config/mcpProfileSectionEdit");
+const { isMcpAddSectionPrevalidationFixEnabled } = require("../../shared/config/mcpAddSectionPrevalidationFix");
+const { isPortfolioEditPrevalidationEnabled } = require("../../shared/config/portfolioEditPrevalidation");
 const {
   buildMcpDraftWriteContext,
   assertMcpOwnedSite,
@@ -43,6 +45,39 @@ const editErrors = {
   validation: (message, details) =>
     new ProfileSectionEditError(400, "validation_error", message, details),
 };
+
+function mapPortfolioValidationToProfileEdit(err) {
+  if (err?.name === "PortfolioValidationError") {
+    throw editErrors.validation(err.message || "Invalid sections", {
+      field: "sections",
+      code: err.code,
+      ...(err.details && typeof err.details === "object" ? err.details : {}),
+    });
+  }
+  throw err;
+}
+
+async function prevalidateMcpAddSectionsUpdate(siteId, sections, newSectionId) {
+  if (!isMcpAddSectionPrevalidationFixEnabled() || !isPortfolioEditPrevalidationEnabled()) {
+    return;
+  }
+  try {
+    await portfolioDraftService.validatePortfolioMutationInMemory(
+      siteId,
+      { sections },
+      { allowedNewSectionId: newSectionId, mcp: true }
+    );
+  } catch (err) {
+    mapPortfolioValidationToProfileEdit(err);
+  }
+}
+
+function addSectionDraftUpdateOptions(newSectionId) {
+  if (!isMcpAddSectionPrevalidationFixEnabled()) {
+    return {};
+  }
+  return { allowedNewSectionId: newSectionId };
+}
 
 const ARRAY_REPLACE_KEYS = new Set(["items", "steps", "tools", "metrics"]);
 
@@ -302,15 +337,18 @@ async function addSiteProfileSection({ auth, siteId, type, position, fields, onl
     throw editErrors.validation(err.message || "Invalid sections", { field: "sections" });
   }
 
+  await prevalidateMcpAddSectionsUpdate(ctx.siteId, normalized, newSectionId);
   await ensureMcpDraftAfterValidation(ctx.siteId, ctx.draftSource, portfolioDraftService, editErrors);
   const previousVersionNumber = await maybeSavePreEditVersion(
     ctx,
     portfolioDraftService,
     editErrors
   );
-  const updated = await portfolioDraftService.updateDraftPortfolio(ctx.siteId, {
-    sections: normalized,
-  });
+  const updated = await portfolioDraftService.updateDraftPortfolio(
+    ctx.siteId,
+    { sections: normalized },
+    addSectionDraftUpdateOptions(newSectionId)
+  );
   if (!updated) {
     throw editErrors.notFound();
   }

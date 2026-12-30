@@ -474,7 +474,7 @@ async function getBaselineSectionList(portfolioId) {
   return baseline?.sections || [];
 }
 
-async function buildSanitizedUpdate(portfolioId, updates, template) {
+async function buildSanitizedUpdate(portfolioId, updates, template, options = {}) {
   const sanitized = {};
   for (const key of EDITABLE_KEYS) {
     if (updates[key] !== undefined) sanitized[key] = updates[key];
@@ -510,19 +510,24 @@ async function buildSanitizedUpdate(portfolioId, updates, template) {
     sanitized.navBrand = svc.normalizeNavBrand(sanitized.navBrand);
   }
 
+  if (sanitized.sections !== undefined && options.allowedNewSectionId != null) {
+    const baselineSections = await getBaselineSectionList(portfolioId);
+    assertSectionIdsInSectionsUpdate(sanitized.sections, baselineSections, options);
+  }
+
   return sanitized;
 }
 
-function validatePreviewForDraftWrite(preview, template, baseline) {
+function validatePreviewForDraftWrite(preview, template, baseline, options = {}) {
   const baselineSections = baseline?.sections || [];
 
   if (preview.sections !== undefined) {
-    assertSectionIdsInSectionsUpdate(preview.sections, baselineSections);
+    assertSectionIdsInSectionsUpdate(preview.sections, baselineSections, options);
     preview.sections = ps().normalizeSections(preview.sections, {
       template,
       allowEmpty: true,
     });
-    assertSectionIdsInSectionsUpdate(preview.sections, baselineSections);
+    assertSectionIdsInSectionsUpdate(preview.sections, baselineSections, options);
   }
 
   const sectionCount = (preview.sections ?? baselineSections).length;
@@ -570,7 +575,8 @@ async function validatePortfolioMutationInMemory(portfolioId, updates, options =
   const sanitized = await buildSanitizedUpdate(
     portfolioId,
     mutationUpdates,
-    published.template
+    published.template,
+    options
   );
   const preview = {
     ...baseline,
@@ -579,7 +585,7 @@ async function validatePortfolioMutationInMemory(portfolioId, updates, options =
   if (sanitized.sections !== undefined) {
     preview.sections = sanitized.sections;
   }
-  validatePreviewForDraftWrite(preview, published.template, baseline);
+  validatePreviewForDraftWrite(preview, published.template, baseline, options);
   return mutationUpdates;
 }
 
@@ -618,7 +624,7 @@ async function updateDraftPortfolio(portfolioId, updates, options = {}) {
   const draft = await ensureDraft(portfolioId);
   if (!draft) return null;
 
-  const sanitized = await buildSanitizedUpdate(portfolioId, mutationUpdates, published.template);
+  const sanitized = await buildSanitizedUpdate(portfolioId, mutationUpdates, published.template, options);
   await applySanitizedToDraft(draft, sanitized);
   if (sanitized.visibility !== undefined) {
     await Portfolio.updateOne({ _id: portfolioId }, { $set: { visibilitySetByOwner: true } });
