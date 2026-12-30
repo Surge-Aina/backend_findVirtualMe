@@ -211,18 +211,33 @@ function assertFullSectionReorder(orderedIds, sections) {
   }
 }
 
-function assertSectionIdsInSectionsUpdate(sections, baselineSections) {
+function assertSectionIdsInSectionsUpdate(sections, baselineSections, options = {}) {
   if (!Array.isArray(sections)) return;
   const baselineIds = new Set((baselineSections || []).map((s) => sectionIdStr(s)).filter(Boolean));
+  const allowedNew =
+    options.allowedNewSectionId != null ? String(options.allowedNewSectionId) : null;
+  let allowedNewCount = 0;
+
+  if (allowedNew && baselineIds.has(allowedNew)) {
+    throw portfolioValidationError("Section not found", { code: "INVALID_SECTION_ID" });
+  }
+
   for (const section of sections) {
     const id = sectionIdStr(section);
     if (!id) continue;
     if (!mongoose.isValidObjectId(id)) {
       throw portfolioValidationError("Section not found", { code: "INVALID_SECTION_ID" });
     }
-    if (!baselineIds.has(id)) {
-      throw portfolioValidationError("Section not found", { code: "INVALID_SECTION_ID" });
+    if (baselineIds.has(id)) continue;
+    if (allowedNew && id === allowedNew) {
+      allowedNewCount += 1;
+      continue;
     }
+    throw portfolioValidationError("Section not found", { code: "INVALID_SECTION_ID" });
+  }
+
+  if (allowedNew && allowedNewCount !== 1) {
+    throw portfolioValidationError("Section not found", { code: "INVALID_SECTION_ID" });
   }
   const maxSections = portfolioService().MAX_PORTFOLIO_SECTIONS;
   if (sections.length > maxSections) {
