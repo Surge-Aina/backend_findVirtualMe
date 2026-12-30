@@ -49,15 +49,15 @@ class SiteToolsError extends Error {
 
 function siteToolsErrorFromPortfolioValidation(err) {
   if (err.code === "DUPLICATE_SLUG" || err.code === "conflict") {
-    return new SiteToolsError(409, "conflict", "slug already in use", {
+    return new SiteToolsError(err.status || 409, "conflict", err.message || "slug already in use", {
       field: "slug",
       ...(err.details || {}),
     });
   }
-  if (err.code === "INVALID_SLUG") {
+  if (err.code === "RESERVED_SLUG" || err.code === "INVALID_SLUG") {
     return new SiteToolsError(400, "validation_error", err.message, {
       field: "slug",
-      code: err.code,
+      ...(err.code === "RESERVED_SLUG" ? { reason: "reserved" } : {}),
       ...(err.details || {}),
     });
   }
@@ -515,20 +515,11 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
 
   if (isPortfolioEditPrevalidationEnabled()) {
     try {
-      const baseline = await portfolioDraftService.getBaselinePortfolioDoc(siteId);
-      const validated = await applyPortfolioSettingsValidation(siteId, settings, baseline, {
+      const validated = await portfolioDraftService.validatePortfolioMutationInMemory(siteId, settings, {
         mcp: source === "mcp",
       });
       for (const key of Object.keys(settings)) delete settings[key];
       Object.assign(settings, validated);
-      const publishedTemplate = await Portfolio.findById(siteId).select("template").lean();
-      if (publishedTemplate?.template) {
-        await portfolioDraftService.validateMutationBeforeDraft(
-          siteId,
-          settings,
-          publishedTemplate.template
-        );
-      }
     } catch (err) {
       if (err?.name === "PortfolioValidationError") {
         throw siteToolsErrorFromPortfolioValidation(err);
@@ -550,8 +541,11 @@ async function updateSiteSettings({ ownerId, siteId, settings, source = "api" })
   try {
     await portfolioService.updatePortfolio(siteId, settings, { mcp: source === "mcp" });
   } catch (err) {
-    if (isPortfolioEditPrevalidationEnabled() && err?.name === "PortfolioValidationError") {
-      throw siteToolsErrorFromPortfolioValidation(err);
+    if (err?.name === "PortfolioValidationError") {
+      if (isPortfolioEditPrevalidationEnabled()) {
+        throw siteToolsErrorFromPortfolioValidation(err);
+      }
+      throw new SiteToolsError(400, "validation_error", err.message, err.details || {});
     }
     if (err?.code === 11000) {
       throw new SiteToolsError(409, "conflict", "slug already in use", { field: "slug" });

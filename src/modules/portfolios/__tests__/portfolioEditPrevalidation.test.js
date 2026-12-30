@@ -142,17 +142,18 @@ describe("portfolio edit prevalidation", () => {
         code: "INVALID_SECTION_ORDER",
       });
       expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
     });
 
-    it("rejects unknown section ids before creating a draft", async () => {
+    it("returns null for unknown section updates without creating a draft or version", async () => {
       const owner = await createOwner();
       const site = await createPortfolio(owner._id);
       const bogusId = new mongoose.Types.ObjectId();
 
-      await expect(
-        portfolioService.updateSection(site._id, bogusId, { headline: "x" })
-      ).rejects.toMatchObject({ code: "INVALID_SECTION_ID" });
+      const result = await portfolioService.updateSection(site._id, bogusId, { headline: "x" });
+      expect(result).toBeNull();
       expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
     });
 
     it("rejects a 25th section before creating a draft", async () => {
@@ -222,6 +223,25 @@ describe("portfolio edit prevalidation", () => {
       ).rejects.toMatchObject({ status: 400, code: "validation_error" });
     });
 
+    it("includes slug field and reason for reserved MCP slug updates", async () => {
+      const owner = await createOwner();
+      const site = await createPortfolio(owner._id);
+
+      await expect(
+        updateSiteSettings({
+          ownerId: owner._id,
+          siteId: site._id,
+          source: "mcp",
+          settings: { slug: "mcp" },
+        })
+      ).rejects.toMatchObject({
+        status: 400,
+        code: "validation_error",
+        details: { field: "slug", reason: "reserved" },
+      });
+      expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+
     it("rejects invalid section reorder with INVALID_SECTION_ORDER", async () => {
       const owner = await createOwner();
       const site = await createPortfolio(owner._id);
@@ -234,6 +254,39 @@ describe("portfolio edit prevalidation", () => {
         code: "INVALID_SECTION_ORDER",
       });
       expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
+      expect(await PortfolioVersion.countDocuments({ portfolioId: site._id })).toBe(0);
+    });
+  });
+
+  describe("flag off site tools parity", () => {
+    beforeEach(() => {
+      process.env[FLAG] = "false";
+    });
+
+    it("maps downstream PortfolioValidationError to validation_error like main", async () => {
+      const owner = await createOwner();
+      const site = await createPortfolio(owner._id);
+      const spy = jest.spyOn(portfolioService, "updatePortfolio").mockRejectedValueOnce(
+        new portfolioService.PortfolioValidationError("downstream validation failed", {
+          code: "SYNTHETIC",
+          details: { field: "title" },
+        })
+      );
+
+      await expect(
+        updateSiteSettings({
+          ownerId: owner._id,
+          siteId: site._id,
+          source: "mcp",
+          settings: { title: "Ok title" },
+        })
+      ).rejects.toMatchObject({
+        status: 400,
+        code: "validation_error",
+        message: "downstream validation failed",
+        details: { field: "title" },
+      });
+      spy.mockRestore();
     });
   });
 

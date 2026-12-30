@@ -512,8 +512,28 @@ async function buildSanitizedUpdate(portfolioId, updates, template) {
   return sanitized;
 }
 
-async function validateMutationBeforeDraft(portfolioId, updates, template) {
-  await buildSanitizedUpdate(portfolioId, updates, template);
+async function validatePortfolioMutationInMemory(portfolioId, updates, options = {}) {
+  const published = await Portfolio.findById(portfolioId).select("template").lean();
+  if (!published) {
+    throw portfolioValidationError("Portfolio not found", { code: "NOT_FOUND", status: 404 });
+  }
+  const baseline = await getBaselinePortfolioDoc(portfolioId);
+  const mutationUpdates = await applyPortfolioSettingsValidation(portfolioId, updates, baseline, {
+    mcp: Boolean(options.mcp),
+  });
+  const sanitized = await buildSanitizedUpdate(
+    portfolioId,
+    mutationUpdates,
+    published.template
+  );
+  const preview = {
+    ...baseline,
+    ...sanitized,
+  };
+  if (sanitized.sections !== undefined) {
+    preview.sections = sanitized.sections;
+  }
+  return mutationUpdates;
 }
 
 async function applySanitizedToDraft(draft, sanitized) {
@@ -545,11 +565,7 @@ async function updateDraftPortfolio(portfolioId, updates, options = {}) {
 
   let mutationUpdates = updates;
   if (isPortfolioEditPrevalidationEnabled()) {
-    const baseline = await getBaselinePortfolioDoc(portfolioId);
-    mutationUpdates = await applyPortfolioSettingsValidation(portfolioId, updates, baseline, {
-      mcp: Boolean(options.mcp),
-    });
-    await buildSanitizedUpdate(portfolioId, mutationUpdates, published.template);
+    mutationUpdates = await validatePortfolioMutationInMemory(portfolioId, updates, options);
   }
 
   const draft = await ensureDraft(portfolioId);
@@ -571,7 +587,7 @@ async function updateDraftSection(portfolioId, sectionId, data) {
     const baselineSections = await getBaselineSectionList(portfolioId);
     const baselineSection = findSection(baselineSections, sectionId);
     if (!baselineSection) {
-      throw portfolioValidationError("Section not found", { code: "INVALID_SECTION_ID" });
+      return null;
     }
     ps().validateSectionData(baselineSection.type, data);
   }
@@ -1042,7 +1058,7 @@ module.exports = {
   getOwnerDraft,
   getSectionsForMcpValidation,
   getBaselinePortfolioDoc,
-  validateMutationBeforeDraft,
+  validatePortfolioMutationInMemory,
   publishDraft,
   recordWriteVersion,
   listVersions,
