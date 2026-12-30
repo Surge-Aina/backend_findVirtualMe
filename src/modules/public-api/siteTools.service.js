@@ -26,6 +26,7 @@ const { isMcpDraftReadinessEnabled } = require("../../shared/config/mcpDraftRead
 const { isMcpSiteDesignSettingsEnabled } = require("../../shared/config/mcpSiteDesignSettings");
 const { isMcpContentPrevalidationEnabled } = require("../../shared/config/mcpContentPrevalidation");
 const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
+const { isSitePublishStateEnabled } = require("../../shared/config/sitePublishState");
 const { withMcpVersionFields } = require("./mcpDraftWriteHelpers");
 const {
   computeDraftReadinessContext,
@@ -559,10 +560,22 @@ async function listSiteVersions({ ownerId, siteId, limit }) {
     const capped = Math.min(Math.floor(parsed), 100);
     versions = versions.slice(0, capped);
   }
-  return {
+  const response = {
     siteId: String(siteId),
     versions,
   };
+  if (isSitePublishStateEnabled()) {
+    const state = await portfolioDraftService.getSitePublishState(siteId);
+    response.versions = versions.map((version) => ({
+      ...version,
+      isPublished:
+        state.publishedVersionNumber != null &&
+        version.versionNumber === state.publishedVersionNumber,
+    }));
+    response.publishedVersionNumber = state.publishedVersionNumber;
+    response.hasUnpublishedChanges = state.hasUnpublishedChanges;
+  }
+  return response;
 }
 
 function sectionListTitle(section) {
@@ -831,7 +844,7 @@ async function getSiteStatus({ ownerId, siteId }) {
   const latestVersionNumber = versions.length > 0 ? versions[0].versionNumber : null;
   const slug = typeof portfolio.slug === "string" ? portfolio.slug.trim().toLowerCase() : "";
 
-  return {
+  const status = {
     siteId: String(siteId),
     slug,
     published: portfolio.visibility === "public",
@@ -840,6 +853,13 @@ async function getSiteStatus({ ownerId, siteId }) {
     domains: domains.get(String(siteId)) || [],
     latestVersionNumber,
   };
+  if (isSitePublishStateEnabled()) {
+    const publishState = await portfolioDraftService.getSitePublishState(siteId);
+    status.publishedVersionNumber = publishState.publishedVersionNumber;
+    status.hasUnpublishedChanges = publishState.hasUnpublishedChanges;
+    status.changedFields = publishState.changedFields;
+  }
+  return status;
 }
 
 function mapVersionDiffError(err) {

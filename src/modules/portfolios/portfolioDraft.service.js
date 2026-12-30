@@ -6,6 +6,7 @@ const { notifySitePublished, notifyBusinessProfileUpdated } = require("../public
 const { isVersionRestoreStabilityEnabled } = require("../../shared/config/versionRestoreStability");
 const { isVersionRevertBackupEnabled } = require("../../shared/config/versionRevertBackup");
 const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
+const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const MAX_VERSIONS_PER_SITE = 20;
 
 function portfolioService() {
@@ -242,6 +243,69 @@ function versionSnapshotsEqual(a, b) {
   const left = normalizeVersionSnapshotForCompare(a);
   const right = normalizeVersionSnapshotForCompare(b);
   return JSON.stringify(left) === JSON.stringify(right);
+}
+
+const SNAPSHOT_COMPARE_FIELDS = [
+  "title",
+  "slug",
+  "visibility",
+  "hideBranding",
+  "socialLinks",
+  "themeId",
+  "themeTokens",
+  "layoutMode",
+  "pageBannerDefaults",
+  "navBrand",
+  "subUserSettings",
+  "sections",
+];
+
+function changedSnapshotFieldNames(publishedSnapshot, draftSnapshot) {
+  const left = normalizeVersionSnapshotForCompare(publishedSnapshot);
+  const right = normalizeVersionSnapshotForCompare(draftSnapshot);
+  if (!left || !right) return [];
+  return SNAPSHOT_COMPARE_FIELDS.filter(
+    (field) => JSON.stringify(left[field]) !== JSON.stringify(right[field])
+  );
+}
+
+async function getSitePublishState(portfolioId) {
+  const portfolio = await Portfolio.findById(portfolioId)
+    .select("publishedVersionNumber")
+    .lean();
+  const rawPublished = portfolio?.publishedVersionNumber;
+  const publishedVersionNumber =
+    rawPublished && Number(rawPublished) > 0 ? Number(rawPublished) : null;
+
+  if (!isSiteDraftsEnabled()) {
+    return {
+      publishedVersionNumber,
+      hasUnpublishedChanges: false,
+      changedFields: [],
+    };
+  }
+
+  const draft = await PortfolioDraft.findOne({ portfolioId }).lean();
+  if (!draft) {
+    return {
+      publishedVersionNumber,
+      hasUnpublishedChanges: false,
+      changedFields: [],
+    };
+  }
+
+  const publishedDoc = await Portfolio.findById(portfolioId).lean();
+  const publishedSnapshot = extractSnapshotFromDoc(publishedDoc);
+  const draftSnapshot = extractSnapshotFromDoc(draft);
+  const hasUnpublishedChanges = !versionSnapshotsEqual(publishedSnapshot, draftSnapshot);
+
+  return {
+    publishedVersionNumber,
+    hasUnpublishedChanges,
+    changedFields: hasUnpublishedChanges
+      ? changedSnapshotFieldNames(publishedSnapshot, draftSnapshot)
+      : [],
+  };
 }
 
 async function latestStoredVersionSnapshot(portfolioId) {
@@ -892,4 +956,5 @@ module.exports = {
   draftMutationPortfolioResponse,
   deleteDraftAndVersionsForSite,
   insertVersionRecord,
+  getSitePublishState,
 };
