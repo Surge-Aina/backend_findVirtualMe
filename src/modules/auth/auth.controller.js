@@ -11,7 +11,7 @@ const {
 } = require("../account-teams/workspaceProvisioning.service");
 const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
 const { isAuthUsernameLoginEnabled } = require("../../shared/config/authUsernameLogin");
-const { errorDetailForLogCore } = require("../../shared/logging/logSafeError");
+const { errorDetailForLogAuthUsernameLogin } = require("../../shared/logging/logSafeError");
 
 function hasValidEmailShape(email) {
   const trimmed = email.trim();
@@ -172,7 +172,7 @@ exports.signupUser = async (req, res) => {
         message: field === "username" ? "Username already in use" : "User already exists",
       });
     }
-    console.error("signup_error", errorDetailForLogCore(err));
+    console.error("signup_error", errorDetailForLogAuthUsernameLogin(err));
     res.status(500).json({ error: "internal_error" });
   }
 };
@@ -269,7 +269,7 @@ exports.loginUser = async (req, res) => {
 
     res.status(201).json(buildLoginSuccessPayload(user));
   } catch (err) {
-    console.error("login_error", errorDetailForLogCore(err));
+    console.error("login_error", errorDetailForLogAuthUsernameLogin(err));
     res.status(500).json({ message: "error loggin in" });
   }
 };

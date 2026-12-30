@@ -136,6 +136,32 @@ describe("auth username login (flag on)", () => {
     expect(res.body.message).toBe("Invalid credentials");
   });
 
+  it("scrubs signup errors in logs when core safe logging is off", async () => {
+    const savedCore = process.env.FEATURE_SAFE_ERROR_LOGGING_CORE_ENABLED;
+    delete process.env.FEATURE_SAFE_ERROR_LOGGING_CORE_ENABLED;
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const sensitive = new Error("signup failed token=abc123 for user@example.test");
+    jest.spyOn(User.prototype, "save").mockRejectedValueOnce(sensitive);
+
+    const res = await request(app).post("/api/auth/signup").send({
+      name: "Synth",
+      username: `u_${nonce()}`,
+      email: `signup_${nonce()}@example.test`,
+      password: "synthetic-password",
+    });
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: "internal_error" });
+    const logged = spy.mock.calls.map((c) => JSON.stringify(c)).join(" ");
+    expect(logged).not.toMatch(/user@example\.test/);
+    expect(logged).not.toMatch(/token=abc123/);
+
+    spy.mockRestore();
+    User.prototype.save.mockRestore();
+    if (savedCore === undefined) delete process.env.FEATURE_SAFE_ERROR_LOGGING_CORE_ENABLED;
+    else process.env.FEATURE_SAFE_ERROR_LOGGING_CORE_ENABLED = savedCore;
+  });
+
   it("logs safely and returns generic 500 on unexpected login failure", async () => {
     const spy = jest.spyOn(console, "error").mockImplementation(() => {});
     jest.spyOn(User, "findOne").mockRejectedValueOnce(new Error("db blowup with secret@example.test"));
@@ -149,7 +175,7 @@ describe("auth username login (flag on)", () => {
     expect(res.body.message).toBe("error loggin in");
     const logged = spy.mock.calls.map((c) => JSON.stringify(c)).join(" ");
     expect(logged).not.toMatch(/secret@example\.test/);
-    expect(logged).not.toMatch(/db blowup/);
+    expect(logged).toMatch(/\[REDACTED_EMAIL\]/);
 
     spy.mockRestore();
     User.findOne.mockRestore();
