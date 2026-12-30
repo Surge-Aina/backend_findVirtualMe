@@ -5,6 +5,7 @@ const portfolioDraftService = require("../portfolios/portfolioDraft.service");
 const { getDefaultSections } = require("../portfolios/models/templateDefaults");
 const { getBlockTypesForTemplate } = require("../portfolios/models/blockTypes");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
+const { isPortfolioLegacySectionCompatEnabled } = require("../../shared/config/portfolioLegacySectionCompat");
 const { isMcpSectionCatalogWritesEnabled } = require("../../shared/config/mcpSectionCatalogWrites");
 const { isMcpAddSectionPrevalidationFixEnabled } = require("../../shared/config/mcpAddSectionPrevalidationFix");
 const { isPortfolioEditPrevalidationEnabled } = require("../../shared/config/portfolioEditPrevalidation");
@@ -209,6 +210,9 @@ async function addSiteSection({ auth, siteId, type, position, onlySiteId }) {
     normalized = portfolioService.normalizeSections(working, {
       template: resolved.template,
       allowEmpty: true,
+      baselineStoredSections: isPortfolioLegacySectionCompatEnabled()
+        ? resolved.sections
+        : undefined,
     });
   } catch (err) {
     throw catalogErrors.validation(err.message || "Invalid sections", { field: "sections" });
@@ -282,6 +286,29 @@ async function removeSiteSection({ auth, siteId, sectionId, confirm, onlySiteId 
     throw catalogErrors.validation("Cannot remove the last section", { field: "sectionId" });
   }
 
+  const working = resolved.sections
+    .filter((s) => String(s._id) !== String(sectionId))
+    .map(cloneSectionRow);
+
+  const normalizeRemaining = () => {
+    try {
+      return portfolioService.normalizeSections(working, {
+        template: resolved.template,
+        allowEmpty: false,
+        baselineStoredSections: isPortfolioLegacySectionCompatEnabled()
+          ? resolved.sections
+          : undefined,
+      });
+    } catch (err) {
+      throw catalogErrors.validation(err.message || "Invalid sections", { field: "sections" });
+    }
+  };
+
+  let normalized;
+  if (isPortfolioLegacySectionCompatEnabled()) {
+    normalized = normalizeRemaining();
+  }
+
   await ensureMcpDraftAfterValidation(ctx.siteId, ctx.draftSource, portfolioDraftService, catalogErrors);
 
   const previousVersionNumber = await recordMcpDraftVersion(ctx, portfolioDraftService);
@@ -289,18 +316,8 @@ async function removeSiteSection({ auth, siteId, sectionId, confirm, onlySiteId 
     throw catalogErrors.internal("Could not record version snapshot");
   }
 
-  const working = resolved.sections
-    .filter((s) => String(s._id) !== String(sectionId))
-    .map(cloneSectionRow);
-
-  let normalized;
-  try {
-    normalized = portfolioService.normalizeSections(working, {
-      template: resolved.template,
-      allowEmpty: false,
-    });
-  } catch (err) {
-    throw catalogErrors.validation(err.message || "Invalid sections", { field: "sections" });
+  if (!isPortfolioLegacySectionCompatEnabled()) {
+    normalized = normalizeRemaining();
   }
 
   const updated = await portfolioDraftService.updateDraftPortfolio(ctx.siteId, {

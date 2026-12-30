@@ -8,6 +8,12 @@ const { isVersionRevertBackupEnabled } = require("../../shared/config/versionRev
 const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
 const { isPortfolioEditPrevalidationEnabled } = require("../../shared/config/portfolioEditPrevalidation");
+const { isPortfolioLegacySectionCompatEnabled } = require("../../shared/config/portfolioLegacySectionCompat");
+const {
+  isStoredLegacySection,
+  legacyCompatError,
+  isLegacyStoredLayoutMode,
+} = require("./legacySectionCompat");
 const {
   applyPortfolioSettingsValidation,
   assertFullSectionReorder,
@@ -44,6 +50,10 @@ const EDITABLE_KEYS = [
 
 function cloneJson(value) {
   return JSON.parse(JSON.stringify(value ?? {}));
+}
+
+function legacyCompatDraftSaveOptions() {
+  return isPortfolioLegacySectionCompatEnabled() ? { validateModifiedOnly: true } : undefined;
 }
 
 function sectionIdStr(section) {
@@ -142,7 +152,10 @@ async function ensureDraft(portfolioId, { source = "owner" } = {}) {
     })),
   });
   try {
-    await draft.save();
+    const createOpts = isPortfolioLegacySectionCompatEnabled()
+      ? { validateBeforeSave: false }
+      : undefined;
+    await draft.save(createOpts);
     return draft;
   } catch (err) {
     if (err.code === 11000) {
@@ -164,7 +177,7 @@ async function ensureDraftForSource(portfolioId, source) {
   if (draft) {
     draft.source = source;
     draft.approvalState = "pending_owner";
-    await draft.save();
+    await draft.save(legacyCompatDraftSaveOptions());
     return draft;
   }
 
@@ -172,7 +185,7 @@ async function ensureDraftForSource(portfolioId, source) {
   if (created && created.source !== source) {
     created.source = source;
     created.approvalState = "pending_owner";
-    await created.save();
+    await created.save(legacyCompatDraftSaveOptions());
   }
   return created;
 }
@@ -444,7 +457,7 @@ async function insertVersionRecord(portfolioId, ownerId, draft, versionSnapshot)
   for (let attempt = 0; attempt < MAX_PUBLISH_VERSION_RETRIES; attempt += 1) {
     const versionNumber = await getNextVersionNumber(portfolioId);
     try {
-      await PortfolioVersion.create({
+      const versionDoc = new PortfolioVersion({
         portfolioId,
         versionNumber,
         publishedAt: new Date(),
@@ -452,6 +465,7 @@ async function insertVersionRecord(portfolioId, ownerId, draft, versionSnapshot)
         source: draft.source || "owner",
         snapshot: versionSnapshot,
       });
+      await savePortfolioVersionRecord(versionDoc, portfolioId, versionSnapshot);
       return versionNumber;
     } catch (err) {
       if (err.code === 11000 && attempt < MAX_PUBLISH_VERSION_RETRIES - 1) {
@@ -469,12 +483,69 @@ async function getBaselinePortfolioDoc(portfolioId) {
   return Portfolio.findById(portfolioId).lean();
 }
 
+function versionValidateErrorPaths(syncError) {
+  return syncError?.errors ? Object.keys(syncError.errors) : [];
+}
+
+function isSnapshotLayoutModeEnumValidationError(syncError) {
+  const err = syncError?.errors?.["snapshot.layoutMode"];
+  return Boolean(err && err.kind === "enum");
+}
+
+async function mayIgnoreLegacySnapshotLayoutModeEnum(portfolioId, versionSnapshot, syncError) {
+  if (!isPortfolioLegacySectionCompatEnabled() || !syncError) {
+    return false;
+  }
+  if (!isSnapshotLayoutModeEnumValidationError(syncError)) {
+    return false;
+  }
+  const otherPaths = versionValidateErrorPaths(syncError).filter(
+    (path) => path !== "snapshot.layoutMode"
+  );
+  if (otherPaths.length > 0) {
+    return false;
+  }
+  const baseline = await getBaselinePortfolioDoc(portfolioId);
+  const storedLayout =
+    baseline?.layoutMode !== undefined && baseline?.layoutMode !== null && baseline?.layoutMode !== ""
+      ? String(baseline.layoutMode).trim()
+      : "";
+  const snapLayout =
+    versionSnapshot?.layoutMode !== undefined && versionSnapshot?.layoutMode !== null
+      ? String(versionSnapshot.layoutMode).trim()
+      : "";
+  if (!isLegacyStoredLayoutMode(storedLayout) || storedLayout !== snapLayout) {
+    return false;
+  }
+  return true;
+}
+
+async function savePortfolioVersionRecord(versionDoc, portfolioId, versionSnapshot) {
+  const syncError = versionDoc.validateSync();
+  if (!syncError) {
+    await versionDoc.save();
+    return;
+  }
+  if (await mayIgnoreLegacySnapshotLayoutModeEnum(portfolioId, versionSnapshot, syncError)) {
+    await versionDoc.save({ validateBeforeSave: false });
+    return;
+  }
+  throw syncError;
+}
+
 async function getBaselineSectionList(portfolioId) {
   const baseline = await getBaselinePortfolioDoc(portfolioId);
   return baseline?.sections || [];
 }
 
 async function buildSanitizedUpdate(portfolioId, updates, template, options = {}) {
+  const { baseline } = options;
+  const baselineSections =
+    isPortfolioLegacySectionCompatEnabled() &&
+    updates.sections !== undefined &&
+    baseline?.sections
+      ? baseline.sections
+      : undefined;
   const sanitized = {};
   for (const key of EDITABLE_KEYS) {
     if (updates[key] !== undefined) sanitized[key] = updates[key];
@@ -491,6 +562,7 @@ async function buildSanitizedUpdate(portfolioId, updates, template, options = {}
       template,
       requestedCapability: updates.requestedCapability,
       allowEmpty: true,
+      baselineStoredSections: baselineSections,
     });
   }
 
@@ -520,23 +592,31 @@ async function buildSanitizedUpdate(portfolioId, updates, template, options = {}
 
 function validatePreviewForDraftWrite(preview, template, baseline, options = {}) {
   const baselineSections = baseline?.sections || [];
+  const legacyCompat = isPortfolioLegacySectionCompatEnabled();
+  const updateKeys = options.updateKeys || [];
+  const sectionsSupplied = updateKeys.includes("sections");
+  const shouldProcessSections =
+    preview.sections !== undefined && (!legacyCompat || sectionsSupplied);
 
-  if (preview.sections !== undefined) {
+  if (shouldProcessSections) {
     assertSectionIdsInSectionsUpdate(preview.sections, baselineSections, options);
     preview.sections = ps().normalizeSections(preview.sections, {
       template,
       allowEmpty: true,
+      baselineStoredSections: legacyCompat ? baselineSections : undefined,
     });
     assertSectionIdsInSectionsUpdate(preview.sections, baselineSections, options);
   }
 
-  const sectionCount = (preview.sections ?? baselineSections).length;
-  const maxSections = ps().MAX_PORTFOLIO_SECTIONS;
-  if (sectionCount > maxSections) {
-    throw portfolioValidationError(`sections exceed the maximum of ${maxSections}`, {
-      code: "SECTION_LIMIT_EXCEEDED",
-      details: { maxSections, received: sectionCount },
-    });
+  if (!legacyCompat || sectionsSupplied) {
+    const sectionCount = (preview.sections ?? baselineSections).length;
+    const maxSections = ps().MAX_PORTFOLIO_SECTIONS;
+    if (sectionCount > maxSections) {
+      throw portfolioValidationError(`sections exceed the maximum of ${maxSections}`, {
+        code: "SECTION_LIMIT_EXCEEDED",
+        details: { maxSections, received: sectionCount },
+      });
+    }
   }
 
   const probe = new PortfolioDraft({
@@ -552,9 +632,18 @@ function validatePreviewForDraftWrite(preview, template, baseline, options = {})
     pageBannerDefaults: preview.pageBannerDefaults ?? {},
     navBrand: preview.navBrand ?? {},
     subUserSettings: preview.subUserSettings ?? {},
-    sections: preview.sections ?? baselineSections,
+    sections:
+      !legacyCompat || sectionsSupplied ? preview.sections ?? baselineSections : undefined,
   });
-  const syncError = probe.validateSync();
+
+  const draftPaths = PortfolioDraft.schema.paths;
+  let syncError = null;
+  if (legacyCompat) {
+    const pathsToValidate = updateKeys.filter((key) => draftPaths[key]);
+    syncError = pathsToValidate.length > 0 ? probe.validateSync(pathsToValidate) : null;
+  } else {
+    syncError = probe.validateSync();
+  }
   if (syncError) {
     throw portfolioValidationError(syncError.message, {
       code: "INVALID_PORTFOLIO_INPUT",
@@ -572,12 +661,10 @@ async function validatePortfolioMutationInMemory(portfolioId, updates, options =
   const mutationUpdates = await applyPortfolioSettingsValidation(portfolioId, updates, baseline, {
     mcp: Boolean(options.mcp),
   });
-  const sanitized = await buildSanitizedUpdate(
-    portfolioId,
-    mutationUpdates,
-    published.template,
-    options
-  );
+  const sanitized = await buildSanitizedUpdate(portfolioId, mutationUpdates, published.template, {
+    ...options,
+    baseline: isPortfolioLegacySectionCompatEnabled() ? baseline : undefined,
+  });
   const preview = {
     ...baseline,
     ...sanitized,
@@ -585,7 +672,10 @@ async function validatePortfolioMutationInMemory(portfolioId, updates, options =
   if (sanitized.sections !== undefined) {
     preview.sections = sanitized.sections;
   }
-  validatePreviewForDraftWrite(preview, published.template, baseline, options);
+  validatePreviewForDraftWrite(preview, published.template, baseline, {
+    ...options,
+    updateKeys: Object.keys(mutationUpdates),
+  });
   return mutationUpdates;
 }
 
@@ -595,7 +685,10 @@ async function applySanitizedToDraft(draft, sanitized) {
   }
   draft.source = draft.source || "owner";
   draft.approvalState = "pending_owner";
-  return draft.save();
+  const saveOpts = isPortfolioLegacySectionCompatEnabled()
+    ? { validateModifiedOnly: true }
+    : undefined;
+  return draft.save(saveOpts);
 }
 
 function rejectClientDraftMetadata(updates) {
@@ -621,10 +714,17 @@ async function updateDraftPortfolio(portfolioId, updates, options = {}) {
     mutationUpdates = await validatePortfolioMutationInMemory(portfolioId, updates, options);
   }
 
+  const baselineForWrite = isPortfolioLegacySectionCompatEnabled()
+    ? await getBaselinePortfolioDoc(portfolioId)
+    : null;
+
   const draft = await ensureDraft(portfolioId);
   if (!draft) return null;
 
-  const sanitized = await buildSanitizedUpdate(portfolioId, mutationUpdates, published.template, options);
+  const sanitized = await buildSanitizedUpdate(portfolioId, mutationUpdates, published.template, {
+    ...options,
+    ...(baselineForWrite ? { baseline: baselineForWrite } : {}),
+  });
   await applySanitizedToDraft(draft, sanitized);
   if (sanitized.visibility !== undefined) {
     await Portfolio.updateOne({ _id: portfolioId }, { $set: { visibilitySetByOwner: true } });
@@ -688,6 +788,7 @@ async function addDraftSection(portfolioId, blockType, data, order, options = {}
     );
     const previewSections = [
       ...baselineSections.map((s) => ({
+        _id: s._id,
         type: s.type,
         order: s.order,
         data: s.data,
@@ -703,6 +804,9 @@ async function addDraftSection(portfolioId, blockType, data, order, options = {}
     ps().normalizeSections(previewSections, {
       template: portfolio.template,
       allowEmpty: true,
+      baselineStoredSections: isPortfolioLegacySectionCompatEnabled()
+        ? baselineSections
+        : undefined,
     });
   }
 
@@ -724,9 +828,13 @@ async function addDraftSection(portfolioId, blockType, data, order, options = {}
   );
 
   draft.sections.push(section);
+  const baselineSectionsForWrite = isPortfolioLegacySectionCompatEnabled()
+    ? await getBaselineSectionList(portfolioId)
+    : undefined;
   draft.sections = ps().normalizeSections(draft.sections, {
     template: portfolio.template,
     allowEmpty: true,
+    baselineStoredSections: baselineSectionsForWrite,
   });
   draft.approvalState = "pending_owner";
   return draft.save();
@@ -778,7 +886,32 @@ async function reorderDraftSections(portfolioId, orderedIds) {
 async function setDraftSectionVisibility(portfolioId, sectionId, visible) {
   if (isPortfolioEditPrevalidationEnabled()) {
     const baselineSections = await getBaselineSectionList(portfolioId);
-    if (!findSection(baselineSections, sectionId)) return null;
+    const storedSection = findSection(baselineSections, sectionId);
+    if (!storedSection) {
+      return null;
+    }
+    if (
+      isPortfolioLegacySectionCompatEnabled() &&
+      Boolean(visible) &&
+      isStoredLegacySection(storedSection) &&
+      storedSection.visible === false
+    ) {
+      throw legacyCompatError("Cannot show a hidden legacy section", "LEGACY_SECTION_REVEAL", {
+        sectionId: String(sectionId),
+      });
+    }
+  } else if (isPortfolioLegacySectionCompatEnabled() && Boolean(visible)) {
+    const baselineSections = await getBaselineSectionList(portfolioId);
+    const storedSection = findSection(baselineSections, sectionId);
+    if (
+      storedSection &&
+      isStoredLegacySection(storedSection) &&
+      storedSection.visible === false
+    ) {
+      throw legacyCompatError("Cannot show a hidden legacy section", "LEGACY_SECTION_REVEAL", {
+        sectionId: String(sectionId),
+      });
+    }
   }
 
   const draft = await ensureDraft(portfolioId);
