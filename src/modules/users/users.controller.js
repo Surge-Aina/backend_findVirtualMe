@@ -15,7 +15,12 @@ const { assertPortfolioOwner } = require("../portfolios/portfolio.service");
 const { templateToPortfolioType } = require("../../shared/utils/templateToPortfolioType");
 const subscriptionAccess = require("../payments/subscription-access.service");
 const { compedHasPaidPlan, isCompedUser } = require("../../shared/utils/compedAccount");
-const { errorDetailForLogCore } = require("../../shared/logging/logSafeError");
+const { isOnboardingAccountValidationEnabled } = require("../../shared/config/onboardingAccountValidation");
+const { validateOnboardingAddUserPayload } = require("./onboardingAccountValidation");
+const {
+  errorDetailForLogCore,
+  errorDetailForLogOnboardingAccount,
+} = require("../../shared/logging/logSafeError");
 
 const SELF_UPDATE_FIELDS = [
   "firstName",
@@ -97,32 +102,42 @@ const stripeSecretkey =
 const stripe = new Stripe(stripeSecretkey);
 
 exports.addUser = async (req, res) => {
-  const { data } = req.body;
+  const onboardingValidationEnabled = isOnboardingAccountValidationEnabled();
+  const { data: rawData } = req.body || {};
   try {
-    if (!data) {
+    let data = rawData;
+    if (onboardingValidationEnabled) {
+      const validation = validateOnboardingAddUserPayload(req.body);
+      if (!validation.ok) {
+        return res.status(validation.status).json(validation.body);
+      }
+      data = validation.data;
+    } else if (!data) {
       return res.status(400).json({ message: "Data not sent" });
     }
-    const email = data.userInfo.email;
+
+    const userInfo = data.userInfo || {};
+    const email = userInfo.email;
     if (!email) {
       return res.status(400).json({ message: "Email is required" });
     }
-    const username = data.userInfo.username;
+    const username = userInfo.username;
     if (!username) {
       return res.status(400).json({ message: "Username is required" });
     }
 
-    const hashedPassword = await bcrypt.hash(data.userInfo.password, 10);
+    const hashedPassword = await bcrypt.hash(userInfo.password, 10);
 
     const userObj = {
-      firstName: data.userInfo.firstName,
-      lastName: data.userInfo.lastName,
+      firstName: userInfo.firstName,
+      lastName: userInfo.lastName,
       username: username,
-      email: data.userInfo.email,
-      phone: data.userInfo.phone,
-      location: data.userInfo.location,
-      bio: data.userInfo.bio,
-      businessName: data.userInfo.businessName,
-      tagline: data.userInfo.tagline,
+      email: userInfo.email,
+      phone: userInfo.phone,
+      location: userInfo.location,
+      bio: userInfo.bio,
+      businessName: userInfo.businessName,
+      tagline: userInfo.tagline,
       password: hashedPassword,
       goal: data.goal,
       industry: data.industry,
@@ -159,6 +174,13 @@ exports.addUser = async (req, res) => {
       }
     } catch (error) {
       if (error.code === 11000) {
+        if (onboardingValidationEnabled) {
+          const field = error.keyPattern?.username ? "username" : "email";
+          return res.status(409).json({
+            error: "conflict",
+            message: field === "username" ? "Username already in use" : "Email already in use",
+          });
+        }
         return res
           .status(400)
           .json({ message: "Email or username already exists (onboarding)" });
@@ -169,6 +191,16 @@ exports.addUser = async (req, res) => {
       user: serializeUser(onboardingUser, { includeEmail: true }),
     });
   } catch (error) {
+    if (onboardingValidationEnabled) {
+      if (error?.name === "ValidationError") {
+        return res.status(400).json({
+          error: "validation_error",
+          message: "Invalid user data",
+        });
+      }
+      console.error("add_user_error", errorDetailForLogOnboardingAccount(error));
+      return res.status(500).json({ error: "internal_error" });
+    }
     console.error("AddUser error:", errorDetailForLogCore(error));
     res.status(500).json({ message: error.message });
   }
