@@ -87,12 +87,10 @@ describe("password reset hardening", () => {
       process.env[FLAG] = "true";
     });
 
-    it("forgot-password matches mixed-case email and does not email google-only users", async () => {
+    it("forgot-password matches mixed-case email for local users", async () => {
       const localPart = `mix_${nonce()}`;
       const email = `${localPart}@example.test`;
       await createLocalUser(email);
-      const googleEmail = `google_${nonce()}@example.test`;
-      await createGoogleUser(googleEmail);
 
       const res = await request(app)
         .post("/api/auth/forgot-password")
@@ -103,21 +101,16 @@ describe("password reset hardening", () => {
         message: "If email exists, reset link sent",
       });
       expect(sendPasswordResetEmail).toHaveBeenCalled();
-
-      sendPasswordResetEmail.mockClear();
-      const googleRes = await request(app)
-        .post("/api/auth/forgot-password")
-        .send({ email: googleEmail });
-      expect(googleRes.status).toBe(200);
-      expect(googleRes.body.success).toBe(true);
-      expect(sendPasswordResetEmail).not.toHaveBeenCalled();
     });
 
-    it("returns generic success for invalid email shape without sending mail", async () => {
+    it("returns email required for invalid email shape without querying users", async () => {
+      const findSpy = jest.spyOn(User, "findOne");
       const res = await request(app).post("/api/auth/forgot-password").send({ email: "not-an-email" });
       expect(res.status).toBe(200);
-      expect(res.body.message).toBe("If email exists, reset link sent");
+      expect(res.body).toEqual({ success: false, message: "Email is required" });
       expect(sendPasswordResetEmail).not.toHaveBeenCalled();
+      expect(findSpy).not.toHaveBeenCalled();
+      findSpy.mockRestore();
     });
 
     it("consumes reset token atomically so reuse fails", async () => {
@@ -159,9 +152,14 @@ describe("password reset hardening", () => {
     });
   });
 
-  describe("flag off parity", () => {
+  describe.each([
+    ["unset", undefined],
+    ["false", "false"],
+    ["TRUE", "TRUE"],
+  ])("flag off parity (%s)", (_label, flagValue) => {
     beforeEach(() => {
-      delete process.env[FLAG];
+      if (flagValue === undefined) delete process.env[FLAG];
+      else process.env[FLAG] = flagValue;
     });
 
     it("keeps legacy forgot-password validation for empty email", async () => {
@@ -170,7 +168,7 @@ describe("password reset hardening", () => {
       expect(res.body).toEqual({ success: false, message: "Email is required" });
     });
 
-    it("still attempts reset email for google users when flag is off", async () => {
+    it("still attempts reset email for google users when hardening is off", async () => {
       const googleEmail = `legacy_google_${nonce()}@example.test`;
       await createGoogleUser(googleEmail);
       const res = await request(app)

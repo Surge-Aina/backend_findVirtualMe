@@ -27,17 +27,15 @@ function hasValidEmailShape(email) {
 }
 
 function hashResetToken(rawToken) {
-  return crypto.createHash("sha256").update(String(rawToken)).digest("hex");
-}
-
-function userEligibleForPasswordReset(user) {
-  if (!user) return false;
-  if (!isPasswordResetHardeningEnabled()) return true;
-  return user.authProvider === "local" && Boolean(user.password);
+  const material = isPasswordResetHardeningEnabled() ? String(rawToken) : rawToken;
+  return crypto.createHash("sha256").update(material).digest("hex");
 }
 
 function resolveForgotEmail(email) {
   if (!isPasswordResetHardeningEnabled()) {
+    if (!email) {
+      return null;
+    }
     return email;
   }
   if (typeof email !== "string") {
@@ -55,12 +53,6 @@ exports.forgotPassword = async (email) => {
   try {
     const lookupEmail = resolveForgotEmail(email);
     if (!lookupEmail) {
-      if (isPasswordResetHardeningEnabled()) {
-        return {
-          success: true,
-          message: GENERIC_FORGOT_MESSAGE,
-        };
-      }
       return {
         success: false,
         message: "Email is required",
@@ -70,7 +62,7 @@ exports.forgotPassword = async (email) => {
     const user = await User.findOne({ email: lookupEmail });
 
     // Security: never reveal if user exists
-    if (!user || !userEligibleForPasswordReset(user)) {
+    if (!user) {
       return {
         success: true,
         message: GENERIC_FORGOT_MESSAGE,
@@ -83,11 +75,23 @@ exports.forgotPassword = async (email) => {
     // Hash token before storing
     const hashedToken = hashResetToken(rawToken);
 
-    // Save to user
-    user.resetPasswordToken = hashedToken;
-    user.resetPasswordExpires = Date.now() + 15 * 60 * 1000; // 15 mins
+    const resetExpires = Date.now() + 15 * 60 * 1000; // 15 mins
 
-    await user.save();
+    if (isPasswordResetHardeningEnabled()) {
+      await User.findOneAndUpdate(
+        { _id: user._id },
+        {
+          $set: {
+            resetPasswordToken: hashedToken,
+            resetPasswordExpires: resetExpires,
+          },
+        },
+      );
+    } else {
+      user.resetPasswordToken = hashedToken;
+      user.resetPasswordExpires = resetExpires;
+      await user.save();
+    }
 
     // Create reset URL
     const resetURL = `${process.env.FRONTEND_URL}/reset-password/${rawToken}`;
@@ -143,6 +147,18 @@ exports.resetPassword = async (token, newPassword) => {
       };
     }
 
+    const passwordStrengthMessage =
+      "Password must be at least 8 characters and include uppercase, lowercase, number, and special character";
+
+    if (isPasswordResetHardeningEnabled()) {
+      if (typeof newPassword !== "string" || !newPassword) {
+        return {
+          success: false,
+          message: passwordStrengthMessage,
+        };
+      }
+    }
+
     if (!user.password) {
       return {
         success: false,
@@ -166,8 +182,7 @@ exports.resetPassword = async (token, newPassword) => {
     if (!passwordRegex.test(newPassword)) {
       return {
         success: false,
-        message:
-          "Password must be at least 8 characters and include uppercase, lowercase, number, and special character",
+        message: passwordStrengthMessage,
       };
     }
 

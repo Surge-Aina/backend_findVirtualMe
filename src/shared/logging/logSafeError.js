@@ -67,15 +67,6 @@ function errorMessageForLogOnboarding(err) {
   return safeErrorForLog(err).message;
 }
 
-/** Onboarding addUser when FEATURE_ONBOARDING_ACCOUNT_VALIDATION_ENABLED is on (always scrubbed). */
-function errorDetailForLogOnboardingAccount(err) {
-  const safe = errorDetailForLogUnconditional(err);
-  if (typeof safe.message === "string") {
-    safe.message = safe.message.replace(/token=\S+/gi, "token=[REDACTED]");
-  }
-  return safe;
-}
-
 /** Auth username-login paths when FEATURE_AUTH_USERNAME_LOGIN_ENABLED is on (always scrubbed). */
 function errorDetailForLogAuthUsernameLogin(err) {
   const safe = errorDetailForLogUnconditional(err);
@@ -146,7 +137,6 @@ module.exports = {
   logMcpUnexpectedError,
   errorDetailForLogOnboarding,
   errorMessageForLogOnboarding,
-  errorDetailForLogOnboardingAccount,
   errorDetailForLogEmail,
   errorMessageForLogEmail,
   errorDetailForLogPasswordReset,
