@@ -82,22 +82,31 @@ function scrubPasswordResetSecrets(text) {
     .replace(/\/reset-password\/[0-9a-f]+/gi, "/reset-password/[REDACTED]");
 }
 
+function passwordResetInputForLog(err) {
+  if (!isPasswordResetHardeningEnabled() || typeof err?.message !== "string") {
+    return err;
+  }
+  const message = scrubPasswordResetSecrets(err.message);
+  if (message === err.message) {
+    return err;
+  }
+  const wrapped = new Error(message);
+  wrapped.name = err.name;
+  return wrapped;
+}
+
 function passwordResetLogDetail(err) {
-  const base = isSafeErrorLoggingEmailEnabled() ? safeErrorForLog(err) : err;
-  if (!isPasswordResetHardeningEnabled()) {
-    return base;
+  if (!isPasswordResetHardeningEnabled() && !isSafeErrorLoggingEmailEnabled()) {
+    return err;
   }
-  if (base === err) {
-    const safe = safeErrorForLog(err);
-    if (typeof safe.message === "string") {
-      safe.message = scrubPasswordResetSecrets(safe.message);
-    }
-    return safe;
+
+  const input = passwordResetInputForLog(err);
+
+  if (isSafeErrorLoggingEmailEnabled() || isPasswordResetHardeningEnabled()) {
+    return safeErrorForLog(input);
   }
-  if (typeof base.message === "string") {
-    base.message = scrubPasswordResetSecrets(base.message);
-  }
-  return base;
+
+  return err;
 }
 
 /** Email delivery, public-portfolio, password-reset log sites. */
