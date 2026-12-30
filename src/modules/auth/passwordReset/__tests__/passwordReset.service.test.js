@@ -55,7 +55,7 @@ describe("passwordReset.service", () => {
   it("forgotPassword returns generic message when user missing", async () => {
     User.findOne.mockResolvedValue(null);
 
-    const r = await passwordResetService.forgotPassword("x@y.com");
+    const r = await passwordResetService.forgotPassword("missing@example.test");
 
     expect(r.success).toBe(true);
     expect(sendPasswordResetEmail).not.toHaveBeenCalled();
@@ -63,13 +63,13 @@ describe("passwordReset.service", () => {
 
   it("forgotPassword sends email when user exists", async () => {
     const user = {
-      email: "a@b.com",
+      email: "reset@example.test",
       name: "n",
       save: jest.fn().mockResolvedValue(),
     };
     User.findOne.mockResolvedValue(user);
 
-    const r = await passwordResetService.forgotPassword("a@b.com");
+    const r = await passwordResetService.forgotPassword("reset@example.test");
 
     expect(r.success).toBe(true);
     expect(user.save).toHaveBeenCalled();
@@ -152,13 +152,13 @@ describe("passwordReset.service", () => {
     it("stores reset token via user.save", async () => {
       const user = {
         _id: "uid",
-        email: "a@b.com",
+        email: "reset@example.test",
         name: "n",
         save: jest.fn().mockResolvedValue(),
       };
       User.findOne.mockResolvedValue(user);
 
-      await passwordResetService.forgotPassword("a@b.com");
+      await passwordResetService.forgotPassword("reset@example.test");
 
       expect(user.save).toHaveBeenCalled();
       expect(User.findOneAndUpdate).not.toHaveBeenCalled();
@@ -179,14 +179,14 @@ describe("passwordReset.service", () => {
     it("stores reset token fields via targeted findOneAndUpdate by _id", async () => {
       const user = {
         _id: "user123",
-        email: "a@b.com",
+        email: "reset@example.test",
         name: "n",
         save: jest.fn(),
       };
       User.findOne.mockResolvedValue(user);
       User.findOneAndUpdate.mockResolvedValue(user);
 
-      await passwordResetService.forgotPassword("a@b.com");
+      await passwordResetService.forgotPassword("reset@example.test");
 
       expect(User.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: "user123" },
