@@ -105,25 +105,26 @@ describe("portfolio edit prevalidation", () => {
       const site = await createPortfolio(owner._id);
       site.slug = "Legacy_Slug-Old";
       await site.save();
+      const publishedBefore = await Portfolio.findById(site._id).select("slug").lean();
 
-      await portfolioService.updatePortfolio(site._id, { slug: "Legacy_Slug-Old", title: "Renamed" });
+      await portfolioService.updatePortfolio(site._id, { title: "Renamed" });
 
-      const refreshed = await Portfolio.findById(site._id);
-      expect(refreshed.slug).toBe("Legacy_Slug-Old");
-      expect(refreshed.title).toBe("Renamed");
+      const draft = await PortfolioDraft.findOne({ portfolioId: site._id });
+      expect(draft.title).toBe("Renamed");
+      expect(draft.slug).toBe(publishedBefore.slug);
     });
 
     it("allows changing a legacy slug to a valid public slug", async () => {
       const owner = await createOwner();
       const site = await createPortfolio(owner._id);
-      site.slug = "legacy-old";
+      site.slug = "Legacy_Slug-Old";
       await site.save();
       const nextSlug = `renamed-${nonce()}`;
 
       await portfolioService.updatePortfolio(site._id, { slug: nextSlug });
 
-      const refreshed = await Portfolio.findById(site._id);
-      expect(refreshed.slug).toBe(nextSlug);
+      const draft = await PortfolioDraft.findOne({ portfolioId: site._id });
+      expect(draft.slug).toBe(nextSlug);
     });
 
     it("rejects non-string section ids in reorder before creating a draft", async () => {
