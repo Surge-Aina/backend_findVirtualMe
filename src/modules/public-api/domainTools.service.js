@@ -5,6 +5,9 @@ const User = require("../../shared/models/User");
 const { normalizeDomain } = require("../domains/DomainRouter/utils/domainHelpers");
 const { validateCustomDomainHostname } = require("../domains/customDomainHostname");
 const { presentationForStoredDomain } = require("../domains/domainPresentation");
+const { isByodReadStatusHardeningEnabled } = require("../../shared/config/byodReadStatusHardening");
+const { routeOnlySiteDomainStatus } = require("../domains/routeOnlyDomainPresentation");
+const { getDomainProviderName } = require("../../shared/config/domainProvider");
 
 async function resolveAllowedPortfolioIds({ ownerId, onlySiteId, siteId }) {
   const filter = { owner: ownerId };
@@ -54,16 +57,30 @@ function listItemFromUserDomain(entry, siteId) {
   });
 }
 
-function listItemFromRoute(route) {
+function listItemFromRoute(route, userDomains = null) {
   const normalized = normalizeDomain(route.domain);
   if (!normalized) return null;
+  if (isByodReadStatusHardeningEnabled() && userDomains) {
+    const routeOnly = routeOnlySiteDomainStatus(route, userDomains);
+    if (routeOnly) {
+      return toListItem({
+        domain: normalized,
+        siteId: route.portfolioId,
+        type: "byod",
+        status: routeOnly.status,
+        dnsConfigured: false,
+        provider: routeOnly.provider,
+        isActive: routeOnly.isActive,
+      });
+    }
+  }
   return toListItem({
     domain: normalized,
     siteId: route.portfolioId,
     type: "byod",
     status: route.isActive ? "active" : "inactive",
     dnsConfigured: false,
-    provider: "vercel",
+    provider: isByodReadStatusHardeningEnabled() ? getDomainProviderName() : "vercel",
     isActive: route.isActive,
   });
 }
@@ -92,8 +109,8 @@ function statusFromUserDomain(entry, siteId) {
   };
 }
 
-function statusFromRoute(route) {
-  const base = listItemFromRoute(route);
+function statusFromRoute(route, userDomains = null) {
+  const base = listItemFromRoute(route, userDomains);
   if (!base) return null;
   return { ...base, records: undefined, instructions: undefined, apexGuidance: undefined };
 }
@@ -125,8 +142,10 @@ async function listDomains({ ownerId, onlySiteId, siteId }) {
     .select("domain portfolioId isActive")
     .lean();
 
+  const userDomains = user?.domains || [];
+
   for (const route of routes) {
-    const item = listItemFromRoute(route);
+    const item = listItemFromRoute(route, userDomains);
     if (!item) continue;
     if (!byDomain.has(item.domain)) {
       byDomain.set(item.domain, item);
@@ -166,7 +185,7 @@ async function getDomainStatus({ ownerId, onlySiteId, domain }) {
     .lean();
 
   if (!route) return null;
-  return statusFromRoute(route);
+  return statusFromRoute(route, user?.domains || []);
 }
 
 module.exports = {
