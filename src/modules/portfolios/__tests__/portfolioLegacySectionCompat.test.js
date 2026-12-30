@@ -4,6 +4,7 @@ const Portfolio = require("../models/Portfolio");
 const PortfolioDraft = require("../models/PortfolioDraft");
 const PortfolioVersion = require("../models/PortfolioVersion");
 const portfolioService = require("../portfolio.service");
+const portfolioDraftService = require("../portfolioDraft.service");
 const { updateSiteSettings } = require("../../public-api/siteTools.service");
 
 const LEGACY_FLAG = "FEATURE_PORTFOLIO_LEGACY_SECTION_COMPAT_ENABLED";
@@ -243,8 +244,13 @@ describe("portfolio legacy section compat", () => {
     it("accepts legacy data with different key order in sections update", async () => {
       const owner = await createOwner();
       const site = await createLegacyPortfolio(owner._id);
-      const legacy = legacySectionFrom(site);
-      const reorderedData = { z: legacy.data.widget, widget: legacy.data.widget };
+      await Portfolio.updateOne(
+        { _id: site._id, "sections.0.type": LEGACY_TYPE },
+        { $set: { "sections.0.data": { widget: "preserved-value", meta: { y: 1, x: 2 } } } }
+      );
+      const refreshed = await Portfolio.findById(site._id).lean();
+      const legacy = legacySectionFrom(refreshed);
+      const reorderedData = { meta: { x: 2, y: 1 }, widget: "preserved-value" };
 
       await portfolioService.updatePortfolio(site._id, {
         sections: [{ ...legacy, data: reorderedData }],
@@ -265,7 +271,7 @@ describe("portfolio legacy section compat", () => {
       );
 
       await expect(
-        portfolioService.setSectionVisibility(site._id, legacy._id, true)
+        portfolioDraftService.setDraftSectionVisibility(site._id, legacy._id, true)
       ).rejects.toMatchObject({ code: "LEGACY_SECTION_REVEAL" });
     });
   });

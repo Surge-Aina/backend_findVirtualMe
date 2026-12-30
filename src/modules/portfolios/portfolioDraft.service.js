@@ -147,7 +147,10 @@ async function ensureDraft(portfolioId, { source = "owner" } = {}) {
     })),
   });
   try {
-    await draft.save();
+    const createOpts = isPortfolioLegacySectionCompatEnabled()
+      ? { validateBeforeSave: false }
+      : undefined;
+    await draft.save(createOpts);
     return draft;
   } catch (err) {
     if (err.code === 11000) {
