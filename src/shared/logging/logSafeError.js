@@ -8,6 +8,11 @@ const { isSafeErrorLoggingEmailEnabled } = require("../config/safeErrorLoggingEm
 const { isOnboardingPrivacyHardeningEnabled } = require("../config/onboardingPrivacyHardening");
 const { safeErrorForLog } = require("./safeError");
 
+/** Always returns a scrubbed error object for console logging (no feature flag). */
+function errorDetailForLogUnconditional(err) {
+  return safeErrorForLog(err);
+}
+
 /** Second argument for `console.error(prefix, err)` call sites. */
 function errorDetailForLog(err) {
   return isSafeErrorLoggingEnabled() ? safeErrorForLog(err) : err;
@@ -63,7 +68,7 @@ function errorMessageForLogOnboarding(err) {
 
 /** Auth username-login paths when FEATURE_AUTH_USERNAME_LOGIN_ENABLED is on (always scrubbed). */
 function errorDetailForLogAuthUsernameLogin(err) {
-  const safe = safeErrorForLog(err);
+  const safe = errorDetailForLogUnconditional(err);
   if (typeof safe.message === "string") {
     safe.message = safe.message.replace(/token=\S+/gi, "token=[REDACTED]");
   }
@@ -84,6 +89,7 @@ function errorMessageForLogEmail(err) {
 }
 
 module.exports = {
+  errorDetailForLogUnconditional,
   errorDetailForLog,
   errorMessageForLog,
   errorDetailForLogCore,
