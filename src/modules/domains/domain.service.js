@@ -935,21 +935,41 @@ const domainService = {
           if (activation.outcome === "error") {
             return res.status(500).json({ error: "Failed to activate domain route" });
           }
-        }
 
-        try {
-          const updated = await markUserDomainActive(
-            user._id,
-            domainRecord,
-            domainName,
-            storedDomainName
-          );
-          if (!updated) {
+          try {
+            const updated = await markUserDomainActive(
+              user._id,
+              domainRecord,
+              domainName,
+              storedDomainName
+            );
+            if (!updated) {
+              return res.status(500).json({ error: "Failed to update domain status" });
+            }
+          } catch (updateErr) {
+            console.error("Domain status update failed:", errorMessageForLogOnboarding(updateErr));
             return res.status(500).json({ error: "Failed to update domain status" });
           }
-        } catch (updateErr) {
-          console.error("Domain status update failed:", errorMessageForLogOnboarding(updateErr));
-          return res.status(500).json({ error: "Failed to update domain status" });
+        } else if (isByodCanonicalDomainEnabled()) {
+          const updateFilter = domainRecord._id
+            ? { _id: user._id, "domains._id": domainRecord._id }
+            : { _id: user._id, "domains.domain": storedDomainName };
+          await User.updateOne(updateFilter, {
+            $set: {
+              "domains.$.status": "active",
+              "domains.$.dnsConfigured": true,
+            },
+          });
+        } else {
+          await User.updateOne(
+            { _id: user._id, "domains.domain": domainName },
+            {
+              $set: {
+                "domains.$.status": "active",
+                "domains.$.dnsConfigured": true,
+              },
+            }
+          );
         }
 
         return res.status(200).json({

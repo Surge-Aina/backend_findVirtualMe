@@ -491,5 +491,26 @@ describe("BYOD verify route sync", () => {
       expect(route.isActive).toBe(false);
       expect(route.activationPendingVerification).toBe(true);
     });
+
+    it("returns 200 on verify success even when domain update matches zero documents", async () => {
+      const { user } = await createUserWithDomain({
+        domain: "unmatched-update.example.test",
+      });
+      const updateOneSpy = jest.spyOn(User, "updateOne").mockResolvedValue({ matchedCount: 0 });
+
+      const res = mockRes();
+      await domainService.verifyDNS(
+        { user: { _id: user._id }, params: { domain: "unmatched-update.example.test" } },
+        res
+      );
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "Domain verified and activated" })
+      );
+      expect(res.json).not.toHaveBeenCalledWith(expect.objectContaining({ error: expect.any(String) }));
+
+      updateOneSpy.mockRestore();
+    });
   });
 });
