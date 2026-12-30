@@ -16,6 +16,7 @@ const {
 const { isByodReadStatusHardeningEnabled } = require("../../shared/config/byodReadStatusHardening");
 const { isByodVerifyRouteSyncEnabled } = require("../../shared/config/byodVerifyRouteSync");
 const DomainRoute = require("./DomainRouter/DomainRouter.model");
+const { mergeUserDnsRecords } = require("./DomainRouter/domainRouteDnsMerge");
 const crypto = require("crypto");
 const { isOnboardingPrivacyHardeningEnabled } = require("../../shared/config/onboardingPrivacyHardening");
 const {
@@ -25,6 +26,45 @@ const {
 
 function onboardingPrivacyRef(value) {
   return crypto.createHash("sha256").update(String(value)).digest("hex").slice(0, 12);
+}
+
+function userDomainUpdateFilter(userId, domainRecord, storedDomainName) {
+  if (domainRecord._id) {
+    return { _id: userId, "domains._id": domainRecord._id };
+  }
+  return { _id: userId, "domains.domain": storedDomainName };
+}
+
+async function markUserDomainActive(userId, domainRecord, domainName, storedDomainName) {
+  if (isByodCanonicalDomainEnabled()) {
+    const result = await User.updateOne(userDomainUpdateFilter(userId, domainRecord, storedDomainName), {
+      $set: {
+        "domains.$.status": "active",
+        "domains.$.dnsConfigured": true,
+      },
+    });
+    return result.matchedCount > 0;
+  }
+  const result = await User.updateOne(
+    { _id: userId, "domains.domain": domainName },
+    {
+      $set: {
+        "domains.$.status": "active",
+        "domains.$.dnsConfigured": true,
+      },
+    }
+  );
+  return result.matchedCount > 0;
+}
+
+async function persistUserDomainDnsRecords(userId, domainRecord, storedDomainName, dnsRecords) {
+  const payload = Array.isArray(dnsRecords) && dnsRecords.length > 0 ? dnsRecords : undefined;
+  const result = await User.updateOne(userDomainUpdateFilter(userId, domainRecord, storedDomainName), {
+    $set: {
+      "domains.$.dnsRecords": payload,
+    },
+  });
+  return result.matchedCount > 0;
 }
 
 const determinePortfolioPath = ({ user, domainConfig }) => {
@@ -869,18 +909,16 @@ const domainService = {
       }
 
       const storedDomainName = domainRecord.domain;
+      const verifyRouteSync = isByodVerifyRouteSyncEnabled();
 
-      // Already active
       if (domainRecord.status === "active") {
-        if (isByodVerifyRouteSyncEnabled()) {
-          await DomainRoute.syncAfterDnsVerification({
-            userId: user._id,
-            domain: storedDomainName,
-            portfolioId: domainRecord.portfolioId,
-            verified: true,
-          });
-        }
         return res.status(200).json({ message: "Domain is already active" });
+      }
+
+      if (verifyRouteSync) {
+        if (domainRecord.status === "suspended" || domainRecord.status === "expired") {
+          return res.status(409).json({ error: "Domain cannot be verified in current status" });
+        }
       }
 
       const provider = getHostingDomainProvider();
@@ -888,49 +926,35 @@ const domainService = {
       const dnsVerified = await provider.verifyDomain(verifyHost);
 
       if (dnsVerified.verified) {
-        if (isByodCanonicalDomainEnabled()) {
-          const updateFilter = domainRecord._id
-            ? { _id: user._id, "domains._id": domainRecord._id }
-            : { _id: user._id, "domains.domain": storedDomainName };
-          await User.updateOne(updateFilter, {
-            $set: {
-              "domains.$.status": "active",
-              "domains.$.dnsConfigured": true,
-            },
-          });
-        } else {
-          await User.updateOne(
-            { _id: user._id, "domains.domain": domainName },
-            {
-              $set: {
-                "domains.$.status": "active",
-                "domains.$.dnsConfigured": true,
-              },
-            }
-          );
-        }
-
-        if (isByodVerifyRouteSyncEnabled()) {
-          await DomainRoute.syncAfterDnsVerification({
+        if (verifyRouteSync) {
+          const activation = await DomainRoute.activateRouteAfterByodVerification({
             userId: user._id,
             domain: storedDomainName,
             portfolioId: domainRecord.portfolioId,
-            verified: true,
           });
+          if (activation.outcome === "error") {
+            return res.status(500).json({ error: "Failed to activate domain route" });
+          }
+        }
+
+        try {
+          const updated = await markUserDomainActive(
+            user._id,
+            domainRecord,
+            domainName,
+            storedDomainName
+          );
+          if (!updated) {
+            return res.status(500).json({ error: "Failed to update domain status" });
+          }
+        } catch (updateErr) {
+          console.error("Domain status update failed:", errorMessageForLogOnboarding(updateErr));
+          return res.status(500).json({ error: "Failed to update domain status" });
         }
 
         return res.status(200).json({
           message: "Domain verified and activated",
           domain: isByodCanonicalDomainEnabled() ? storedDomainName : domainName,
-        });
-      }
-
-      if (isByodVerifyRouteSyncEnabled()) {
-        await DomainRoute.syncAfterDnsVerification({
-          userId: user._id,
-          domain: storedDomainName,
-          portfolioId: domainRecord.portfolioId,
-          verified: false,
         });
       }
 
@@ -947,6 +971,27 @@ const domainService = {
           ? "DNS verification failed"
           : "DNS verification pending";
 
+      let responseRecords = dnsVerified.records || null;
+      if (verifyRouteSync) {
+        const merged = mergeUserDnsRecords(domainRecord.dnsRecords, dnsVerified.verification);
+        if (merged.length > 0) {
+          responseRecords = merged;
+          try {
+            await persistUserDomainDnsRecords(
+              user._id,
+              domainRecord,
+              storedDomainName,
+              merged
+            );
+          } catch (persistErr) {
+            console.error(
+              "Persist pending DNS records failed:",
+              errorMessageForLogOnboarding(persistErr)
+            );
+          }
+        }
+      }
+
       return res.status(lifecycleStatus === "failed" ? 400 : 202).json({
         message,
         domain: isByodCanonicalDomainEnabled() ? storedDomainName : domainName,
@@ -954,7 +999,7 @@ const domainService = {
         reason: dnsVerified.reason || null,
         provider: provider.name,
         verification: dnsVerified.verification || null,
-        records: dnsVerified.records || null,
+        records: responseRecords,
       });
     } catch (error) {
       console.error("DNS Failed:", error.message);

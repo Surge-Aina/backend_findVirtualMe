@@ -49,6 +49,10 @@ const DomainRouteSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
+
+    activationPendingVerification: {
+      type: Boolean,
+    },
   },
   {
     timestamps: true,
@@ -69,47 +73,46 @@ DomainRouteSchema.index({ portfolioId: 1 });
 DomainRouteSchema.index({ isActive: 1 });
 
 /**
- * Align DomainRoute routing state with a DNS verification outcome for the same user + hostname.
+ * After BYOD DNS verify succeeds: enable route only when rename left a pending marker.
+ * Never creates routes, changes portfolio attachment, or enables other owners/portfolios.
  */
-DomainRouteSchema.statics.syncAfterDnsVerification = async function syncAfterDnsVerification({
+DomainRouteSchema.statics.activateRouteAfterByodVerification = async function activateRouteAfterByodVerification({
   userId,
   domain,
   portfolioId,
-  portfolioType,
-  verified,
-  preserveInactive = false,
 }) {
   if (!isByodVerifyRouteSyncEnabled()) {
-    return null;
+    return { outcome: "flag_off" };
   }
 
   const normalized = normalizeDomain(domain);
-  if (!userId || !normalized) {
-    return null;
+  if (!userId || !normalized || !portfolioId) {
+    return { outcome: "skipped" };
   }
 
-  const route = await this.findOne({ userId, domain: normalized });
+  const route = await this.findOne({
+    userId,
+    domain: normalized,
+    portfolioId,
+  });
+
   if (!route) {
-    return null;
+    return { outcome: "no_route" };
   }
 
-  if (verified === true) {
-    if (!preserveInactive) {
-      route.isActive = true;
-    }
-    if (portfolioId && !route.portfolioId) {
-      route.portfolioId = portfolioId;
-      if (portfolioType) {
-        route.portfolioType = portfolioType;
-      }
-    }
-  } else {
-    route.isActive = false;
+  if (route.activationPendingVerification !== true) {
+    return { outcome: "not_pending" };
   }
 
-  route.updatedBy = userId;
-  await route.save();
-  return route;
+  try {
+    route.isActive = true;
+    route.activationPendingVerification = undefined;
+    route.updatedBy = userId;
+    await route.save();
+    return { outcome: "enabled", route };
+  } catch (err) {
+    return { outcome: "error", err };
+  }
 };
 
 const DomainRoute = mongoose.model("DomainRoute", DomainRouteSchema);

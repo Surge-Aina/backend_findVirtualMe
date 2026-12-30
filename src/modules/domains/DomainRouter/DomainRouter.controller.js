@@ -26,6 +26,7 @@ const {
   RESERVED_PLATFORM_LABELS,
 } = require("../../../shared/utils/platformSubdomain");
 const { errorDetailForLogOnboarding } = require("../../../shared/logging/logSafeError");
+const { presentDomainRoute } = require("./domainRoutePresentation");
 
 function rejectInvalidPortfolioId(portfolioId) {
   if (portfolioId === undefined) return null;
@@ -87,7 +88,7 @@ exports.createDomainRoute = async (req, res) => {
       allowOwnedPortfolioLookup: isByodOwnedPortfolioAttachEnabled(),
     });
 
-    res.status(201).json(mapping);
+    res.status(201).json(presentDomainRoute(mapping));
   } catch (err) {
     console.error("Create domain route error:", errorDetailForLogOnboarding(err));
 
@@ -130,7 +131,7 @@ exports.getMyDomainRoutes = async (req, res) => {
         ? presentationForStoredDomain(findUserDomainByHostname(user?.domains || [], route.domain))
         : metaByDomain.get(route.domain);
       const provider = meta?.provider || defaultProvider;
-      const row = { ...route, provider };
+      const row = { ...presentDomainRoute(route), provider };
       if (meta?.records?.length) row.records = meta.records;
       if (meta?.instructions) row.instructions = meta.instructions;
       if (meta?.apexGuidance) row.apexGuidance = meta.apexGuidance;
@@ -247,6 +248,9 @@ exports.updateDomainRoute = async (req, res) => {
   if (hardened && hostnameChanged) {
     await User.updateOne({ _id: userId }, { $pull: { domains: { domain: previousDomain } } });
     route.isActive = false;
+    if (isByodVerifyRouteSyncEnabled()) {
+      route.activationPendingVerification = true;
+    }
   }
 
   if (portfolioAttachment) {
@@ -256,6 +260,9 @@ exports.updateDomainRoute = async (req, res) => {
 
   if (typeof isActive === "boolean") {
     route.isActive = isActive;
+    if (isByodVerifyRouteSyncEnabled()) {
+      route.activationPendingVerification = undefined;
+    }
   }
 
   if (notes !== undefined) {
@@ -287,17 +294,11 @@ exports.updateDomainRoute = async (req, res) => {
         const verified = await verifyProvider.verifyDomain(route.domain);
         dnsConfigured = verified.verified === true;
         status = dnsConfigured ? "active" : hostnameChanged ? "pending" : "pending_verification";
-        if (isByodVerifyRouteSyncEnabled()) {
-          await DomainRoute.syncAfterDnsVerification({
-            userId,
-            domain: route.domain,
-            portfolioId: route.portfolioId,
-            portfolioType: route.portfolioType,
-            verified: dnsConfigured,
-            preserveInactive: requestedDeactivate,
-          });
-        } else if (hardened && dnsConfigured && !requestedDeactivate) {
+        if (hardened && dnsConfigured && !requestedDeactivate) {
           route.isActive = true;
+          if (isByodVerifyRouteSyncEnabled()) {
+            route.activationPendingVerification = undefined;
+          }
           await route.save();
         }
       } catch (_verifyErr) {
@@ -334,7 +335,7 @@ exports.updateDomainRoute = async (req, res) => {
     await addDomainToUser(userId, route.domain, route.portfolioId, options);
   }
 
-    res.json(route);
+    res.json(presentDomainRoute(route));
   } catch (err) {
     console.error("Update domain route error:", errorDetailForLogOnboarding(err));
     if (isDomainRouteWriteHardeningEnabled()) {
