@@ -29,6 +29,15 @@ function deepValueEqual(a, b) {
   return false;
 }
 
+const KNOWN_LAYOUT_MODES = ["auto", "singleSection", "stacked"];
+
+function isLegacyStoredLayoutMode(layoutMode) {
+  if (layoutMode === undefined || layoutMode === null || layoutMode === "") {
+    return false;
+  }
+  return !KNOWN_LAYOUT_MODES.includes(String(layoutMode).trim());
+}
+
 function isStoredLegacySection(section) {
   const type = typeof section?.type === "string" ? section.type.trim() : "";
   return type.length > 0 && !isKnownBlockType(type);
@@ -93,6 +102,7 @@ function prepareLegacyPreservedSection(incoming, stored, index, PortfolioValidat
 
 module.exports = {
   buildLegacyBaselineMap,
+  isLegacyStoredLayoutMode,
   isPlainObject,
   isPortfolioLegacySectionCompatEnabled,
   isStoredLegacySection,

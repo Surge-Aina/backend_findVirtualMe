@@ -9,6 +9,7 @@ const { updateSiteSettings } = require("../../public-api/siteTools.service");
 
 const LEGACY_FLAG = "FEATURE_PORTFOLIO_LEGACY_SECTION_COMPAT_ENABLED";
 const PRE_FLAG = "FEATURE_PORTFOLIO_EDIT_PREVALIDATION_ENABLED";
+const PRE_EDIT = "FEATURE_MCP_PRE_EDIT_VERSION_ENABLED";
 const DRAFTS = "SITE_DRAFTS_ENABLED";
 const LEGACY_TYPE = "legacyUnsupportedBlock";
 
@@ -45,6 +46,14 @@ async function createLegacyPortfolio(ownerId) {
     visibility: "public",
     sections: [section],
   });
+}
+
+async function stampLegacyLayoutMode(siteId) {
+  await Portfolio.updateOne(
+    { _id: siteId },
+    { $set: { layoutMode: "legacy-layout" } },
+    { strict: false }
+  );
 }
 
 function legacySectionFrom(site) {
@@ -114,6 +123,64 @@ describe("portfolio legacy section compat", () => {
       const legacy = draft.sections.find((s) => String(s._id) === String(before._id));
       expect(legacy.type).toBe(LEGACY_TYPE);
       expect(legacy.data).toMatchObject(before.data);
+    });
+
+    it("MCP title-only update with legacy layoutMode succeeds when no draft exists", async () => {
+      const savedPreEdit = process.env[PRE_EDIT];
+      process.env[PRE_EDIT] = "true";
+      try {
+        const owner = await createOwner();
+        const site = await createLegacyPortfolio(owner._id);
+        await stampLegacyLayoutMode(site._id);
+
+        await updateSiteSettings({
+          ownerId: owner._id,
+          siteId: site._id,
+          source: "mcp",
+          settings: { title: "MCP title legacy layout" },
+        });
+
+        const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
+        expect(draft.title).toBe("MCP title legacy layout");
+        expect(draft.layoutMode).toBe("legacy-layout");
+
+        const versions = await PortfolioVersion.find({ portfolioId: site._id })
+          .sort({ versionNumber: 1 })
+          .lean();
+        expect(versions.length).toBeGreaterThanOrEqual(1);
+        for (const row of versions) {
+          expect(row.snapshot.layoutMode).toBe("legacy-layout");
+        }
+      } finally {
+        if (savedPreEdit === undefined) delete process.env[PRE_EDIT];
+        else process.env[PRE_EDIT] = savedPreEdit;
+      }
+    });
+
+    it("MCP title-only update with legacy layoutMode succeeds when a draft already exists", async () => {
+      const savedPreEdit = process.env[PRE_EDIT];
+      process.env[PRE_EDIT] = "true";
+      try {
+        const owner = await createOwner();
+        const site = await createLegacyPortfolio(owner._id);
+        await stampLegacyLayoutMode(site._id);
+        await portfolioService.updatePortfolio(site._id, { title: "Owner draft title" });
+
+        await updateSiteSettings({
+          ownerId: owner._id,
+          siteId: site._id,
+          source: "mcp",
+          settings: { title: "MCP title after draft" },
+        });
+
+        const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
+        expect(draft.title).toBe("MCP title after draft");
+        expect(draft.layoutMode).toBe("legacy-layout");
+        expect(draft.source).toBe("ai");
+      } finally {
+        if (savedPreEdit === undefined) delete process.env[PRE_EDIT];
+        else process.env[PRE_EDIT] = savedPreEdit;
+      }
     });
 
     it("accepts full save payload with unchanged legacy section", async () => {

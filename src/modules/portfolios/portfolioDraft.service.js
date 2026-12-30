@@ -12,6 +12,7 @@ const { isPortfolioLegacySectionCompatEnabled } = require("../../shared/config/p
 const {
   isStoredLegacySection,
   legacyCompatError,
+  isLegacyStoredLayoutMode,
 } = require("./legacySectionCompat");
 const {
   applyPortfolioSettingsValidation,
@@ -49,6 +50,17 @@ const EDITABLE_KEYS = [
 
 function cloneJson(value) {
   return JSON.parse(JSON.stringify(value ?? {}));
+}
+
+function legacyCompatDraftSaveOptions() {
+  return isPortfolioLegacySectionCompatEnabled() ? { validateModifiedOnly: true } : undefined;
+}
+
+function legacyCompatVersionSaveOptions(versionSnapshot) {
+  if (isPortfolioLegacySectionCompatEnabled() && isLegacyStoredLayoutMode(versionSnapshot?.layoutMode)) {
+    return { validateBeforeSave: false };
+  }
+  return undefined;
 }
 
 function sectionIdStr(section) {
@@ -172,7 +184,7 @@ async function ensureDraftForSource(portfolioId, source) {
   if (draft) {
     draft.source = source;
     draft.approvalState = "pending_owner";
-    await draft.save();
+    await draft.save(legacyCompatDraftSaveOptions());
     return draft;
   }
 
@@ -180,7 +192,7 @@ async function ensureDraftForSource(portfolioId, source) {
   if (created && created.source !== source) {
     created.source = source;
     created.approvalState = "pending_owner";
-    await created.save();
+    await created.save(legacyCompatDraftSaveOptions());
   }
   return created;
 }
@@ -449,10 +461,11 @@ function legacySectionsFromVersionSnapshotForDraft(snapshotSections) {
 }
 
 async function insertVersionRecord(portfolioId, ownerId, draft, versionSnapshot) {
+  const versionSaveOpts = legacyCompatVersionSaveOptions(versionSnapshot);
   for (let attempt = 0; attempt < MAX_PUBLISH_VERSION_RETRIES; attempt += 1) {
     const versionNumber = await getNextVersionNumber(portfolioId);
     try {
-      await PortfolioVersion.create({
+      const versionDoc = new PortfolioVersion({
         portfolioId,
         versionNumber,
         publishedAt: new Date(),
@@ -460,6 +473,7 @@ async function insertVersionRecord(portfolioId, ownerId, draft, versionSnapshot)
         source: draft.source || "owner",
         snapshot: versionSnapshot,
       });
+      await versionDoc.save(versionSaveOpts);
       return versionNumber;
     } catch (err) {
       if (err.code === 11000 && attempt < MAX_PUBLISH_VERSION_RETRIES - 1) {
