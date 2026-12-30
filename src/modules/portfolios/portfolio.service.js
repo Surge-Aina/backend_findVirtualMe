@@ -13,6 +13,7 @@ function accountAccessService() {
 }
 const portfolioDraftService = require("./portfolioDraft.service");
 const { isPortfolioEditPrevalidationEnabled } = require("../../shared/config/portfolioEditPrevalidation");
+const { isPortfolioLegacySectionCompatEnabled } = require("../../shared/config/portfolioLegacySectionCompat");
 const {
   applyPortfolioSettingsValidation,
   assertFullSectionReorder,
@@ -320,7 +321,17 @@ function prepareSection(section, index, options = {}) {
 }
 
 function normalizeSections(sections, options = {}) {
-  const { allowEmpty = true } = options;
+  const { allowEmpty = true, baselineStoredSections } = options;
+  const { isPortfolioLegacySectionCompatEnabled } = require("../../shared/config/portfolioLegacySectionCompat");
+  const legacyCompat = require("./legacySectionCompat");
+  const useLegacyBaseline =
+    isPortfolioLegacySectionCompatEnabled() &&
+    Array.isArray(baselineStoredSections) &&
+    baselineStoredSections.length >= 0;
+  const legacyById = useLegacyBaseline
+    ? legacyCompat.buildLegacyBaselineMap(baselineStoredSections)
+    : new Map();
+  const seenLegacyIds = new Set();
 
   if (!Array.isArray(sections)) {
     throw new PortfolioValidationError("sections must be an array", {
@@ -348,11 +359,41 @@ function normalizeSections(sections, options = {}) {
   }
 
   return sections
-    .map((section, index) => ({
-      sourceIndex: index,
-      original: section,
-      section: prepareSection(section, index, options),
-    }))
+    .map((section, index) => {
+      if (!legacyCompat.isPlainObject(section)) {
+        throw new PortfolioValidationError("Each section must be an object", {
+          code: "INVALID_SECTION",
+        });
+      }
+      const id = legacyCompat.sectionIdStr(section);
+      const storedLegacy = useLegacyBaseline && id ? legacyById.get(id) : null;
+      if (storedLegacy) {
+        if (seenLegacyIds.has(id)) {
+          throw legacyCompat.legacyCompatError(
+            "Duplicate legacy section reference",
+            "LEGACY_SECTION_DUPLICATE",
+            { sectionId: id }
+          );
+        }
+        seenLegacyIds.add(id);
+        const preserved = legacyCompat.prepareLegacyPreservedSection(
+          section,
+          storedLegacy,
+          index,
+          PortfolioValidationError
+        );
+        return { sourceIndex: index, original: section, section: preserved };
+      }
+      const type = typeof section.type === "string" ? section.type.trim() : "";
+      if (useLegacyBaseline && type && !isKnownBlockType(type)) {
+        throw buildUnknownBlockTypeError(type, options);
+      }
+      return {
+        sourceIndex: index,
+        original: section,
+        section: prepareSection(section, index, options),
+      };
+    })
     .sort((a, b) => {
       return (
         a.section.order - b.section.order || a.sourceIndex - b.sourceIndex
@@ -363,7 +404,7 @@ function normalizeSections(sections, options = {}) {
         ...section,
         order: index,
       };
-      const existingId = original?._id;
+      const existingId = section._id ?? original?._id;
       if (existingId != null) {
         normalized._id = existingId;
       }
@@ -760,12 +801,16 @@ async function updatePortfolio(id, updates, options = {}) {
   }
 
   if (sanitized.sections !== undefined) {
-    const current = await Portfolio.findById(id).select("template");
+    const legacyCompat = isPortfolioLegacySectionCompatEnabled();
+    const current = await Portfolio.findById(id).select(
+      legacyCompat ? "template sections" : "template"
+    );
     if (!current) return null;
     sanitized.sections = normalizeSections(sanitized.sections, {
       template: current.template,
       requestedCapability: updates.requestedCapability,
       allowEmpty: true,
+      baselineStoredSections: legacyCompat ? current.sections : undefined,
     });
     if (sanitized.themeId !== undefined) {
       sanitized.themeId = normalizeThemeId(sanitized.themeId, current.template);
@@ -870,10 +915,14 @@ async function addSection(portfolioId, blockType, data, order, options = {}) {
   );
 
   const before = portfolio.toObject();
+  const legacyBaseline = isPortfolioLegacySectionCompatEnabled()
+    ? portfolio.sections.map((s) => (s.toObject ? s.toObject() : s))
+    : undefined;
   portfolio.sections.push(section);
   portfolio.sections = normalizeSections(portfolio.sections, {
     template: portfolio.template,
     allowEmpty: true,
+    baselineStoredSections: legacyBaseline,
   });
   const saved = await portfolio.save();
   emitProfileChange(before, saved);
