@@ -2,7 +2,11 @@ const portfolioService = require("./portfolio.service");
 const portfolioDraftService = require("./portfolioDraft.service");
 const portfolioVersionDiff = require("./portfolioVersionDiff.service");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
+<<<<<<< HEAD
 const { isSitePublishStateEnabled } = require("../../shared/config/sitePublishState");
+=======
+const { isPortfolioEditPrevalidationEnabled } = require("../../shared/config/portfolioEditPrevalidation");
+>>>>>>> e1bebff (feat(w15-2): validate portfolio settings before draft writes)
 const agentPortfolioGenerator = require("./agentPortfolioGenerator.service");
 const subscriptionAccess = require("../payments/subscription-access.service");
 const { isAccountTeamsEnabled } = require("../../shared/config/accountTeams");
@@ -438,6 +442,9 @@ exports.reorderSections = async (req, res) => {
     if (!updated) return res.status(404).json({ error: "Portfolio not found" });
     res.json({ success: true, portfolio: updated });
   } catch (err) {
+    if (isPortfolioEditPrevalidationEnabled() && err?.name === "PortfolioValidationError") {
+      return sendPortfolioError(res, err, "Failed to reorder sections");
+    }
     console.error("portfolio.reorderSections error:", errorDetailForLogCore(err));
     res.status(500).json({ error: "Failed to reorder sections" });
   }

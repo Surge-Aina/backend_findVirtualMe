@@ -7,6 +7,12 @@ const { isVersionRestoreStabilityEnabled } = require("../../shared/config/versio
 const { isVersionRevertBackupEnabled } = require("../../shared/config/versionRevertBackup");
 const { isMcpPreEditVersionEnabled } = require("../../shared/config/mcpPreEditVersion");
 const { isSiteDraftsEnabled } = require("../../shared/config/siteDrafts");
+const { isPortfolioEditPrevalidationEnabled } = require("../../shared/config/portfolioEditPrevalidation");
+const {
+  applyPortfolioSettingsValidation,
+  assertFullSectionReorder,
+  findSection,
+} = require("./portfolioSettingsValidation");
 const MAX_VERSIONS_PER_SITE = 20;
 
 function portfolioService() {
@@ -455,6 +461,17 @@ async function insertVersionRecord(portfolioId, ownerId, draft, versionSnapshot)
   throw new Error("Unable to allocate version number");
 }
 
+async function getBaselinePortfolioDoc(portfolioId) {
+  const draft = await PortfolioDraft.findOne({ portfolioId }).lean();
+  if (draft) return draft;
+  return Portfolio.findById(portfolioId).lean();
+}
+
+async function getBaselineSectionList(portfolioId) {
+  const baseline = await getBaselinePortfolioDoc(portfolioId);
+  return baseline?.sections || [];
+}
+
 async function buildSanitizedUpdate(portfolioId, updates, template) {
   const sanitized = {};
   for (const key of EDITABLE_KEYS) {
@@ -494,6 +511,10 @@ async function buildSanitizedUpdate(portfolioId, updates, template) {
   return sanitized;
 }
 
+async function validateMutationBeforeDraft(portfolioId, updates, template) {
+  await buildSanitizedUpdate(portfolioId, updates, template);
+}
+
 async function applySanitizedToDraft(draft, sanitized) {
   for (const [key, value] of Object.entries(sanitized)) {
     draft.set(key, value);
@@ -515,16 +536,25 @@ function rejectClientDraftMetadata(updates) {
   }
 }
 
-async function updateDraftPortfolio(portfolioId, updates) {
+async function updateDraftPortfolio(portfolioId, updates, options = {}) {
   const published = await Portfolio.findById(portfolioId).select("template owner");
   if (!published) return null;
 
   rejectClientDraftMetadata(updates);
 
+  let mutationUpdates = updates;
+  if (isPortfolioEditPrevalidationEnabled()) {
+    const baseline = await getBaselinePortfolioDoc(portfolioId);
+    mutationUpdates = await applyPortfolioSettingsValidation(portfolioId, updates, baseline, {
+      mcp: Boolean(options.mcp),
+    });
+    await buildSanitizedUpdate(portfolioId, mutationUpdates, published.template);
+  }
+
   const draft = await ensureDraft(portfolioId);
   if (!draft) return null;
 
-  const sanitized = await buildSanitizedUpdate(portfolioId, updates, published.template);
+  const sanitized = await buildSanitizedUpdate(portfolioId, mutationUpdates, published.template);
   await applySanitizedToDraft(draft, sanitized);
   if (sanitized.visibility !== undefined) {
     await Portfolio.updateOne({ _id: portfolioId }, { $set: { visibilitySetByOwner: true } });
@@ -535,6 +565,13 @@ async function updateDraftPortfolio(portfolioId, updates) {
 async function updateDraftSection(portfolioId, sectionId, data) {
   const published = await Portfolio.findById(portfolioId).select("template");
   if (!published) return null;
+
+  if (isPortfolioEditPrevalidationEnabled()) {
+    const baselineSections = await getBaselineSectionList(portfolioId);
+    const baselineSection = findSection(baselineSections, sectionId);
+    if (!baselineSection) return null;
+    ps().validateSectionData(baselineSection.type, data);
+  }
 
   const draft = await ensureDraft(portfolioId);
   if (!draft) return null;
@@ -550,6 +587,22 @@ async function updateDraftSection(portfolioId, sectionId, data) {
 async function addDraftSection(portfolioId, blockType, data, order, options = {}) {
   const portfolio = await Portfolio.findById(portfolioId).select("template");
   if (!portfolio) return null;
+
+  if (isPortfolioEditPrevalidationEnabled()) {
+    const baselineSections = await getBaselineSectionList(portfolioId);
+    const previewOrder =
+      order === undefined || order === null
+        ? baselineSections.reduce((max, s) => Math.max(max, s.order), -1) + 1
+        : order;
+    ps().prepareSection(
+      { type: blockType, order: previewOrder, data, visible: true },
+      previewOrder,
+      {
+        template: portfolio.template,
+        requestedCapability: options.requestedCapability,
+      }
+    );
+  }
 
   const draft = await ensureDraft(portfolioId);
   if (!draft) return null;
@@ -578,6 +631,11 @@ async function addDraftSection(portfolioId, blockType, data, order, options = {}
 }
 
 async function removeDraftSection(portfolioId, sectionId) {
+  if (isPortfolioEditPrevalidationEnabled()) {
+    const baselineSections = await getBaselineSectionList(portfolioId);
+    if (!findSection(baselineSections, sectionId)) return null;
+  }
+
   const draft = await ensureDraft(portfolioId);
   if (!draft) return null;
 
@@ -592,6 +650,11 @@ async function removeDraftSection(portfolioId, sectionId) {
 }
 
 async function reorderDraftSections(portfolioId, orderedIds) {
+  if (isPortfolioEditPrevalidationEnabled()) {
+    const baselineSections = await getBaselineSectionList(portfolioId);
+    assertFullSectionReorder(orderedIds, baselineSections);
+  }
+
   const draft = await ensureDraft(portfolioId);
   if (!draft) return null;
 
@@ -945,6 +1008,8 @@ module.exports = {
   toggleDraftBranding,
   getOwnerDraft,
   getSectionsForMcpValidation,
+  getBaselinePortfolioDoc,
+  validateMutationBeforeDraft,
   publishDraft,
   recordWriteVersion,
   listVersions,

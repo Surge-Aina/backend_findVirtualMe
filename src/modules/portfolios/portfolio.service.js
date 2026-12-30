@@ -12,6 +12,11 @@ function accountAccessService() {
   return require("../account-teams/accountAccess.service");
 }
 const portfolioDraftService = require("./portfolioDraft.service");
+const { isPortfolioEditPrevalidationEnabled } = require("../../shared/config/portfolioEditPrevalidation");
+const {
+  applyPortfolioSettingsValidation,
+  assertFullSectionReorder,
+} = require("./portfolioSettingsValidation");
 const { readLegacyPortfolioById } = require("../../../scripts/migratePortfolios");
 const { notifySitePublished, notifyBusinessProfileUpdated } = require("../public-api/lifecycleEvents");
 const { buildBusinessProfile, publishedContact } = require("../public-api/businessProfile");
@@ -716,11 +721,19 @@ async function assertPortfolioOwner(portfolioId, userId, { isAdmin = false, user
 
 // ─── Update base fields ─────────────────────────────────────────────────────
 
-async function updatePortfolio(id, updates) {
+async function updatePortfolio(id, updates, options = {}) {
   if (isSiteDraftsEnabled()) {
-    const draft = await portfolioDraftService.updateDraftPortfolio(id, updates);
+    const draft = await portfolioDraftService.updateDraftPortfolio(id, updates, options);
     if (!draft) return null;
     return portfolioDraftService.draftMutationPortfolioResponse(draft);
+  }
+
+  if (isPortfolioEditPrevalidationEnabled()) {
+    const current = await Portfolio.findById(id).lean();
+    if (!current) return null;
+    updates = await applyPortfolioSettingsValidation(id, updates, current, {
+      mcp: Boolean(options.mcp),
+    });
   }
 
   const allowed = [
@@ -893,6 +906,10 @@ async function reorderSections(portfolioId, orderedIds) {
 
   const portfolio = await Portfolio.findById(portfolioId);
   if (!portfolio) return null;
+
+  if (isPortfolioEditPrevalidationEnabled()) {
+    assertFullSectionReorder(orderedIds, portfolio.sections);
+  }
 
   const sectionMap = new Map();
   for (const s of portfolio.sections) {
