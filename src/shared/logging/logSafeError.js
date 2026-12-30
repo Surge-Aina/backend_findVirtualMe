@@ -6,6 +6,7 @@ const {
 } = require("../config/safeErrorLoggingExtended");
 const { isSafeErrorLoggingEmailEnabled } = require("../config/safeErrorLoggingEmail");
 const { isOnboardingPrivacyHardeningEnabled } = require("../config/onboardingPrivacyHardening");
+const { isPasswordResetHardeningEnabled } = require("../config/passwordResetHardening");
 const { safeErrorForLog } = require("./safeError");
 
 /** Always returns a scrubbed error object for console logging (no feature flag). */
@@ -75,9 +76,47 @@ function errorDetailForLogAuthUsernameLogin(err) {
   return safe;
 }
 
+function scrubPasswordResetSecrets(text) {
+  return String(text)
+    .replace(/token=\S+/gi, "token=[REDACTED]")
+    .replace(/\/reset-password\/\S+/gi, "/reset-password/[REDACTED]");
+}
+
+function passwordResetInputForLog(err) {
+  if (!isPasswordResetHardeningEnabled() || typeof err?.message !== "string") {
+    return err;
+  }
+  const message = scrubPasswordResetSecrets(err.message);
+  if (message === err.message) {
+    return err;
+  }
+  const wrapped = new Error(message);
+  wrapped.name = err.name;
+  return wrapped;
+}
+
+function passwordResetLogDetail(err) {
+  if (!isPasswordResetHardeningEnabled() && !isSafeErrorLoggingEmailEnabled()) {
+    return err;
+  }
+
+  const input = passwordResetInputForLog(err);
+
+  if (isSafeErrorLoggingEmailEnabled() || isPasswordResetHardeningEnabled()) {
+    return safeErrorForLog(input);
+  }
+
+  return err;
+}
+
 /** Email delivery, public-portfolio, password-reset log sites. */
 function errorDetailForLogEmail(err) {
   return isSafeErrorLoggingEmailEnabled() ? safeErrorForLog(err) : err;
+}
+
+/** Password-reset call sites when FEATURE_PASSWORD_RESET_HARDENING_ENABLED is on. */
+function errorDetailForLogPasswordReset(err) {
+  return passwordResetLogDetail(err);
 }
 
 /** Matches legacy `error.message` and `error.message || fallback` log sites when flag is off. */
@@ -86,6 +125,14 @@ function errorMessageForLogEmail(err) {
     return err?.message;
   }
   return safeErrorForLog(err).message;
+}
+
+function errorMessageForLogPasswordReset(err) {
+  const detail = passwordResetLogDetail(err);
+  if (detail === err) {
+    return err?.message;
+  }
+  return detail.message;
 }
 
 module.exports = {
@@ -101,5 +148,7 @@ module.exports = {
   errorMessageForLogOnboarding,
   errorDetailForLogEmail,
   errorMessageForLogEmail,
+  errorDetailForLogPasswordReset,
+  errorMessageForLogPasswordReset,
   errorDetailForLogAuthUsernameLogin,
 };
