@@ -79,7 +79,7 @@ function errorDetailForLogAuthUsernameLogin(err) {
 function scrubPasswordResetSecrets(text) {
   return String(text)
     .replace(/token=\S+/gi, "token=[REDACTED]")
-    .replace(/\/reset-password\/[0-9a-f]+/gi, "/reset-password/[REDACTED]");
+    .replace(/\/reset-password\/\S+/gi, "/reset-password/[REDACTED]");
 }
 
 function passwordResetInputForLog(err) {

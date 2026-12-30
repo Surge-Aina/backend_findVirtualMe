@@ -141,14 +141,31 @@ describe("password reset hardening", () => {
         `delivery failed user@example.test token=${secretToken} /reset-password/${secretToken}`,
       );
       const detail = errorDetailForLogPasswordReset(err);
-      const blob = JSON.stringify({
-        detail,
-        msg: errorMessageForLogPasswordReset(err),
-      });
+      const msg = errorMessageForLogPasswordReset(err);
+      const blob = JSON.stringify({ detail, msg });
       expect(blob).not.toContain(secretToken);
       expect(blob).not.toMatch(/user@example\.test/);
       expect(blob).toContain("token=[REDACTED]");
       expect(blob).toContain("/reset-password/[REDACTED]");
+      expect(err.message).toContain(secretToken);
+    });
+
+    it("redacts full reset token paths before phone redaction when digits appear mid-token", () => {
+      process.env[EMAIL_FLAG] = "true";
+      const secretToken = "aab1234567890ccddeeff001122334455";
+      const err = new Error(
+        `delivery failed reset@example.test token=${secretToken} /reset-password/${secretToken}`,
+      );
+      const detail = errorDetailForLogPasswordReset(err);
+      const msg = errorMessageForLogPasswordReset(err);
+      const blob = JSON.stringify({ detail, msg });
+      expect(blob).not.toContain(secretToken);
+      expect(blob).not.toContain("1234567890");
+      expect(blob).not.toContain("001122334455");
+      expect(blob).not.toMatch(/reset@example\.test/);
+      expect(blob).toContain("token=[REDACTED]");
+      expect(blob).toContain("/reset-password/[REDACTED]");
+      expect(err.message).toContain(secretToken);
     });
   });
 
@@ -166,6 +183,14 @@ describe("password reset hardening", () => {
       const res = await request(app).post("/api/auth/forgot-password").send({ email: "" });
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ success: false, message: "Email is required" });
+    });
+
+    it("does not scrub password-reset log helpers when hardening is off", () => {
+      delete process.env[EMAIL_FLAG];
+      const token = "aab1234567890ccddeeff";
+      const err = new Error(`token=${token} /reset-password/${token}`);
+      expect(errorDetailForLogPasswordReset(err)).toBe(err);
+      expect(errorMessageForLogPasswordReset(err)).toBe(err.message);
     });
 
     it("still attempts reset email for google users when hardening is off", async () => {
