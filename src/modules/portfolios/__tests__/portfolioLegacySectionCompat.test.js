@@ -225,6 +225,26 @@ describe("portfolio legacy section compat", () => {
       expect(draft.sections).toHaveLength(25);
     });
 
+    it("allows sections update when stored layoutMode is an invalid legacy value", async () => {
+      const owner = await createOwner();
+      const site = await createLegacyPortfolio(owner._id);
+      await Portfolio.updateOne(
+        { _id: site._id },
+        { $set: { layoutMode: "not-a-real-mode" } },
+        { strict: false }
+      );
+      const legacy = legacySectionFrom(await Portfolio.findById(site._id).lean());
+
+      await portfolioService.updatePortfolio(site._id, {
+        title: "Legacy site",
+        sections: [legacy],
+      });
+
+      const draft = await PortfolioDraft.findOne({ portfolioId: site._id }).lean();
+      expect(draft.layoutMode).toBe("not-a-real-mode");
+      expect(draft.sections[0].type).toBe(LEGACY_TYPE);
+    });
+
     it("allows title-only update when another stored field would fail full-document validation", async () => {
       const owner = await createOwner();
       const site = await createLegacyPortfolio(owner._id);
@@ -273,6 +293,29 @@ describe("portfolio legacy section compat", () => {
       await expect(
         portfolioDraftService.setDraftSectionVisibility(site._id, legacy._id, true)
       ).rejects.toMatchObject({ code: "LEGACY_SECTION_REVEAL" });
+    });
+  });
+
+  describe.each([
+    ["legacy unset", undefined],
+    ["legacy false", "false"],
+    ["legacy TRUE", "TRUE"],
+  ])("prevalidation on, compat %s", (_label, legacyValue) => {
+    beforeEach(() => {
+      process.env[PRE_FLAG] = "true";
+      process.env[DRAFTS] = "true";
+      if (legacyValue === undefined) delete process.env[LEGACY_FLAG];
+      else process.env[LEGACY_FLAG] = legacyValue;
+    });
+
+    it("rejects title-only update on a portfolio with a legacy section", async () => {
+      const owner = await createOwner();
+      const site = await createLegacyPortfolio(owner._id);
+
+      await expect(
+        portfolioService.updatePortfolio(site._id, { title: "Should not draft" })
+      ).rejects.toMatchObject({ code: "UNSUPPORTED_BLOCK_NEED" });
+      expect(await PortfolioDraft.countDocuments({ portfolioId: site._id })).toBe(0);
     });
   });
 

@@ -538,9 +538,11 @@ function validatePreviewForDraftWrite(preview, template, baseline, options = {})
   const baselineSections = baseline?.sections || [];
   const legacyCompat = isPortfolioLegacySectionCompatEnabled();
   const updateKeys = options.updateKeys || [];
-  const touchesSections = updateKeys.includes("sections");
+  const sectionsSupplied = updateKeys.includes("sections");
+  const shouldProcessSections =
+    preview.sections !== undefined && (!legacyCompat || sectionsSupplied);
 
-  if (touchesSections) {
+  if (shouldProcessSections) {
     assertSectionIdsInSectionsUpdate(preview.sections, baselineSections, options);
     preview.sections = ps().normalizeSections(preview.sections, {
       template,
@@ -550,7 +552,7 @@ function validatePreviewForDraftWrite(preview, template, baseline, options = {})
     assertSectionIdsInSectionsUpdate(preview.sections, baselineSections, options);
   }
 
-  if (!legacyCompat || touchesSections) {
+  if (!legacyCompat || sectionsSupplied) {
     const sectionCount = (preview.sections ?? baselineSections).length;
     const maxSections = ps().MAX_PORTFOLIO_SECTIONS;
     if (sectionCount > maxSections) {
@@ -574,21 +576,18 @@ function validatePreviewForDraftWrite(preview, template, baseline, options = {})
     pageBannerDefaults: preview.pageBannerDefaults ?? {},
     navBrand: preview.navBrand ?? {},
     subUserSettings: preview.subUserSettings ?? {},
-    sections: touchesSections || !legacyCompat ? preview.sections ?? baselineSections : undefined,
+    sections:
+      !legacyCompat || sectionsSupplied ? preview.sections ?? baselineSections : undefined,
   });
 
   const draftPaths = PortfolioDraft.schema.paths;
-  const pathsToValidate =
-    legacyCompat && !touchesSections
-      ? updateKeys.filter((key) => key !== "sections" && draftPaths[key])
-      : undefined;
-
-  const syncError =
-    pathsToValidate && pathsToValidate.length > 0
-      ? probe.validateSync(pathsToValidate)
-      : legacyCompat && !touchesSections
-        ? null
-        : probe.validateSync();
+  let syncError = null;
+  if (legacyCompat) {
+    const pathsToValidate = updateKeys.filter((key) => draftPaths[key]);
+    syncError = pathsToValidate.length > 0 ? probe.validateSync(pathsToValidate) : null;
+  } else {
+    syncError = probe.validateSync();
+  }
   if (syncError) {
     throw portfolioValidationError(syncError.message, {
       code: "INVALID_PORTFOLIO_INPUT",
@@ -630,10 +629,9 @@ async function applySanitizedToDraft(draft, sanitized) {
   }
   draft.source = draft.source || "owner";
   draft.approvalState = "pending_owner";
-  const saveOpts =
-    isPortfolioLegacySectionCompatEnabled() && sanitized.sections === undefined
-      ? { validateModifiedOnly: true }
-      : undefined;
+  const saveOpts = isPortfolioLegacySectionCompatEnabled()
+    ? { validateModifiedOnly: true }
+    : undefined;
   return draft.save(saveOpts);
 }
 
@@ -830,23 +828,34 @@ async function reorderDraftSections(portfolioId, orderedIds) {
 }
 
 async function setDraftSectionVisibility(portfolioId, sectionId, visible) {
-  const baselineSections = await getBaselineSectionList(portfolioId);
-  const storedSection = findSection(baselineSections, sectionId);
-
-  if (isPortfolioEditPrevalidationEnabled() && !storedSection) {
-    return null;
-  }
-
-  if (
-    isPortfolioLegacySectionCompatEnabled() &&
-    Boolean(visible) &&
-    storedSection &&
-    isStoredLegacySection(storedSection) &&
-    storedSection.visible === false
-  ) {
-    throw legacyCompatError("Cannot show a hidden legacy section", "LEGACY_SECTION_REVEAL", {
-      sectionId: String(sectionId),
-    });
+  if (isPortfolioEditPrevalidationEnabled()) {
+    const baselineSections = await getBaselineSectionList(portfolioId);
+    const storedSection = findSection(baselineSections, sectionId);
+    if (!storedSection) {
+      return null;
+    }
+    if (
+      isPortfolioLegacySectionCompatEnabled() &&
+      Boolean(visible) &&
+      isStoredLegacySection(storedSection) &&
+      storedSection.visible === false
+    ) {
+      throw legacyCompatError("Cannot show a hidden legacy section", "LEGACY_SECTION_REVEAL", {
+        sectionId: String(sectionId),
+      });
+    }
+  } else if (isPortfolioLegacySectionCompatEnabled() && Boolean(visible)) {
+    const baselineSections = await getBaselineSectionList(portfolioId);
+    const storedSection = findSection(baselineSections, sectionId);
+    if (
+      storedSection &&
+      isStoredLegacySection(storedSection) &&
+      storedSection.visible === false
+    ) {
+      throw legacyCompatError("Cannot show a hidden legacy section", "LEGACY_SECTION_REVEAL", {
+        sectionId: String(sectionId),
+      });
+    }
   }
 
   const draft = await ensureDraft(portfolioId);
